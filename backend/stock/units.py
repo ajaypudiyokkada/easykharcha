@@ -6,6 +6,7 @@ only, so a migration can import it safely without depending on app state at a pa
 history (the backfill migration keeps its own frozen copy of the mapping instead, since a migration
 must never change behaviour if this module changes later — see that migration's docstring)."""
 
+from dataclasses import dataclass
 from decimal import Decimal
 
 
@@ -68,7 +69,13 @@ def base_unit_for(unit: str) -> str:
 # meaningful for a weight/volume item that has set `StockItem.pack_size_base_qty`; never applied to
 # a count-family item (Decision 5, U1a report — a "bottle" stock item counts bottles as pieces, its
 # own pack_size_base_qty if any is display-only, never base-unit maths).
-PACK_ENTRY_UNITS = frozenset({"packet", "bag", "tin", "bottle", "box"})
+#
+# Step 77 (SC-2): `tray` joins the set, and a COUNT item can now take a pack size too — "30 eggs per
+# tray", "12 boxes per packet" — so a sheet that says "2 trays" converts to 60 pieces. A tin is a pack
+# of weight or volume (15 L). The one exception: a count item whose own unit is `bottle` keeps its
+# pack size as display-only (Decision 5 — it records the liquid size, not a count), so it takes no
+# pack entry units.
+PACK_ENTRY_UNITS = frozenset({"packet", "bag", "tin", "bottle", "box", "tray"})
 
 # A weight/volume item's own base unit plus every entry-only alias that converts cleanly to it —
 # the one table `entry_units_for` draws from before layering on pack units. Count-family items have
@@ -99,7 +106,12 @@ def entry_units_for(stock_item) -> dict[str, Decimal]:
     accepts its own unit, factor 1."""
     factors = dict(_FAMILY_ENTRY_FACTORS.get(stock_item.unit_family, {}))
     if not factors:
-        return {stock_item.unit: Decimal("1")}
+        # Count family: its own unit, plus pack units when a pack size is set (not for a bottle item).
+        factors = {stock_item.unit: Decimal("1")}
+        if stock_item.pack_size_base_qty and stock_item.unit != "bottle":
+            for pack_unit in PACK_ENTRY_UNITS - {stock_item.unit}:
+                factors[pack_unit] = stock_item.pack_size_base_qty
+        return factors
     if stock_item.pack_size_base_qty:
         for pack_unit in PACK_ENTRY_UNITS:
             factors[pack_unit] = stock_item.pack_size_base_qty
@@ -107,11 +119,12 @@ def entry_units_for(stock_item) -> dict[str, Decimal]:
 
 
 def _unit_error_message(unit: str, stock_item) -> str:
-    if unit in PACK_ENTRY_UNITS and stock_item.unit_family in (
-        UnitFamily.WEIGHT,
-        UnitFamily.VOLUME,
+    if (
+        unit in PACK_ENTRY_UNITS
+        and not stock_item.pack_size_base_qty
+        and stock_item.unit != "bottle"
     ):
-        return "Set this item's pack size before entering packets/bags/tins/bottles."
+        return "Set this item's pack size before entering trays/packets/bags/tins/bottles."
     allowed = ", ".join(sorted(entry_units_for(stock_item)))
     return f"Enter this item's quantity in one of: {allowed}."
 
@@ -138,6 +151,34 @@ def convert_entry_price(
     if unit not in factors:
         raise UnitEntryError(_unit_error_message(unit, stock_item))
     return (price_per_entry_unit / factors[unit]).quantize(PRICE_QUANTUM)
+
+
+@dataclass(frozen=True)
+class BaseConversion:
+    """What `convert_to_base` returns: `ok` with the base quantity, `needs_pack_size` (a tray/packet/
+    tin... typed for an item with no pack size yet — the review asks the owner for one), or
+    `wrong_unit` (a unit this item can't take at all)."""
+
+    status: str
+    quantity: Decimal | None = None
+    message: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return self.status == "ok"
+
+
+def convert_to_base(stock_item, quantity: Decimal, unit: str | None) -> BaseConversion:
+    """A typed quantity in `unit` -> the item's base quantity, never raising: the import review needs
+    to show "needs pack size" next to a line instead of failing the whole sheet. Same rules and
+    arithmetic as `convert_entry_quantity` (it is called, not copied)."""
+    try:
+        return BaseConversion("ok", convert_entry_quantity(quantity, unit, stock_item))
+    except UnitEntryError as exc:
+        chosen = unit or stock_item.unit
+        if chosen in PACK_ENTRY_UNITS and not stock_item.pack_size_base_qty:
+            return BaseConversion("needs_pack_size", None, str(exc))
+        return BaseConversion("wrong_unit", None, str(exc))
 
 
 def _trim(value: Decimal) -> Decimal:

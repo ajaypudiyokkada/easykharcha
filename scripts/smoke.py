@@ -9276,6 +9276,188 @@ def check_stock_item_delete_flow() -> None:
     print("OK - multi-select delete removes items without history and reports the one it refused.")
 
 
+def check_count_units() -> None:
+    """Step 77 (SC-2): a count after a zero is not "unusual"; the fixed 500 kg limit; tray -> pieces
+    through a pack size; create_stock_items refuses a duplicate name (normalised) and returns the
+    existing item; a Manager cannot create items; remember_pack_size never overwrites silently."""
+    from datetime import date, timedelta
+
+    _, owner_access, _ = signup_and_login("Count Units Owner")
+    status, body, _ = request(
+        "POST", "/businesses/", {"name": "Count Units Biz", "business_type": "cloud_kitchen", "city": "Pune"},
+        token=owner_access,
+    )
+    business_id = body["id"]
+    _, manager_access, manager_user_id = _add_team_member(business_id, owner_access, "Units Manager", "manager")
+    status, body, _ = request(
+        "POST", f"/businesses/{business_id}/stock-items/bulk/",
+        {"items": [{"name": "Flour", "unit": "kg"}, {"name": "Eggs", "unit": "piece"}]}, token=owner_access,
+    )
+    flour, eggs = (row["id"] for row in body)
+    status, body, _ = request(
+        "PATCH", f"/businesses/{business_id}/stock-items/{eggs}/", {"pack_size_base_qty": "30"}, token=owner_access
+    )
+    if status != 200:
+        fail(f"count units: a count item must accept a pack size, got {status} ({body})")
+    url = f"/businesses/{business_id}/counts/"
+
+    def count(days_ago, flour_qty, flour_unit=None, eggs_qty="25", eggs_unit=None):
+        flour_line = {"stock_item": flour, "state": "counted", "counted_qty": flour_qty}
+        if flour_unit:
+            flour_line["entry_unit"] = flour_unit
+        eggs_line = {"stock_item": eggs, "state": "counted", "counted_qty": eggs_qty}
+        if eggs_unit:
+            eggs_line["entry_unit"] = eggs_unit
+        payload = {
+            "type": "opening",
+            "count_date": (date.today() - timedelta(days=days_ago)).isoformat(),
+            "lines": [flour_line, eggs_line],
+        }
+        return request("POST", url, payload, token=owner_access)
+
+    # 1. zero baseline: 0 then 40 kg is fine (the old 3x rule flagged anything after a zero)
+    status, body, _ = count(5, "0", "kg")
+    if status != 201:
+        fail(f"count units: first count (0 kg) should save, got {status} ({body})")
+    status, body, _ = count(4, "40", "kg")
+    if status != 201:
+        fail(f"count units: 40 kg after a count of 0 must not be blocked, got {status} ({body})")
+    print("OK - a count of 40 after an earlier count of 0 is no longer blocked as unusual.")
+
+    # the 3x rule still works with a non-zero baseline (40 -> 200 kg)
+    status, body, _ = count(3, "200", "kg")
+    if status != 409 or flour not in body.get("item_ids", []):
+        fail(f"count units: 200 kg after 40 kg must still ask for confirmation, got {status} ({body})")
+    print("OK - the 3x rule still flags 200 kg after 40 kg.")
+
+    # 2. fixed limit on a brand-new item with no history
+    status, body, _ = request(
+        "POST", f"/businesses/{business_id}/stock-items/bulk/",
+        {"items": [{"name": "Garam masala", "unit": "kg"}]}, token=owner_access,
+    )
+    masala = body[0]["id"]
+
+    def count_with_masala(days_ago, qty, confirm=None):
+        payload = {
+            "type": "opening",
+            "count_date": (date.today() - timedelta(days=days_ago)).isoformat(),
+            "lines": [
+                {"stock_item": flour, "state": "skipped"},
+                {"stock_item": eggs, "state": "skipped"},
+                {"stock_item": masala, "state": "counted", "counted_qty": qty, "entry_unit": "kg"},
+            ],
+        }
+        if confirm:
+            payload["confirm_ids"] = confirm
+        return request("POST", url, payload, token=owner_access)
+
+    status, body, _ = count_with_masala(2, "600")
+    if status != 409 or masala not in body.get("item_ids", []):
+        fail(f"count units: 600 kg of a brand-new item must need confirmation (limit 500 kg), got {status} ({body})")
+    status, body, _ = count_with_masala(2, "600", confirm=[masala])
+    if status != 201:
+        fail(f"count units: confirming the 600 kg should save, got {status} ({body})")
+    status, body, _ = count_with_masala(1, "400")
+    if status != 201:
+        fail(f"count units: 400 kg (under the limit) should save, got {status} ({body})")
+    print("OK - 600 kg of a new item needs confirmation (500 kg limit); confirmed it saves; 400 kg is fine.")
+
+    # 3. tray -> pieces (30 per tray) on the count item
+    status, body, _ = request(
+        "POST", url,
+        {
+            "type": "opening",
+            "count_date": date.today().isoformat(),
+            "lines": [
+                {"stock_item": flour, "state": "skipped"},
+                {"stock_item": eggs, "state": "counted", "counted_qty": "2", "entry_unit": "tray"},
+                {"stock_item": masala, "state": "skipped"},
+            ],
+        },
+        token=owner_access,
+    )
+    if status != 201:
+        fail(f"count units: 2 trays of eggs should save, got {status} ({body})")
+    detail = request("GET", f"{url}{body['id']}/", token=owner_access)[1]
+    egg_line = next(row for row in detail["lines"] if row["stock_item"] == eggs)
+    if Decimal(str(egg_line["counted_qty"])) != 60:
+        fail(f"count units: 2 trays x 30 should store 60 pieces, got {egg_line}")
+    print("OK - 2 trays of eggs (30 per tray) are stored as 60 pieces.")
+
+    # 4. in-process: convert_to_base, remember_pack_size, create_stock_items
+    backend_dir = os.path.join(os.path.dirname(__file__), "..", "backend")
+    sys.path.insert(0, os.path.abspath(backend_dir))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    import django
+
+    django.setup()
+    from rest_framework.exceptions import PermissionDenied
+
+    from accounts.models import User
+    from businesses.models import Business
+    from stock.models import StockItem
+    from stock.services import (
+        PACK_SIZE_DIFFERS,
+        PACK_SIZE_SAME,
+        PACK_SIZE_SAVED,
+        create_stock_items,
+        remember_pack_size,
+    )
+    from stock.units import convert_to_base
+
+    business = Business.objects.get(id=business_id)
+    owner = User.objects.get(business_access__business=business, business_access__role="owner")
+    manager = User.objects.get(id=manager_user_id)
+    egg_item = StockItem.objects.get(id=eggs)
+    flour_item = StockItem.objects.get(id=flour)
+
+    got = convert_to_base(egg_item, Decimal("2"), "tray")
+    if not got.ok or got.quantity != Decimal("60.000"):
+        fail(f"count units: convert_to_base(2 trays) should be 60, got {got}")
+    got = convert_to_base(flour_item, Decimal("3"), "tin")
+    if got.status != "needs_pack_size":
+        fail(f"count units: a tin of flour with no pack size must say needs_pack_size, got {got}")
+    first = remember_pack_size(flour_item, Decimal("15000"))
+    again = remember_pack_size(flour_item, Decimal("15000"))
+    other = remember_pack_size(flour_item, Decimal("20000"))
+    flour_item.refresh_from_db()
+    if (first, again, other) != (PACK_SIZE_SAVED, PACK_SIZE_SAME, PACK_SIZE_DIFFERS) or flour_item.pack_size_base_qty != Decimal("15000"):
+        fail(f"count units: remember_pack_size results wrong: {(first, again, other, flour_item.pack_size_base_qty)}")
+    got = convert_to_base(flour_item, Decimal("2"), "tin")
+    if not got.ok or got.quantity != Decimal("30000.000"):
+        fail(f"count units: 2 tins of 15 kg should be 30000 g, got {got}")
+    print("OK - convert_to_base (tray, tin), 'needs pack size', remember_pack_size (saved / same / differs, never overwritten).")
+
+    before = StockItem.objects.filter(business=business).count()
+    results = create_stock_items(
+        business,
+        [
+            {"name": "  garam MASALA ", "unit": "g"},
+            {"name": "Milk", "unit": "L"},
+            {"name": "milk", "unit": "ml"},
+            {"name": "Paper bag", "unit": "piece"},
+        ],
+        owner,
+    )
+    created_flags = [r.created for r in results]
+    if created_flags != [False, True, False, True] or results[0].item.id != masala or results[2].item.id != results[1].item.id:
+        fail(f"count units: duplicate names must return the existing item, got {created_flags}")
+    milk = results[1].item
+    if milk.unit != "ml" or milk.unit_family != "volume" or milk.low_stock_category != "perishable":
+        fail(f"count units: Milk should store as ml/volume and be guessed perishable, got {milk.unit}/{milk.low_stock_category}")
+    if results[3].item.low_stock_category != "packaging_cleaning":
+        fail(f"count units: Paper bag should be guessed packaging, got {results[3].item.low_stock_category}")
+    if StockItem.objects.filter(business=business).count() != before + 2:
+        fail("count units: only 2 genuinely new items should have been created")
+    try:
+        create_stock_items(business, [{"name": "Sugar", "unit": "kg"}], manager)
+    except PermissionDenied:
+        pass
+    else:
+        fail("count units: a Manager must not be able to create stock items")
+    print("OK - create_stock_items: duplicate names return the existing item, unit/category suggestions work, Manager refused.")
+
+
 def check_count_foundations() -> None:
     """Step SC-1: the shared create_count service. The count date (default today, future refused, old
     allowed with date_is_old), COUNT_EXISTS with the existing count, an idempotent replay, a real zero
@@ -9626,6 +9808,7 @@ ALL_CHECKS = [
     check_menu_save_flow,
     check_stock_item_delete_flow,
     check_count_foundations,
+    check_count_units,
 ]
 
 # One check can serve more than one area (e.g. check_sales_and_gap_flow is both "sales" and
@@ -9634,6 +9817,7 @@ ALL_CHECKS = [
 AREA_CHECKS: dict[str, list] = {
     "counts": [
         check_count_foundations,
+        check_count_units,
         check_count_and_wastage_flow,
         check_daily_counts_flow,
         check_first_count_flow,

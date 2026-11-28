@@ -14,6 +14,15 @@ UNUSUAL_VALUE_LOOKBACK_COUNTS = 5
 # How many days of purchases to look back across for the same comparison.
 UNUSUAL_VALUE_LOOKBACK_DAYS = 7
 
+# Step 77 (SC-2): fixed upper limits per unit family, in BASE units (g, ml, pieces), the one place they
+# live. A counted quantity above its family's limit is "unusual" and needs the same confirmation as
+# the 3x rule — even for a brand-new item with no history. Weight 500 kg, volume 500 L, pieces 5000.
+ABSOLUTE_LIMIT_BASE_QTY = {
+    "weight": Decimal("500000"),
+    "volume": Decimal("500000"),
+    "count": Decimal("5000"),
+}
+
 # Step 23b: how many hours past closing_count_hour the Today status still calls the closing count
 # merely "due" rather than "late" — opening has no such grace, it's late immediately past its own
 # deadline (count_deadline_hour).
