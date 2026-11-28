@@ -9155,6 +9155,51 @@ def check_invoice_import_confirm_flow() -> None:
     print("OK - failed/abandoned imports are 409; Head chef 403; another business 404; audit entry written.")
 
 
+def check_menu_save_flow() -> None:
+    """Step S5: the endpoint behind the menu scan review's "Add N dishes" (sell-items/bulk/) takes the
+    kind of draft a real scanned menu produces: names with slashes, a group of charges, a group with a
+    slash in its name. A dish with NO price is refused with a row error naming that row (the review
+    screen never sends one: it asks for the price first), and only the Owner may save."""
+    _, owner_access, _ = signup_and_login("Menu Save Owner")
+    status, body, _ = request(
+        "POST", "/businesses/", {"name": "Menu Save Biz", "business_type": "cloud_kitchen", "city": "Pune"},
+        token=owner_access,
+    )
+    business_id = body["id"]
+    _, manager_access, _ = _add_team_member(business_id, owner_access, "Menu Manager", "manager")
+    url = f"/businesses/{business_id}/sell-items/bulk/"
+
+    items = [
+        {"name": "Paneer Roll / Wrap", "selling_price": "140", "group": "Rolls / Wraps"},
+        {"name": "Combo Roll/Wrap", "selling_price": "180.50", "group": "Rolls / Wraps"},
+        {"name": "Parcel Charge", "selling_price": "10", "group": "Takeaway Charges"},
+        {"name": "Packing Charge / Box", "selling_price": "15", "group": "Takeaway Charges"},
+        {"name": "Spicy Dip", "selling_price": "0", "group": "Dips"},
+    ]
+    status, body, _ = request("POST", url, {"items": items, "skip_existing": True}, token=manager_access)
+    if status != 403:
+        fail(f"menu save: a Manager must get 403 on saving scanned dishes, got {status} ({body})")
+    status, body, _ = request("POST", url, {"items": items, "skip_existing": True}, token=owner_access)
+    if status != 201 or len(body) != len(items):
+        fail(f"menu save: slashes, a charges group and a zero price should save (201), got {status} ({body})")
+    if {row["group"] for row in body} != {"Rolls / Wraps", "Takeaway Charges", "Dips"}:
+        fail(f"menu save: groups should be kept as typed, got {[row['group'] for row in body]}")
+    print("OK - the scanned-menu draft saves: names with slashes, Takeaway Charges, a Rolls / Wraps group.")
+
+    status, body, _ = request(
+        "POST", url,
+        {"items": [{"name": "Mayo Dip", "group": "Dips"}, {"name": "Mint Dip", "selling_price": "20", "group": "Dips"}],
+         "skip_existing": True},
+        token=owner_access,
+    )
+    rows = body.get("row_errors", [])
+    if status not in (400, 422) or not rows or rows[0].get("row") != 1 or rows[0].get("field") != "selling_price":
+        fail(f"menu save: a dish with no price is refused with a row error on that row, got {status} ({body})")
+    if request("GET", f"/businesses/{business_id}/sell-items/", token=owner_access)[1].__len__() != len(items):
+        fail("menu save: a refused batch saves nothing (all or nothing)")
+    print("OK - a dish with no price is refused with a row error (row 1, selling_price); nothing from that batch is saved.")
+
+
 def check_admin_delete_flow() -> None:
     """Step F1: Django admin delete rules for User/Business — direct ORM + django.test.Client against
     the same dev database the rest of this suite's API checks use (admin pages are server-rendered,
@@ -9358,6 +9403,7 @@ ALL_CHECKS = [
     check_invoice_imports_flow,
     check_invoice_import_matching_flow,
     check_invoice_import_confirm_flow,
+    check_menu_save_flow,
 ]
 
 # One check can serve more than one area (e.g. check_sales_and_gap_flow is both "sales" and
@@ -9394,6 +9440,7 @@ AREA_CHECKS: dict[str, list] = {
     "onboarding": [check_auth_flow, check_business_flow, check_pincode_geo_flow],
     "reports": [check_reports_flow],
     "ai": [
+        check_menu_save_flow,
         check_ai_provider_signature,
         check_ai_flow,
         check_kitchen_base_discovery,

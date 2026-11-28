@@ -113,6 +113,9 @@ export default function MenuScanReview() {
   const [renameText, setRenameText] = useState('');
   const [addingPhoto, setAddingPhoto] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Groups are collapsed by default once there are several, so a problem inside one has to be
+  // opened for the owner to see it.
+  const [expand, setExpand] = useState({ groups: [] as string[], nonce: 0 });
   const [saving, setSaving] = useState(false);
 
   const load = React.useCallback(() => {
@@ -318,9 +321,21 @@ export default function MenuScanReview() {
       return;
     }
     const nameErrors: Record<string, string> = {};
-    for (const { dish } of rows) {
-      if (!dish.name.trim()) nameErrors[dish.id] = sr.errors.nameRequired;
-      else if (!dish.price.trim()) nameErrors[dish.id] = sr.errors.priceRequired;
+    const problemGroups = new Set<string>();
+    let missingNames = 0;
+    let missingPrices = 0;
+    let firstUnpriced = '';
+    for (const { section, dish } of rows) {
+      if (!dish.name.trim()) {
+        nameErrors[dish.id] = sr.errors.nameRequired;
+        missingNames += 1;
+        problemGroups.add(section.name);
+      } else if (!dish.price.trim()) {
+        nameErrors[dish.id] = sr.errors.priceRequired;
+        missingPrices += 1;
+        problemGroups.add(section.name);
+        if (!firstUnpriced) firstUnpriced = dish.name.trim();
+      }
     }
     if (Object.keys(nameErrors).length > 0) {
       setSections((current) =>
@@ -329,7 +344,14 @@ export default function MenuScanReview() {
           dishes: section.dishes.map((dish) => ({ ...dish, error: nameErrors[dish.id] })),
         })),
       );
-      setSubmitError(sr.errors.generic);
+      setExpand((current) => ({ groups: [...problemGroups], nonce: current.nonce + 1 }));
+      // Nothing is sent: say exactly what is wrong instead of a vague "something went wrong".
+      console.warn('menu scan save blocked on this screen', { missingNames, missingPrices });
+      setSubmitError(
+        missingPrices > 0
+          ? sr.errors.pricesMissing(missingPrices, firstUnpriced)
+          : sr.errors.namesMissing(missingNames),
+      );
       return;
     }
 
@@ -350,11 +372,23 @@ export default function MenuScanReview() {
         `/menu-scan/ek?businessId=${business.id}&scanId=${params.scanId}&returnTo=${returnTo}&count=${created.length}`,
       );
     } catch (err) {
+      // The real cause always reaches the console, whatever the banner says.
+      console.error('menu scan save failed', err);
       if (err instanceof ApiError && err.rowErrors) {
         applyRowErrors(rows, err.rowErrors);
-        setSubmitError(sr.errors.generic);
+        const bad = new Set<string>();
+        for (const rowError of err.rowErrors) {
+          const target = rows[rowError.row - 1];
+          if (target) bad.add(target.section.name);
+        }
+        setExpand((current) => ({ groups: [...bad], nonce: current.nonce + 1 }));
+        setSubmitError(sr.errors.rejected(err.rowErrors.length));
+      } else if (err instanceof ApiError && err.kind === 'offline') {
+        setSubmitError(sr.errors.offline);
       } else if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'timeout')) {
         setSubmitError(sr.errors.network);
+      } else if (err instanceof ApiError && err.status === 403) {
+        setSubmitError(sr.errors.forbidden);
       } else {
         setSubmitError(sr.errors.generic);
       }
@@ -451,6 +485,7 @@ export default function MenuScanReview() {
 
       <GroupedList
         groups={groups}
+        expand={expand}
         getKey={(dish) => dish.id}
         countLabel={(group, items) => {
           const section = sectionById.get(group);

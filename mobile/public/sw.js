@@ -12,6 +12,39 @@ function isNeverCached(url) {
   return url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/');
 }
 
+// What a request gets when the network failed AND nothing usable is cached. A page navigation gets a
+// small readable page with a "Try again" button; anything else (a script, an icon) gets a plain 503.
+// Either way the fetch event ALWAYS answers with a real Response: a rejected respondWith() shows up as
+// "The FetchEvent ... resulted in a network error response" and "Uncaught (in promise) TypeError:
+// Failed to fetch" and can leave the app half loaded.
+const OFFLINE_PAGE =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
+  '<meta name="viewport" content="width=device-width,initial-scale=1"><title>EasyKharcha</title></head>' +
+  '<body style="font-family:system-ui,sans-serif;max-width:420px;margin:15vh auto;padding:0 20px;color:#22312E">' +
+  '<h1 style="font-size:22px">Can\'t reach EasyKharcha</h1>' +
+  '<p>Check your internet connection, then try again. Nothing you entered has been lost.</p>' +
+  '<button onclick="location.reload()" style="font-size:17px;padding:12px 20px;border:0;border-radius:999px;' +
+  'background:#1F6F63;color:#fff">Try again</button></body></html>';
+
+function fallbackResponse(request) {
+  if (request.mode === 'navigate') {
+    return new Response(OFFLINE_PAGE, {
+      status: 503,
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  }
+  return new Response('', {
+    status: 503,
+    statusText: 'Offline',
+    headers: { 'Cache-Control': 'no-store' },
+  });
+}
+
+// A cache write that fails (storage full, an odd response) must never break the request it belongs to.
+function putQuietly(cache, request, response) {
+  return cache.put(request, response).catch(() => {});
+}
+
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
@@ -41,7 +74,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || isNeverCached(url)) return;
 
   event.respondWith(
-    caches.open(CACHE_NAME).then(async (cache) => {
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
       const cached = await cache.match(request);
 
       if (request.mode === 'navigate') {
@@ -49,19 +83,28 @@ self.addEventListener('fetch', (event) => {
         // build when online; falls back to whatever shell is cached (or the cached "/") when not.
         try {
           const response = await fetch(request);
-          if (response.ok) cache.put(request, response.clone());
+          if (response.ok) await putQuietly(cache, request, response.clone());
           return response;
         } catch {
-          return (await cache.match(request)) || (await cache.match('/')) || cached;
+          return (
+            (await cache.match(request)) ||
+            (await cache.match('/')) ||
+            cached ||
+            fallbackResponse(request)
+          );
         }
       }
 
       // Cache-first for everything else same-origin (hashed JS/CSS bundles, bundled fonts, icons) —
       // their filenames change when their content does, so a cache hit is always still correct.
       if (cached) return cached;
-      const response = await fetch(request);
-      if (response.ok) cache.put(request, response.clone());
-      return response;
-    }),
+      try {
+        const response = await fetch(request);
+        if (response.ok) await putQuietly(cache, request, response.clone());
+        return response;
+      } catch {
+        return fallbackResponse(request);
+      }
+    })().catch(() => fallbackResponse(request)),
   );
 });

@@ -1419,6 +1419,15 @@ export const strings = {
         minimumOne: 'Tick at least one item to add.',
         nameRequired: 'Enter a name.',
         priceRequired: 'Enter a selling price.',
+        pricesMissing: (n: number, firstName: string) =>
+          `${n} ${n === 1 ? 'item needs' : 'items need'} a selling price, starting with “${firstName}”. ` +
+          'We opened them below: add a price, or untick them.',
+        namesMissing: (n: number) =>
+          `${n} ${n === 1 ? 'item has' : 'items have'} no name. We opened them below: add a name, or untick them.`,
+        rejected: (n: number) =>
+          `${n} ${n === 1 ? 'item was' : 'items were'} not accepted. Check the ones marked below.`,
+        forbidden: 'Only the business Owner can add items here. Ask the Owner to add them.',
+        offline: "You're offline. Connect to the internet and try again.",
         network: "Can't reach EasyKharcha. Check your internet and try again.",
         generic: 'Something went wrong. Please try again.',
       },
