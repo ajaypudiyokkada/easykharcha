@@ -5,7 +5,8 @@ own retry (network/5xx/429) plus a 60s request timeout."""
 import anthropic
 from django.conf import settings
 
-from .. import invoice_prompts, prompts
+from .. import count_prompts, invoice_prompts, prompts
+from ..count_schema import SheetReading
 from ..invoice_schema import BillMatchResult, InvoiceExtractionResult
 from ..schemas import (
     BestSellersResult,
@@ -23,6 +24,7 @@ _REQUEST_TIMEOUT_SECONDS = 60.0
 _MAX_TOKENS_MENU = 8000
 _MAX_TOKENS_RECIPE = 4000
 _MAX_TOKENS_INVOICE = 4000
+_MAX_TOKENS_COUNT = 8000
 _MAX_TOKENS_MATCH = 3000
 # A batch of ~60-80 dishes each needing a type/family/confidence echoed back needs real room.
 _MAX_TOKENS_KITCHEN = 8000
@@ -286,4 +288,24 @@ def merge_ingredients(items: list[dict]) -> AiCallResult:
         ),
         parse=lambda raw: IngredientMergeResult.model_validate(raw).model_dump(),
         stage="merge_ingredients",
+    )
+
+
+def extract_count_sheet(files: list[dict], fixture: str = "") -> AiCallResult:
+    """Reads ONE photographed stock-count sheet. `fixture` is only meaningful to the fake provider."""
+    messages = count_prompts.count_messages(files)
+    tool = count_prompts.count_tool()
+
+    return run_with_fallback(
+        primary_model=settings.AI_MODEL_STOCK_COUNT,
+        fallback_model=settings.AI_MODEL_FALLBACK,
+        get_raw=lambda _attempt, model: _get_raw(
+            model=model,
+            system=count_prompts.COUNT_SYSTEM_PROMPT,
+            messages=messages,
+            tool=tool,
+            max_tokens=_MAX_TOKENS_COUNT,
+        ),
+        parse=lambda raw: SheetReading.model_validate(raw).sanitized(),
+        stage="stock_count_read",
     )

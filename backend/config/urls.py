@@ -18,6 +18,7 @@ urlpatterns = [
     path("api/v1/", include("wastage.urls")),
     path("api/v1/", include("sales.urls")),
     path("api/v1/", include("invoices.urls")),
+    path("api/v1/", include("countimport.urls")),
     path("api/v1/", include("alerts.urls")),
     path("api/v1/", include("reports.urls")),
     path("api/v1/", include("ai.urls")),

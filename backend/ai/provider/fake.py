@@ -55,6 +55,7 @@ from django.conf import settings
 
 from invoices.normalize import normalize_name, similarity
 
+from ..count_schema import SheetReading
 from ..invoice_schema import BillMatchResult, InvoiceExtractionResult
 from ..schemas import (
     BestSellersResult,
@@ -66,6 +67,8 @@ from ..schemas import (
     RecipeSuggestionsResult,
 )
 from .base import AiCallResult, run_with_fallback
+from .count_fixtures import DEFAULT_FIXTURE as DEFAULT_COUNT_FIXTURE
+from .count_fixtures import FIXTURES as COUNT_FIXTURES
 from .errors import AiProviderCallError
 from .invoice_fixtures import DEFAULT_FIXTURE, FIXTURES
 
@@ -680,4 +683,22 @@ def merge_ingredients(items: list[dict]) -> AiCallResult:
         fallback_model=settings.AI_MODEL_FALLBACK,
         get_raw=get_raw,
         parse=lambda raw: IngredientMergeResult.model_validate(raw).model_dump(),
+    )
+
+
+def extract_count_sheet(files: list[dict], fixture: str = "") -> AiCallResult:
+    """A canned stock-count sheet reading (count_fixtures.FIXTURES) chosen by `fixture`; an unknown
+    name falls back to the settings default. Same schema/fallback harness as a real answer."""
+    name = fixture or getattr(settings, "AI_FAKE_STOCK_FIXTURE", DEFAULT_COUNT_FIXTURE)
+    raw = COUNT_FIXTURES.get(name, COUNT_FIXTURES[DEFAULT_COUNT_FIXTURE])
+
+    def get_raw(attempt: int, model: str) -> tuple[dict, str, int, int, bool]:
+        return raw, model, 1500, 700, False
+
+    return run_with_fallback(
+        primary_model=_FAKE_MODEL,
+        fallback_model=_FAKE_MODEL,
+        get_raw=get_raw,
+        parse=lambda payload: SheetReading.model_validate(payload).sanitized(),
+        stage="stock_count_read",
     )

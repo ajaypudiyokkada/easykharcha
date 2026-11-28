@@ -37,6 +37,7 @@ class PaymentMode(models.TextChoices):
 class StoredImageKind(models.TextChoices):
     PAYMENT_PROOF = "payment_proof", "Payment proof"
     IMPORTED_BILL = "imported_bill", "Imported bill"
+    STOCK_COUNT_SHEET = "stock_count_sheet", "Stock count sheet"
 
 
 class StoredImage(models.Model):
