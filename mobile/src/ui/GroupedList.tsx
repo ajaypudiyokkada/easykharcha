@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { GroupBucket } from '../forms/groupItems';
@@ -19,6 +19,9 @@ type Props<T> = {
   /** Extra control in the header row, before the collapse chevron — e.g. a "Select all" button.
    * Rendered as its own Pressable, so tapping it doesn't also toggle the section collapsed. */
   headerAccessory?: (group: string, items: T[]) => React.ReactNode;
+  /** Opens these groups whenever `nonce` changes: a screen uses this to show the owner a problem
+   * that sits inside a group that is collapsed by default. */
+  expand?: { groups: string[]; nonce: number };
 };
 
 /** Collapsible group headings (Ungrouped last — groupItems() already orders it that way), shared
@@ -33,6 +36,7 @@ export function GroupedList<T>({
   collapseAboveGroups = 4,
   countLabel,
   headerAccessory,
+  expand,
 }: Props<T>) {
   // Per-group *overrides* only — collapsed-by-default is recomputed from the current `groups`
   // every render instead of being decided once at mount, so a group that only appears once a
@@ -41,6 +45,16 @@ export function GroupedList<T>({
   // they chose, regardless of how the list around it changes afterwards.
   const [collapsedOverride, setCollapsedOverride] = useState<Record<string, boolean>>({});
   const defaultCollapsed = groups.length > collapseAboveGroups;
+
+  useEffect(() => {
+    if (!expand || expand.nonce === 0) return;
+    setCollapsedOverride((current) => ({
+      ...current,
+      ...Object.fromEntries(expand.groups.map((group) => [group, false])),
+    }));
+    // Only when the screen asks again (a new nonce), never on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expand?.nonce]);
 
   return (
     <View style={styles.wrap}>
