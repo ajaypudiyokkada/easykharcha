@@ -47,6 +47,7 @@ export default function StockItemsSettings() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
+  const [showHidden, setShowHidden] = useState(false);
   const [addFieldErrors, setAddFieldErrors] = useState<ReturnType<typeof validateStockItemDraft>>(
     {},
   );
@@ -80,6 +81,8 @@ export default function StockItemsSettings() {
       unit_family: unitFamily(draft.unit || 'piece'),
       pack_size_base_qty: draft.packSizeBaseQty.trim() || null,
       unit_locked: false,
+      history_reasons: [],
+      used_in_dishes_count: 0,
       usual_price: draft.usualPrice.trim() || null,
       usual_price_per_major_unit: draft.usualPrice.trim() || null,
       supplier: draft.supplier.trim(),
@@ -242,8 +245,16 @@ export default function StockItemsSettings() {
             ) : null}
 
             {inactiveItems.length > 0 ? (
+              <Button
+                label={showHidden ? ss.hideHidden : ss.showHidden(inactiveItems.length)}
+                variant="link"
+                onPress={() => setShowHidden((v) => !v)}
+              />
+            ) : null}
+
+            {showHidden && inactiveItems.length > 0 ? (
               <View style={styles.section}>
-                <Small style={styles.sectionLabel}>{ss.inactiveSection}</Small>
+                <Small style={styles.sectionLabel}>{ss.hiddenSection}</Small>
                 <View style={styles.list}>
                   {inactiveItems.map((item) => (
                     <StockRow key={item.id} item={item} onPress={() => setEditingItem(item)} />

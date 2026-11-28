@@ -1179,9 +1179,7 @@ export const strings = {
       } as Record<string, string>,
       packSizeLabel: (baseUnit: string) => `1 pack = how many ${baseUnit}`,
       packSizePlaceholder: 'e.g. 500',
-      unitLockedMessage:
-        "This item already has purchase, count, wastage or sale history, so its unit can't be " +
-        'changed.',
+      unitLockedMessage: "This item has history, so its unit can't be changed.",
       priceLabel: 'Usual price per unit (optional)',
       pricePlaceholder: '0.00',
       supplierLabel: 'Supplier (optional)',
@@ -1588,6 +1586,32 @@ export const strings = {
       addItem: 'Add stock item',
       addSheetTitle: 'Add stock item',
       editSheetTitle: 'Edit stock item',
+      historyWords: {
+        purchases: 'purchases',
+        counts: 'counts',
+        wastage: 'wastage records',
+        sales: 'sales',
+      } as Record<string, string>,
+      unitLockedBecause: (reasons: string) =>
+        `This item has ${reasons}, so its unit can't be changed.`,
+      deleteItem: 'Delete item',
+      deleteTitle: (name: string) => `Delete ${name}?`,
+      deleteBody: 'You can add it again anytime.',
+      deleteUsedIn: (count: number) =>
+        `Used in ${count} ${count === 1 ? 'dish' : 'dishes'}. It will be removed from ${count === 1 ? 'it' : 'them'}.`,
+      deleteConfirm: 'Delete',
+      deleteCancel: 'Keep it',
+      deletedToast: 'Item deleted',
+      hideItem: 'Hide item',
+      showItem: 'Show item again',
+      hideHelp:
+        "This item has history, so it can't be deleted. Hide it to remove it from your lists. " +
+        'Your past records stay.',
+      hiddenToast: 'Item hidden',
+      shownToast: 'Item shown again',
+      showHidden: (count: number) => `Show hidden items (${count})`,
+      hideHidden: 'Hide hidden items',
+      hiddenSection: 'Hidden',
       addFromStarterList: 'Add from starter list',
       continueButton: 'Select items to add',
       addSelected: (count: number) => `Add ${count} item${count === 1 ? '' : 's'}`,

@@ -116,6 +116,8 @@ type Props = {
    * *family* (not just its kg/g/tonne-style alias) would be rejected on save, so this shows a
    * heads-up instead of only an error after the fact. Never set for a brand-new item. */
   unitLocked?: boolean;
+  /** Overrides the default locked-unit sentence with one naming the real reasons. */
+  unitLockedText?: string;
   /** Settings' edit sheet shows this; the wizard's "add your own" form never does. */
   showActive?: boolean;
   /** This business's existing stock-item groups (from whatever list the caller already loaded),
@@ -148,6 +150,7 @@ export function StockItemForm({
   errors,
   businessType,
   unitLocked,
+  unitLockedText,
   showActive,
   existingGroups,
   nameFieldRef,
@@ -304,7 +307,7 @@ export function StockItemForm({
         {errors?.unit ? <Small style={styles.errorText}>{errors.unit}</Small> : null}
         {unitLocked ? (
           <View style={styles.lockBanner}>
-            <Banner kind="info">{s3.unitLockedMessage}</Banner>
+            <Banner kind="info">{unitLockedText ?? s3.unitLockedMessage}</Banner>
           </View>
         ) : null}
       </View>

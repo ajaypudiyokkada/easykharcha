@@ -2,10 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from counts.models import CountLine
-from purchases.models import PurchaseLine
-from wastage.models import WastageEntry
-
+from .history import history_reasons
 from .models import (
     BASE_UNIT_FAMILY_CHOICES,
     Base,
@@ -176,6 +173,10 @@ class StockItemSerializer(serializers.ModelSerializer):
     # Step U1b-3b-1: mirrors the PATCH view's own has_history check (same four tables) so the edit
     # form can show the lock message up front instead of only after a rejected save.
     unit_locked = serializers.SerializerMethodField()
+    # Step 78: WHY it is locked (purchases/counts/wastage/sales) — real history only; also what
+    # decides delete vs hide. used_in_dishes_count feeds the delete confirm.
+    history_reasons = serializers.SerializerMethodField()
+    used_in_dishes_count = serializers.SerializerMethodField()
 
     class Meta:
         model = StockItem
@@ -186,6 +187,8 @@ class StockItemSerializer(serializers.ModelSerializer):
             "unit_family",
             "pack_size_base_qty",
             "unit_locked",
+            "history_reasons",
+            "used_in_dishes_count",
             "usual_price",
             "usual_price_per_major_unit",
             "supplier",
@@ -205,13 +208,14 @@ class StockItemSerializer(serializers.ModelSerializer):
             "last_counted_at",
         )
 
+    def get_history_reasons(self, obj: StockItem) -> list[str]:
+        return history_reasons(obj)
+
     def get_unit_locked(self, obj: StockItem) -> bool:
-        return (
-            PurchaseLine.objects.filter(stock_item=obj).exists()
-            or CountLine.objects.filter(stock_item=obj).exists()
-            or WastageEntry.objects.filter(stock_item=obj).exists()
-            or SellItemIngredient.objects.filter(stock_item=obj).exists()
-        )
+        return bool(history_reasons(obj))
+
+    def get_used_in_dishes_count(self, obj: StockItem) -> int:
+        return obj.used_in.values("sell_item_id").distinct().count()
 
     def get_usual_price_per_major_unit(self, obj: StockItem) -> str | None:
         price = display_price_per_major_unit(obj.usual_price, obj.unit)
