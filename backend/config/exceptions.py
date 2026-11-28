@@ -29,6 +29,9 @@ def exception_handler(exc, context):
     item_ids = getattr(exc, "item_ids", None)
     if item_ids is not None:
         body["item_ids"] = item_ids
+    existing_count = getattr(exc, "existing_count", None)
+    if existing_count is not None:
+        body["existing_count"] = existing_count
     items_summary = getattr(exc, "items_summary", None)
     if items_summary is not None:
         body["items_summary"] = items_summary

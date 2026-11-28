@@ -10,6 +10,11 @@ class CountType(models.TextChoices):
     CLOSING = "closing", "Closing"
 
 
+class CountSource(models.TextChoices):
+    MANUAL = "manual", "Manual"
+    IMPORTED = "imported", "Imported"
+
+
 class StockCount(models.Model):
     """One submission (opening or closing) for one business on one business-local calendar date.
     Create-only for Helper and Head chef — there's no edit or delete here, by design: a blind count
@@ -29,6 +34,13 @@ class StockCount(models.Model):
     # and the opening was already missed (deadline passed, or already past closing_count_hour) —
     # never set for an opening count.
     missing_opening = models.BooleanField(default=False)
+    # Step SC-1: how the count was made, and whether an import left some sheet lines out.
+    source = models.CharField(
+        max_length=10, choices=CountSource.choices, default=CountSource.MANUAL
+    )
+    partly_saved = models.BooleanField(default=False)
+    # Optional client-sent key: a replay of the same key returns the original count.
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
         ordering = ("-business_date", "-submitted_at")
@@ -36,7 +48,12 @@ class StockCount(models.Model):
             models.UniqueConstraint(
                 fields=["business", "count_type", "business_date"],
                 name="unique_count_per_business_type_date",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["business", "idempotency_key"],
+                condition=models.Q(idempotency_key__isnull=False),
+                name="unique_count_idempotency_key",
+            ),
         ]
 
     def __str__(self) -> str:

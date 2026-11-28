@@ -38,6 +38,11 @@ class CountCreateSerializer(serializers.Serializer):
     confirm_ids = serializers.ListField(
         child=serializers.IntegerField(), required=False, default=list
     )
+    # Step SC-1: optional; defaults to today's business date. Future dates are refused by the service.
+    count_date = serializers.DateField(required=False)
+    idempotency_key = serializers.CharField(
+        max_length=64, required=False, allow_blank=True, allow_null=True
+    )
 
 
 class StockCountSerializer(serializers.ModelSerializer):
@@ -56,4 +61,6 @@ class StockCountSerializer(serializers.ModelSerializer):
             "is_late",
             "minutes_late",
             "missing_opening",
+            "source",
+            "partly_saved",
         )
