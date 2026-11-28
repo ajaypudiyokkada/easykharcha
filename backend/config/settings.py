@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "wastage",
     "sales",
     "invoices",
+    "countimport",
     "alerts",
     "reports",
     "ai",
@@ -261,6 +262,12 @@ INVOICE_PROOF_UNATTACHED_HOURS = env.int("INVOICE_PROOF_UNATTACHED_HOURS", defau
 # Step S4a: bill reads per business per day for Import invoice. Its own bucket: it never uses (or is
 # blocked by) the menu-scan bucket AI_DAILY_SCANS_PER_BUSINESS. The monthly AI cost cap still applies.
 INVOICE_IMPORT_DAILY_CAP = env.int("INVOICE_IMPORT_DAILY_CAP", default=30)
+# Step 79 (SC-3): reading a photographed stock-count sheet. Its own model and its own daily bucket
+# (never shares the bill or menu-scan ones). AI_FAKE_STOCK_FIXTURE: which canned sheet the fake
+# returns (ai/provider/count_fixtures.py); no effect when AI_FAKE is off.
+AI_MODEL_STOCK_COUNT = env.str("AI_MODEL_STOCK_COUNT", default="claude-sonnet-5-5")
+STOCK_COUNT_IMPORT_DAILY_CAP = env.int("STOCK_COUNT_IMPORT_DAILY_CAP", default=30)
+AI_FAKE_STOCK_FIXTURE = env.str("AI_FAKE_STOCK_FIXTURE", default="handwritten_sheet")
 
 # Dev default matches the Expo web dev server (mobile/package.json's `start` script, :8081) and the
 # production web export served locally for service-worker testing (scripts/serve_web.mjs, :8082).

@@ -46,6 +46,14 @@ def check_daily_invoice_limit(business_id: int) -> bool:
     return _hit_n(f"ai_invoice_reads:{business_id}:{today}", 1, settings.INVOICE_IMPORT_DAILY_CAP)
 
 
+def check_daily_stock_count_limit(business_id: int) -> bool:
+    """Stock-count sheet photo reads: their own per-business daily bucket (STOCK_COUNT_IMPORT_DAILY_CAP)."""
+    today = timezone.localdate().isoformat()
+    return _hit_n(
+        f"ai_stock_count_reads:{business_id}:{today}", 1, settings.STOCK_COUNT_IMPORT_DAILY_CAP
+    )
+
+
 def check_daily_pages_limit(business_id: int, page_count: int) -> bool:
     today = timezone.localdate().isoformat()
     return _hit_n(f"ai_pages:{business_id}:{today}", page_count, DAILY_PAGES_PER_BUSINESS)

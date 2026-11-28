@@ -13,6 +13,8 @@ from django.utils import timezone
 from ai.files import sweep_old_temp_files
 from ai.jobs import process_ek_setup_run, process_menu_scan
 from ai.models import EkSetupRun, EkSetupRunStatus, MenuScan, MenuScanStatus
+from countimport.jobs import process_stock_count_import
+from countimport.models import CountImportStatus, StockCountImport
 from invoices.import_jobs import process_invoice_import
 from invoices.models import ImportStatus, InvoiceImport
 from invoices.purge import purge_expired_images
@@ -40,9 +42,13 @@ class Command(BaseCommand):
         requeued_imports = InvoiceImport.objects.filter(status=ImportStatus.READING).update(
             status=ImportStatus.QUEUED
         )
+        requeued_sheets = StockCountImport.objects.filter(status=CountImportStatus.READING).update(
+            status=CountImportStatus.QUEUED
+        )
         self.stdout.write(
             f"AI job runner started (requeued {requeued_scans} stuck scan(s), "
-            f"{requeued_runs} stuck EK setup run(s), {requeued_imports} stuck bill read(s))."
+            f"{requeued_runs} stuck EK setup run(s), {requeued_imports} stuck bill read(s), "
+            f"{requeued_sheets} stuck count-sheet read(s))."
         )
         last_heartbeat = timezone.now()
         last_purge_date = None
@@ -67,8 +73,18 @@ class Command(BaseCommand):
                 if scan is None and run is None
                 else None
             )
+            sheet = (
+                StockCountImport.objects.filter(status=CountImportStatus.QUEUED)
+                .order_by("created_at")
+                .first()
+                if scan is None and run is None and bill is None
+                else None
+            )
             if scan:
                 self._process_scan(scan)
+                last_heartbeat = timezone.now()
+            elif sheet:
+                self._process_sheet(sheet)
                 last_heartbeat = timezone.now()
             elif bill:
                 self._process_bill(bill)
@@ -131,6 +147,22 @@ class Command(BaseCommand):
         imp.refresh_from_db(fields=["status"])
         self.stdout.write(f"Bill import {imp.id} finished: {imp.status}")
 
+    def _process_sheet(self, imp: StockCountImport) -> None:
+        self.stdout.write(f"Reading count sheet {imp.id} (business {imp.business_id})")
+        try:
+            process_stock_count_import(imp.id)
+        except Exception as exc:  # noqa: BLE001 - a bug here must never kill the job loop
+            logger.exception("Count sheet import %s raised an unhandled error", imp.id)
+            StockCountImport.objects.filter(id=imp.id, status=CountImportStatus.READING).update(
+                status=CountImportStatus.FAILED,
+                error_code="WORKER_ERROR",
+                finished_at=timezone.now(),
+            )
+            self.stdout.write(f"Count sheet {imp.id} failed: {exc}")
+            return
+        imp.refresh_from_db(fields=["status"])
+        self.stdout.write(f"Count sheet {imp.id} finished: {imp.status}")
+
     def _process_ek_setup(self, run: EkSetupRun) -> None:
         self.stdout.write(f"Processing EK setup run {run.id} (business {run.business_id})")
         try:
@@ -160,6 +192,10 @@ class Command(BaseCommand):
         InvoiceImport.objects.filter(status=ImportStatus.READING, heartbeat__lt=cutoff).update(
             status=ImportStatus.FAILED, error_code="TIMEOUT", finished_at=timezone.now()
         )
+
+        StockCountImport.objects.filter(
+            status=CountImportStatus.READING, heartbeat__lt=cutoff
+        ).update(status=CountImportStatus.FAILED, error_code="TIMEOUT", finished_at=timezone.now())
 
         stuck_runs = EkSetupRun.objects.filter(
             status=EkSetupRunStatus.RUNNING, heartbeat__lt=cutoff

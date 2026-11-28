@@ -113,6 +113,8 @@ class AiUsageKind(models.TextChoices):
     INVOICE_READ = "invoice_read", "invoice_read"
     # Step S4b: matching unresolved bill lines to the owner's items (invoices/import_matching.py).
     INVOICE_MATCH = "invoice_match", "invoice_match"
+    # Step 79 (SC-3): reading one photographed stock-count sheet (countimport/jobs.py).
+    STOCK_COUNT_READ = "stock_count_read", "stock_count_read"
 
 
 class AiUsage(models.Model):

@@ -6,7 +6,9 @@ Two rules, both using the CURRENT settings (not the value at upload time):
     removed_at set, so an invoice can say "the proof was removed" instead of just losing it;
   * an UNATTACHED image older than INVOICE_PROOF_UNATTACHED_HOURS: file and row deleted (nothing ever
     referenced it);
-  * an unconfirmed bill import (Step S4a) older than that: marked abandoned and its draft dropped."""
+  * an unconfirmed bill import (Step S4a) older than that: marked abandoned and its draft dropped;
+  * the same for a stock-count import (Step 79): its parsed rows / reading are dropped too. Count sheet
+    photos follow the same two image rules above (they are StoredImage rows like any other)."""
 
 import logging
 from datetime import timedelta
@@ -14,6 +16,8 @@ from datetime import timedelta
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+
+from countimport.models import CountImportStatus, StockCountImport
 
 from .images import delete_file
 from .models import ImportStatus, InvoiceImport, StoredImage
@@ -38,6 +42,17 @@ def purge_expired_images(*, dry_run: bool = False) -> dict:
         created_at__lt=unattached_cutoff,
     )
     stale_import_count = stale_imports.count()
+    stale_count_imports = StockCountImport.objects.filter(
+        status__in=[
+            CountImportStatus.QUEUED,
+            CountImportStatus.READING,
+            CountImportStatus.NEEDS_MAPPING,
+            CountImportStatus.READY,
+            CountImportStatus.FAILED,
+        ],
+        created_at__lt=unattached_cutoff,
+    )
+    stale_count_import_count = stale_count_imports.count()
 
     unattached = list(
         StoredImage.objects.filter(
@@ -58,6 +73,7 @@ def purge_expired_images(*, dry_run: bool = False) -> dict:
         "expired": len(expired),
         "unattached": len(unattached),
         "imports_abandoned": stale_import_count,
+        "count_imports_abandoned": stale_count_import_count,
         "files_deleted": 0,
         "files_missing": 0,
     }
@@ -72,6 +88,7 @@ def purge_expired_images(*, dry_run: bool = False) -> dict:
 
     with transaction.atomic():
         stale_imports.update(status=ImportStatus.ABANDONED, abandoned_at=now, draft=None)
+        stale_count_imports.update(status=CountImportStatus.ABANDONED, abandoned_at=now, draft=None)
         StoredImage.objects.filter(id__in=[i.id for i in expired]).update(removed_at=now)
         StoredImage.objects.filter(id__in=unattached_ids).delete()
 

@@ -9276,6 +9276,271 @@ def check_stock_item_delete_flow() -> None:
     print("OK - multi-select delete removes items without history and reports the one it refused.")
 
 
+def check_stock_count_import_read() -> None:
+    """Step 79 (SC-3): reading a count sheet (AI_FAKE, so no real API call). Template download that
+    re-imports unchanged; CSV with a BOM and a cp1252 file; wrong type; too many rows; the mapping
+    step; a photo reaching ready; the daily cap; Manager allowed and Helper refused; no Excel/CSV
+    file written to disk; the photo not reachable under /media; parse_quantity cases."""
+    import io
+    import tempfile
+    import urllib.error
+    import urllib.request
+    from pathlib import Path
+
+    backend_dir = os.path.join(os.path.dirname(__file__), "..", "backend")
+    sys.path.insert(0, os.path.abspath(backend_dir))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    import django
+
+    django.setup()
+    from django.conf import settings as dj_settings
+    from openpyxl import Workbook, load_workbook
+
+    from countimport.models import StockCountImport
+    from countimport.quantity import parse_quantity
+
+    # --- parse_quantity (pure) ---
+    cases = [
+        ("2", 2, None, []), ("2.5", Decimal("2.5"), None, []), ("2½", Decimal("2.5"), None, []),
+        ("1/2", Decimal("0.5"), None, []), ("2 1/2", Decimal("2.5"), None, []),
+        ("1 kg 200 g", Decimal("1.2"), "kg", []), ("1kg 200gm", Decimal("1.2"), "kg", []),
+        ("2 kg", 2, "kg", []), ("१,२००", 1200, None, []), ("1,200", 1200, None, []),
+        ("1,20,000", 120000, None, []), ("२.५", Decimal("2.5"), None, []), ("2,5", Decimal("2.5"), None, ["decimal_comma"]),
+        ("0", 0, None, []), ("nil", 0, None, []), ("None", 0, None, []),
+        ("", None, None, ["not_counted"]), ("-", None, None, ["not_counted"]), (None, None, None, ["not_counted"]),
+        ("2-3", None, None, ["ambiguous"]), ("5 or 6", None, None, ["ambiguous"]), ("1/0", None, None, ["unreadable"]),
+        ("abc", None, None, ["unreadable"]), ("-4", None, None, ["negative"]),
+        ("200 g 1 kg", None, None, ["ambiguous"]),
+    ]
+    for text, want_value, want_unit, want_flags in cases:
+        got = parse_quantity(text)
+        want = None if want_value is None else Decimal(str(want_value))
+        if got.value != want or got.unit != want_unit or got.flags != want_flags:
+            fail(f"count import: parse_quantity({text!r}) gave {got}, wanted {want_value} {want_unit} {want_flags}")
+    print(f"OK - parse_quantity handles {len(cases)} cases (fractions, 1 kg 200 g, Indian digits, commas, zero vs blank, ambiguous).")
+
+    _, owner_access, _ = signup_and_login("Sheet Import Owner")
+    status, body, _ = request(
+        "POST", "/businesses/", {"name": "Sheet Import Biz", "business_type": "cloud_kitchen", "city": "Pune"},
+        token=owner_access,
+    )
+    business_id = body["id"]
+    _, manager_access, _ = _add_team_member(business_id, owner_access, "Sheet Manager", "manager")
+    _, helper_access, _ = _add_team_member(business_id, owner_access, "Sheet Helper", "helper")
+    status, body, _ = request(
+        "POST", f"/businesses/{business_id}/stock-items/bulk/",
+        {"items": [{"name": "Onion", "unit": "kg", "group": "Vegetables"}, {"name": "Milk", "unit": "L"},
+                   {"name": "Eggs", "unit": "piece"}]},
+        token=owner_access,
+    )
+    base = f"/businesses/{business_id}/stock-count-imports/"
+
+    def upload(data, filename, ctype, token=owner_access, extra_fields=None):
+        boundary = "EasyKharchaSheetBoundary"
+        parts = b""
+        for key, value in (extra_fields or {}).items():
+            parts += f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode()
+        parts += (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            f"Content-Type: {ctype}\r\n\r\n"
+        ).encode() + data + f"\r\n--{boundary}--\r\n".encode()
+        return request("POST", base, token=token, raw_body=parts, content_type=f"multipart/form-data; boundary={boundary}")
+
+    def raw_get(path, token=None, absolute=False):
+        url = path if absolute else f"{BASE_URL}{path}"
+        headers = {"Origin": ORIGIN}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            response = urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=10)
+            return response.status, response.read(), response.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read(), exc.headers
+
+    xlsx_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    temp_before = {p.name for p in Path(tempfile.gettempdir()).glob("*") if p.suffix in (".xlsx", ".csv")}
+
+    # --- the template: downloads, opens, lists the business's items, re-imports unchanged ---
+    code, template, headers = raw_get(f"/businesses/{business_id}/stock-count-template/", owner_access)
+    if code != 200 or "no-store" not in (headers.get("Cache-Control") or "") or "attachment" not in (headers.get("Content-Disposition") or ""):
+        fail(f"count import: template should download as a no-store attachment, got {code}")
+    sheet = load_workbook(io.BytesIO(template)).worksheets[0]
+    rows = [[c for c in row] for row in sheet.iter_rows(values_only=True)]
+    if rows[0] != ["Item name", "Quantity", "Unit", "Category (optional)"] or sorted(r[0] for r in rows[1:]) != ["Eggs", "Milk", "Onion"]:
+        fail(f"count import: template headings/items wrong: {rows}")
+    status, body, _ = upload(template, "template.xlsx", xlsx_type)
+    draft = body.get("draft", {})
+    if status != 201 or body["status"] != "needs_mapping" or draft.get("guessed_mapping") != {"name": 0, "quantity": 1, "unit": 2, "category": 3} or not draft.get("mapping_confident"):
+        fail(f"count import: an unchanged template must auto-guess its columns, got {status} ({body})")
+    if "_sheets" in draft or len(draft["preview"]) > 5 or draft["sheets"] != ["Stock Count", "How to fill"] or draft["sheet"] != "Stock Count":
+        fail(f"count import: first response should hold sheets/guess/preview only, got {draft.keys()}")
+    template_import = body["id"]
+    status, body, _ = request(
+        "POST", f"{base}{template_import}/mapping/",
+        {"sheet": "Stock Count", "header_row": draft["header_row"], "columns": draft["guessed_mapping"]},
+        token=owner_access,
+    )
+    lines = body["draft"]["lines"]
+    if status != 200 or body["status"] != "ready" or len(lines) != 3 or any("not_counted" not in ln["flags"] for ln in lines):
+        fail(f"count import: unchanged template should map to 3 not-counted lines, got {status} ({body})")
+    print("OK - the template downloads (no-store attachment), lists the 3 items, and re-imports unchanged with its columns auto-guessed.")
+
+    # --- filled workbook: quantities, a formula without a cached value, merged cell tolerated ---
+    workbook = Workbook()
+    ws = workbook.active
+    ws.title = "Count"
+    ws.append(["Sheet title row"])
+    ws.merge_cells("A1:D1")
+    ws.append(["Item", "Qty", "Unit"])
+    ws.append(["Onion", "2½", "kg"])
+    ws.append(["Milk", 3, "L"])
+    ws.append([])
+    ws.append(["Eggs", "=1+1", "piece"])
+    ws.append(["Total", 5, ""])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    status, body, _ = upload(buffer.getvalue(), "mine.xlsx", xlsx_type)
+    draft = body.get("draft", {})
+    if status != 201 or draft.get("header_row") != 2 or draft.get("guessed_mapping") != {"name": 0, "quantity": 1, "unit": 2}:
+        fail(f"count import: header row 2 / columns should be guessed under a merged title, got {status} ({body})")
+    status, body, _ = request(
+        "POST", f"{base}{body['id']}/mapping/",
+        {"sheet": "Count", "header_row": 2, "columns": {"name": "A", "quantity": "Qty", "unit": 2}}, token=owner_access,
+    )
+    by_name = {ln["name_as_written"]: ln for ln in body["draft"]["lines"]}
+    if set(by_name) != {"Onion", "Milk", "Eggs"} or by_name["Onion"]["quantity"] != 2.5 or by_name["Milk"]["quantity"] != 3 or by_name["Eggs"]["quantity"] is not None or body["draft"]["counts"]["dropped"] != 1:
+        fail(f"count import: filled workbook mapped wrong (blank row skipped, Total dropped, formula not evaluated): {body['draft']}")
+    status, body, _ = request(
+        "POST", f"{base}{template_import}/mapping/", {"sheet": "Stock Count", "header_row": 1, "columns": {"unit": 2}}, token=owner_access
+    )
+    if status != 400 or body["error"]["code"] != "MISSING_COLUMNS":
+        fail(f"count import: a mapping without name/quantity must be MISSING_COLUMNS, got {status} ({body})")
+    print("OK - a filled workbook maps (merged title tolerated, blank row skipped, Total dropped, formula not evaluated); MISSING_COLUMNS refused.")
+
+    # --- CSV: UTF-8 with BOM, cp1252, semicolons ---
+    csv_bom = "﻿Item name;Quantity;Unit\r\nOnion;2,5;kg\r\nMilk;1 kg 200 g;\r\n".encode("utf-8")
+    status, body, _ = upload(csv_bom, "count.csv", "text/csv")
+    if status != 201 or body["draft"]["guessed_mapping"] != {"name": 0, "quantity": 1, "unit": 2}:
+        fail(f"count import: a BOM semicolon CSV should be read, got {status} ({body})")
+    status, body, _ = request(
+        "POST", f"{base}{body['id']}/mapping/",
+        {"sheet": "CSV", "header_row": 1, "columns": {"name": 0, "quantity": 1, "unit": 2}}, token=owner_access,
+    )
+    got = {ln["name_as_written"]: ln for ln in body["draft"]["lines"]}
+    if got["Onion"]["quantity"] != 2.5 or "decimal_comma" not in got["Onion"]["flags"] or got["Milk"]["quantity"] != 1.2 or got["Milk"]["unit_as_written"] != "kg":
+        fail(f"count import: CSV quantities read wrong: {got}")
+    csv_1252 = "Item,Quantity\nJalapeño,4\nCrème fraîche,2\n".encode("cp1252")
+    status, body, _ = upload(csv_1252, "old.csv", "text/csv")
+    if status != 201 or [r[0] for r in body["draft"]["preview"]][1:] != ["Jalapeño", "Crème fraîche"]:
+        fail(f"count import: a cp1252 CSV should decode properly, got {status} ({body})")
+    print("OK - CSV with a BOM and semicolons, and a cp1252 file, are read (2,5 -> 2.5 flagged; 1 kg 200 g -> 1.2 kg).")
+
+    # --- rejects ---
+    status, body, _ = upload(b"x", "macro.xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12")
+    wrong_type_ok = status == 400 and body["error"]["code"] == "WRONG_FILE_TYPE" and ".xls" in body["error"]["message"]
+    status2, body2, _ = upload(b"x", "old.xls", "application/vnd.ms-excel")
+    status3, body3, _ = upload(b"not a zip", "fake.xlsx", xlsx_type)
+    if not wrong_type_ok or body2["error"]["code"] != "WRONG_FILE_TYPE" or body3["error"]["code"] != "WRONG_FILE_TYPE":
+        fail(f"count import: .xlsm/.xls/a fake .xlsx must be WRONG_FILE_TYPE, got {body} {body2} {body3}")
+    status, body, _ = upload(b"a,b\n" + b"1,2\n" * 600 * 1024, "huge.csv", "text/csv")
+    if status != 400 or body["error"]["code"] != "TOO_BIG":
+        fail(f"count import: a file over 2 MB must be TOO_BIG, got {status} ({body})")
+    status, body, _ = upload(("Item,Qty\n" + "Onion,1\n" * 600).encode(), "rows.csv", "text/csv")
+    if status != 400 or body["error"]["code"] != "TOO_MANY_ROWS":
+        fail(f"count import: over 500 rows must be TOO_MANY_ROWS, got {status} ({body})")
+    status, body, _ = upload(b"\n\n,,\n", "blank.csv", "text/csv")
+    if status != 400 or body["error"]["code"] != "NOTHING_FOUND":
+        fail(f"count import: an empty file must be NOTHING_FOUND, got {status} ({body})")
+    print("OK - .xlsm/.xls/a fake .xlsx are WRONG_FILE_TYPE; over 2 MB is TOO_BIG; 600 rows is TOO_MANY_ROWS; an empty file is NOTHING_FOUND.")
+
+    # --- photo: the fake reads the handwritten fixture to ready ---
+    photo_before = StockCountImport.objects.filter(business_id=business_id, source="photo").count()
+    status, body, _ = upload(make_png(), "sheet.png", "image/png")
+    if status != 202 or body["status"] != "ready" or not body["photo_available"]:
+        fail(f"count import: a photo should be read to ready, got {status} ({body})")
+    photo_id = body["id"]
+    draft = body["draft"]
+    names = {ln["name_as_written"]: ln for ln in draft["lines"]}
+    if "Total" in names or "Sheet 1" in names or "Kitchen" in names or draft["counts"]["dropped"] != 3:
+        fail(f"count import: total / page / heading lines must be dropped, got {list(names)}")
+    checks = [
+        names["Tomato"]["quantity"] == 2.5 and names["Green chilli"]["quantity"] == 1.2 and names["Green chilli"]["unit_as_written"] == "kg",
+        names["Milk"]["quantity"] == 0.5 and names["Butter"]["quantity"] == 0 and "flags" in names["Butter"] and names["Butter"]["flags"] == [],
+        "not_counted" in names["Paneer"]["flags"] and names["Basmati rice"]["quantity"] == 1200,
+        names["Atta"]["quantity"] is None and "crossed_out" in names["Atta"]["flags"],
+        names["Sugar"]["quantity"] is None and "ambiguous" in names["Sugar"]["flags"] and "low_confidence" in names["Sugar"]["flags"],
+        names["प्याज़"].get("name_english") == "Onion" and names["Onion"]["section"] == "Vegetables",
+        draft["sheet_date"] == "2026-03-12" and draft["source"] == "photo",
+    ]
+    if not all(checks):
+        fail(f"count import: the photo draft is wrong: {checks} {draft['lines']}")
+    stored = StockCountImport.objects.select_related("image").get(id=photo_id)
+    if stored.image.kind != "stock_count_sheet" or stored.image.attached or not (Path(dj_settings.PRIVATE_MEDIA_ROOT) / stored.image.path).is_file():
+        fail("count import: the photo must be a private, unattached stock_count_sheet image")
+    code, data, headers = raw_get(f"{base}{photo_id}/photo/", owner_access)
+    if code != 200 or "no-store" not in (headers.get("Cache-Control") or "") or data[:3] != b"\xff\xd8\xff":
+        fail(f"count import: the photo should stream as a no-store JPEG, got {code}")
+    root_url = BASE_URL.split("/api/")[0]
+    for leak in (f"/media/{stored.image.path}", f"/media/private_media/{stored.image.path}", f"/media/stock_count_sheet/{stored.image.path}"):
+        code, _, _ = raw_get(root_url + leak, absolute=True)
+        if code != 404:
+            fail(f"count import: the photo must not be reachable at {leak}, got {code}")
+    if raw_get(f"{base}{photo_id}/photo/", None)[0] not in (401, 403):
+        fail("count import: the photo needs sign-in")
+    print("OK - a photo reaches ready (fractions, 1 kg 200 g, zero vs dash, crossed-out, English reading, totals dropped); the file is private and not under /media.")
+
+    status, body, _ = upload(make_png(), "bad.png", "image/png", extra_fields={"fixture": "unreadable"})
+    if status != 202 or body["status"] != "failed" or body["error_code"] != "NOT_READABLE" or body["error_reason"] != "blurred":
+        fail(f"count import: an unreadable sheet should fail NOT_READABLE/blurred, got {status} ({body})")
+    status, body, _ = upload(make_png(), "empty.png", "image/png", extra_fields={"fixture": "empty"})
+    if body["error_code"] != "NOT_READABLE" or body["error_reason"] != "nothing_found":
+        fail(f"count import: a sheet with only a Total line is nothing_found, got {body}")
+    print("OK - NOT_READABLE with a reason (blurred, nothing_found).")
+
+    # --- permissions: Manager allowed, Helper refused ---
+    status, body, _ = upload(csv_bom, "count.csv", "text/csv", token=manager_access)
+    if status != 201:
+        fail(f"count import: a Manager may import, got {status} ({body})")
+    mgr_import = body["id"]
+    for token in (helper_access,):
+        status, _, _ = upload(csv_bom, "count.csv", "text/csv", token=token)
+        gets = request("GET", f"{base}{mgr_import}/", token=token)[0]
+        tmpl = raw_get(f"/businesses/{business_id}/stock-count-template/", token)[0]
+        if status != 403 or gets != 403 or tmpl != 403:
+            fail(f"count import: a Helper must get 403 everywhere, got {status}/{gets}/{tmpl}")
+    print("OK - a Manager can import; a Helper gets 403 on upload, read and template.")
+
+    # --- abandon: drops the draft and deletes the photo; repeat is fine ---
+    status, _, _ = request("DELETE", f"{base}{photo_id}/", token=owner_access)
+    status_again, _, _ = request("DELETE", f"{base}{photo_id}/", token=owner_access)
+    gone = StockCountImport.objects.select_related("image").get(id=photo_id)
+    if (status, status_again) != (204, 204) or gone.status != "abandoned" or gone.draft is not None or gone.image.removed_at is None or (Path(dj_settings.PRIVATE_MEDIA_ROOT) / gone.image.path).exists():
+        fail("count import: abandon should drop the draft, delete the photo file and be repeatable")
+    print("OK - abandon (DELETE) drops the draft and deletes the photo file; repeating is fine.")
+
+    # --- nothing Excel/CSV on disk anywhere ---
+    leftovers = []
+    for root in (dj_settings.PRIVATE_MEDIA_ROOT, dj_settings.MEDIA_ROOT, dj_settings.AI_TEMP_ROOT):
+        if Path(root).exists():
+            leftovers += [str(p) for p in Path(root).rglob("*") if p.suffix.lower() in (".xlsx", ".xls", ".xlsm", ".csv")]
+    new_temp = {p.name for p in Path(tempfile.gettempdir()).glob("*") if p.suffix in (".xlsx", ".csv")} - temp_before
+    if leftovers or new_temp:
+        fail(f"count import: no Excel/CSV file may be written anywhere, found {leftovers} {new_temp}")
+    print("OK - no Excel or CSV file is written to disk (private store, media, AI temp and the system temp folder checked).")
+
+    # --- the daily cap (30 photo reads; its own bucket) ---
+    made = StockCountImport.objects.filter(business_id=business_id, source="photo").count() - photo_before
+    for _ in range(30 - made):
+        upload(make_png(), "cap.png", "image/png")
+    status, body, _ = upload(make_png(), "over.png", "image/png")
+    if status != 202 or body["status"] != "failed" or body["error_code"] != "DAILY_LIMIT":
+        fail(f"count import: the 31st photo of the day must fail DAILY_LIMIT, got {status} ({body})")
+    status, body, _ = upload(csv_bom, "count.csv", "text/csv")
+    if status != 201:
+        fail(f"count import: the photo cap must not block Excel/CSV, got {status}")
+    print("OK - the 31st photo read fails DAILY_LIMIT (its own bucket); Excel/CSV is not capped.")
+
+
 def check_count_units() -> None:
     """Step 77 (SC-2): a count after a zero is not "unusual"; the fixed 500 kg limit; tray -> pieces
     through a pack size; create_stock_items refuses a duplicate name (normalised) and returns the
@@ -9809,6 +10074,7 @@ ALL_CHECKS = [
     check_stock_item_delete_flow,
     check_count_foundations,
     check_count_units,
+    check_stock_count_import_read,
 ]
 
 # One check can serve more than one area (e.g. check_sales_and_gap_flow is both "sales" and
@@ -9818,6 +10084,7 @@ AREA_CHECKS: dict[str, list] = {
     "counts": [
         check_count_foundations,
         check_count_units,
+        check_stock_count_import_read,
         check_count_and_wastage_flow,
         check_daily_counts_flow,
         check_first_count_flow,
