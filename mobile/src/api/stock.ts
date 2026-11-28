@@ -10,6 +10,11 @@ export type StockItem = {
   /** True once this item has any purchase/count/wastage/sale history — `unit`/`unit_family` can't
    * be changed to a different family any more (the server rejects it regardless). */
   unit_locked: boolean;
+  /** Step 78: why it has history — any of 'purchases' | 'counts' | 'wastage' | 'sales'. Empty
+   * means it can be deleted; otherwise it can only be hidden. */
+  history_reasons: string[];
+  /** How many dishes use this item (for the delete confirm). */
+  used_in_dishes_count: number;
   usual_price: string | null;
   /** `usual_price` rolled up per kg/L (per piece/pack for a count item) — see src/units.ts. */
   usual_price_per_major_unit: string | null;

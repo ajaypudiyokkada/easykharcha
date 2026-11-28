@@ -24,11 +24,29 @@ class TooManyRows(APIException):
 
 class StockItemUnitLocked(APIException):
     status_code = 422
-    default_detail = (
-        "This item's unit can't be changed — it already has purchase, count, wastage or sale "
-        "history in the old unit."
-    )
+    default_detail = "This item has history, so its unit can't be changed."
     default_code = "STOCK_ITEM_UNIT_LOCKED"
+
+    def __init__(self, reasons_text: str = "", reasons: list[str] | None = None):
+        if reasons_text:
+            super().__init__(f"This item has {reasons_text}, so its unit can't be changed.")
+        else:
+            super().__init__()
+        self.extra = {"reasons": reasons or []}
+
+
+class StockItemHasHistory(APIException):
+    """A delete was refused: the item has real history. Hide it instead."""
+
+    status_code = 409
+    default_code = "STOCK_ITEM_HAS_HISTORY"
+
+    def __init__(self, reasons_text: str, reasons: list[str]):
+        super().__init__(
+            f"This item has {reasons_text}, so it can't be deleted. Hide it to remove it from "
+            "your lists. Your past records stay."
+        )
+        self.extra = {"reasons": reasons}
 
 
 class StockItemInUse(APIException):

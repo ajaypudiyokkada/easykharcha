@@ -13,10 +13,15 @@ import {
 } from '../forms/StockItemForm';
 import { validateStockItemDraft } from '../forms/validateStockItem';
 import { strings } from '../strings';
-import { Banner, Button, Sheet } from '../ui';
+import { Banner, Button, ConfirmDialog, Sheet } from '../ui';
 import { spacing } from '../theme/tokens';
 
 const ss = strings.settings.stock;
+
+function reasonsSentence(labels: string[]): string {
+  if (labels.length <= 1) return labels.join('');
+  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
 const sl = strings.settings.stock.lowStock;
 
 type Props = {
@@ -55,6 +60,13 @@ export function StockItemSheet({
   const [errors, setErrors] = useState<ReturnType<typeof validateStockItemDraft>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const canRemove = !thresholdsOnly && Boolean(business?.permissions.includes('stockitems.manage'));
+  const reasons = editingItem.history_reasons ?? [];
+  const lockText = reasons.length
+    ? ss.unitLockedBecause(reasonsSentence(reasons.map((r) => ss.historyWords[r] ?? r)))
+    : undefined;
 
   const existingGroups = [...new Set(existingItems.map((item) => item.group).filter(Boolean))];
 
@@ -76,6 +88,26 @@ export function StockItemSheet({
       setFormError(err.message || ss.errors.generic);
     } else {
       setFormError(ss.errors.generic);
+    }
+  }
+
+  async function removeOrHide(kind: 'delete' | 'hide' | 'show') {
+    if (!business) return;
+    setFormError(null);
+    setRemoving(true);
+    try {
+      const path = `/businesses/${business.id}/stock-items/${editingItem.id}/`;
+      if (kind === 'delete') await authedFetch(path, { method: 'DELETE' });
+      else await authedFetch(path, { method: 'PATCH', body: { active: kind === 'show' } });
+      setConfirmDelete(false);
+      onSaved(
+        kind === 'delete' ? ss.deletedToast : kind === 'hide' ? ss.hiddenToast : ss.shownToast,
+      );
+    } catch (err) {
+      setConfirmDelete(false);
+      mapError(err);
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -132,36 +164,77 @@ export function StockItemSheet({
   }
 
   return (
-    <Sheet
-      visible={visible}
-      onClose={onClose}
-      title={thresholdsOnly ? sl.sheetTitle(editingItem.name) : ss.editSheetTitle}
-    >
-      {formError ? (
-        <View style={styles.banner}>
-          <Banner kind="error">{formError}</Banner>
+    <>
+      <Sheet
+        visible={visible && !confirmDelete}
+        onClose={onClose}
+        title={thresholdsOnly ? sl.sheetTitle(editingItem.name) : ss.editSheetTitle}
+      >
+        {formError ? (
+          <View style={styles.banner}>
+            <Banner kind="error">{formError}</Banner>
+          </View>
+        ) : null}
+        <View style={styles.formWrap}>
+          <StockItemForm
+            value={draft}
+            onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+            errors={errors}
+            businessType={business?.business_type ?? ''}
+            existingGroups={existingGroups}
+            unitLocked={editingItem.unit_locked}
+            unitLockedText={lockText}
+            showActive={!thresholdsOnly}
+            canManageThresholds={!thresholdsOnly}
+            thresholdsOnly={thresholdsOnly}
+          />
         </View>
-      ) : null}
-      <View style={styles.formWrap}>
-        <StockItemForm
-          value={draft}
-          onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
-          errors={errors}
-          businessType={business?.business_type ?? ''}
-          existingGroups={existingGroups}
-          unitLocked={editingItem.unit_locked}
-          showActive={!thresholdsOnly}
-          canManageThresholds={!thresholdsOnly}
-          thresholdsOnly={thresholdsOnly}
+        <Button
+          label={thresholdsOnly ? sl.save : ss.save}
+          variant="primary"
+          onPress={handleSave}
+          loading={saving}
         />
-      </View>
-      <Button
-        label={thresholdsOnly ? sl.save : ss.save}
-        variant="primary"
-        onPress={handleSave}
-        loading={saving}
+        {canRemove ? (
+          <View style={styles.removeWrap}>
+            {reasons.length === 0 ? (
+              <Button
+                label={ss.deleteItem}
+                variant="secondary"
+                onPress={() => setConfirmDelete(true)}
+                disabled={removing}
+              />
+            ) : (
+              <>
+                <Banner kind="info">{ss.hideHelp}</Banner>
+                <View style={styles.removeWrap}>
+                  <Button
+                    label={editingItem.active ? ss.hideItem : ss.showItem}
+                    variant="secondary"
+                    onPress={() => removeOrHide(editingItem.active ? 'hide' : 'show')}
+                    loading={removing}
+                  />
+                </View>
+              </>
+            )}
+          </View>
+        ) : null}
+      </Sheet>
+      <ConfirmDialog
+        visible={confirmDelete}
+        title={ss.deleteTitle(editingItem.name)}
+        body={
+          editingItem.used_in_dishes_count > 0
+            ? `${ss.deleteUsedIn(editingItem.used_in_dishes_count)} ${ss.deleteBody}`
+            : ss.deleteBody
+        }
+        confirmLabel={ss.deleteConfirm}
+        cancelLabel={ss.deleteCancel}
+        confirmLoading={removing}
+        onConfirm={() => removeOrHide('delete')}
+        onCancel={() => setConfirmDelete(false)}
       />
-    </Sheet>
+    </>
   );
 }
 
@@ -171,5 +244,8 @@ const styles = StyleSheet.create({
   },
   formWrap: {
     marginBottom: spacing.lg,
+  },
+  removeWrap: {
+    marginTop: spacing.md,
   },
 });

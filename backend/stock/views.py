@@ -17,15 +17,16 @@ from counts.gap import unit_cost_for
 from counts.models import CountLine, CountLineState
 from purchases.models import Purchase, PurchaseLine
 from purchases.serializers import PurchaseSerializer
-from wastage.models import WastageEntry
 
 from .exceptions import (
     BaseInUse,
     BulkValidationError,
+    StockItemHasHistory,
     StockItemInUse,
     StockItemUnitLocked,
     TooManyRows,
 )
+from .history import history_reasons, reasons_sentence
 from .low_stock import default_category_for, low_stock_rows
 from .models import (
     Base,
@@ -231,14 +232,9 @@ class StockItemDetailView(APIView):
             # Decision 3 (U1b-1 report): broadened from purchase/count to also cover wastage and
             # sale (recipe-usage) history — any of the four means some past row's quantity is
             # already meaningless the moment the unit's family changes under it.
-            has_history = (
-                PurchaseLine.objects.filter(stock_item=item).exists()
-                or CountLine.objects.filter(stock_item=item).exists()
-                or WastageEntry.objects.filter(stock_item=item).exists()
-                or SellItemIngredient.objects.filter(stock_item=item).exists()
-            )
-            if has_history:
-                raise StockItemUnitLocked()
+            reasons = history_reasons(item)
+            if reasons:
+                raise StockItemUnitLocked(reasons_sentence(reasons), reasons)
 
         if data.get("active") is False and item.active:
             blocking = list(
@@ -264,7 +260,86 @@ class StockItemDetailView(APIView):
             before=before,
             after=after,
         )
+        if "active" in data and before.get("active") != after.get("active"):
+            log_action(
+                user=request.user,
+                action="stock_item.hide" if not item.active else "stock_item.unhide",
+                business=business,
+                item_id=item.id,
+            )
         return Response(StockItemSerializer(item).data)
+
+    def delete(self, request, business_id, item_id):
+        """Owner only. Refused (409 STOCK_ITEM_HAS_HISTORY) when the item has real history;
+        otherwise removes it together with its not-counted lines and its recipe/batch links."""
+        business = get_object_or_404(Business, id=business_id)
+        owner_access_or_403(business, request.user)
+        item = get_object_or_404(business.stock_items, id=item_id)
+        summary = delete_stock_item(business, item, request.user)
+        return Response(summary)
+
+
+def delete_stock_item(business, item, user) -> dict:
+    """The one delete rule, shared by the single and the multi-select delete. Raises
+    StockItemHasHistory when the item has real history (nothing is changed then)."""
+    with transaction.atomic():
+        reasons = history_reasons(item)
+        if reasons:
+            raise StockItemHasHistory(reasons_sentence(reasons), reasons)
+        dish_ids = list(
+            SellItemIngredient.objects.filter(stock_item=item).values_list(
+                "sell_item_id", flat=True
+            )
+        )
+        dishes = len(set(dish_ids))
+        item_id, name = item.id, item.name
+        # Not-counted lines are not history; they would otherwise block the delete (PROTECT).
+        CountLine.objects.filter(stock_item=item).delete()
+        SellItemIngredient.objects.filter(stock_item=item).delete()
+        BaseIngredient.objects.filter(stock_item=item).delete()
+        # A dish left with no ingredient and no batch has no recipe any more.
+        for sell_item in SellItem.objects.filter(id__in=set(dish_ids)):
+            if not sell_item.ingredients.exists() and not sell_item.bases.exists():
+                sell_item.recipe_status = RecipeStatus.NONE
+                sell_item.save(update_fields=["recipe_status"])
+        item.delete()
+    log_action(
+        user=user,
+        action="stock_item.delete",
+        business=business,
+        item_id=item_id,
+        name=name,
+        removed_from_dishes=dishes,
+    )
+    return {"deleted": True, "removed_from_dishes": dishes}
+
+
+class StockItemBulkDeleteView(APIView):
+    """Owner only. Deletes every item that has no real history; the rest are returned as `refused`
+    (with their reasons) so the screen can offer to hide them."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, business_id):
+        business = get_object_or_404(Business, id=business_id)
+        owner_access_or_403(business, request.user)
+        ids = request.data.get("ids")
+        if (
+            not isinstance(ids, list)
+            or not ids
+            or not all(isinstance(i, int) for i in ids)
+            or len(ids) > settings.MAX_BULK_ROWS
+        ):
+            raise ValidationError({"ids": "Choose the items to delete."})
+        deleted, refused = [], []
+        for item in business.stock_items.filter(id__in=ids):
+            item_id, item_name = item.id, item.name  # delete() clears the instance's id
+            try:
+                delete_stock_item(business, item, request.user)
+                deleted.append(item_id)
+            except StockItemHasHistory as exc:
+                refused.append({"id": item_id, "name": item_name, "reasons": exc.extra["reasons"]})
+        return Response({"deleted": deleted, "refused": refused})
 
 
 class StockItemBulkCreateView(APIView):

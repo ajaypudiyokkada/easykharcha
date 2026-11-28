@@ -129,7 +129,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-BASE_URL = "http://127.0.0.1:8000/api/v1"
+BASE_URL = os.environ.get("SMOKE_API_URL", "http://127.0.0.1:8000/api/v1")
 ORIGIN = "http://localhost:8081"
 EXPECTED_HEALTH_KEYS = {"status", "version", "database"}
 # There's no API for the audit log (it's never been queried by anything but a human so far) — reading
@@ -9155,6 +9155,125 @@ def check_invoice_import_confirm_flow() -> None:
     print("OK - failed/abandoned imports are 409; Head chef 403; another business 404; audit entry written.")
 
 
+def check_stock_item_delete_flow() -> None:
+    """Step 78: real history only locks a unit; delete vs hide. A skipped (not counted) line and a
+    recipe link are not history; the lock message names the true reasons; delete is Owner-only and
+    refused with history (409 STOCK_ITEM_HAS_HISTORY); hidden items leave the count list and return."""
+    from datetime import date
+
+    _, owner_access, _ = signup_and_login("Stock Delete Owner")
+    status, body, _ = request(
+        "POST", "/businesses/", {"name": "Stock Delete Biz", "business_type": "cloud_kitchen", "city": "Pune"},
+        token=owner_access,
+    )
+    business_id = body["id"]
+    _, manager_access, _ = _add_team_member(business_id, owner_access, "Delete Manager", "manager")
+    base = f"/businesses/{business_id}"
+    names = ("Pepper", "Salt", "Rice", "Oil", "Flour", "Sugar")
+    status, body, _ = request(
+        "POST", f"{base}/stock-items/bulk/", {"items": [{"name": n, "unit": "g"} for n in names]},
+        token=owner_access,
+    )
+    ids = {row["name"]: row["id"] for row in body}
+
+    # a dish uses Pepper; the first count skips everything except Rice (counted)
+    status, body, _ = request(
+        "POST", f"{base}/sell-items/",
+        {"name": "Pepper Chicken", "selling_price": "100",
+         "ingredients": [{"stock_item": ids["Pepper"], "quantity": "5"}]},
+        token=owner_access,
+    )
+    dish_id = body["id"]
+    lines = [
+        {"stock_item": ids[n], "state": "counted", "counted_qty": "10"} if n == "Rice"
+        else {"stock_item": ids[n], "state": "skipped"}
+        for n in names
+    ]
+    status, body, _ = request("POST", f"{base}/counts/", {"type": "opening", "lines": lines}, token=owner_access)
+    if status != 201:
+        fail(f"stock delete: count expected 201, got {status} ({body})")
+
+    def detail(name):
+        return request("GET", f"{base}/stock-items/{ids[name]}/", token=owner_access)[1]
+
+    pepper = detail("Pepper")
+    if pepper["unit_locked"] or pepper["history_reasons"] or pepper["used_in_dishes_count"] != 1:
+        fail(f"stock delete: a skipped line + a recipe link must not lock, got {pepper}")
+    status, body, _ = request(
+        "PATCH", f"{base}/stock-items/{ids['Pepper']}/", {"unit": "piece"}, token=owner_access
+    )
+    if status != 200:
+        fail(f"stock delete: unit change on a skipped-line-only item should work, got {status} ({body})")
+    print("OK - an item with only a skipped count line and a recipe link can change its unit.")
+
+    # Rice has a real counted quantity and a purchase: the message names exactly those
+    status, body, _ = request(
+        "POST", f"{base}/purchases/",
+        {"supplier_name": "S", "purchase_date_time": _now_iso(),
+         "lines": [{"stock_item": ids["Rice"], "quantity": "10", "unit_price": "1", "line_total": "10"}]},
+        token=owner_access,
+    )
+    status, body, _ = request(
+        "PATCH", f"{base}/stock-items/{ids['Rice']}/", {"unit": "piece"}, token=owner_access
+    )
+    msg = body.get("error", {}).get("message", "")
+    if status != 422 or "purchases and counts" not in msg or "wastage" in msg or "sales" in msg:
+        fail(f"stock delete: the lock message must name only purchases and counts, got {status} ({body})")
+    if detail("Rice")["history_reasons"] != ["purchases", "counts"]:
+        fail("stock delete: history_reasons for Rice should be purchases, counts")
+    print("OK - the unit-locked message names only the real reasons (purchases and counts).")
+
+    # permissions: a Manager cannot delete
+    status, body, _ = request("DELETE", f"{base}/stock-items/{ids['Salt']}/", token=manager_access)
+    if status != 403:
+        fail(f"stock delete: a Manager must get 403, got {status} ({body})")
+
+    # history: refused, nothing removed
+    status, body, _ = request("DELETE", f"{base}/stock-items/{ids['Rice']}/", token=owner_access)
+    if status != 409 or body["error"]["code"] != "STOCK_ITEM_HAS_HISTORY" or body["reasons"] != ["purchases", "counts"]:
+        fail(f"stock delete: an item with history must be refused (409), got {status} ({body})")
+
+    # no history: deleted; its skipped count line and recipe link go with it
+    status, body, _ = request("DELETE", f"{base}/stock-items/{ids['Pepper']}/", token=owner_access)
+    if status != 200 or body.get("removed_from_dishes") != 1:
+        fail(f"stock delete: expected 200 removed_from_dishes 1, got {status} ({body})")
+    items = request("GET", f"{base}/stock-items/?include_inactive=1", token=owner_access)[1]
+    if any(row["name"] == "Pepper" for row in items):
+        fail("stock delete: Pepper should be gone")
+    dish = next(r for r in request("GET", f"{base}/sell-items/", token=owner_access)[1] if r["id"] == dish_id)
+    if dish["recipe_status"] != "none":
+        fail(f"stock delete: a dish left with no ingredient has no recipe, got {dish['recipe_status']}")
+    print("OK - delete works with no history (recipe link and skipped line removed); refused with history; Manager gets 403.")
+
+    # hide / unhide: gone from the count form, back after unhide
+    status, body, _ = request("PATCH", f"{base}/stock-items/{ids['Rice']}/", {"active": False}, token=owner_access)
+    if status != 200:
+        fail(f"stock delete: hide expected 200, got {status} ({body})")
+    form = request("GET", f"{base}/counts/form/?type=opening", token=owner_access)[1]["items"]
+    if any(row["id"] == ids["Rice"] for row in form):
+        fail("stock delete: a hidden item must not be in the count form")
+    request("PATCH", f"{base}/stock-items/{ids['Rice']}/", {"active": True}, token=owner_access)
+    form = request("GET", f"{base}/counts/form/?type=opening", token=owner_access)[1]["items"]
+    if not any(row["id"] == ids["Rice"] for row in form):
+        fail("stock delete: an unhidden item must be back in the count form")
+    print("OK - a hidden item leaves the count list and comes back after unhide.")
+
+    # multi-select delete: only items without history go
+    status, body, _ = request(
+        "POST", f"{base}/stock-items/bulk-delete/",
+        {"ids": [ids["Salt"], ids["Oil"], ids["Rice"]]}, token=manager_access,
+    )
+    if status != 403:
+        fail(f"stock delete: bulk delete must be Owner-only, got {status}")
+    status, body, _ = request(
+        "POST", f"{base}/stock-items/bulk-delete/",
+        {"ids": [ids["Salt"], ids["Oil"], ids["Rice"]]}, token=owner_access,
+    )
+    if status != 200 or sorted(body["deleted"]) != sorted([ids["Salt"], ids["Oil"]]) or [r["id"] for r in body["refused"]] != [ids["Rice"]]:
+        fail(f"stock delete: bulk delete should remove 2 and refuse Rice, got {status} ({body})")
+    print("OK - multi-select delete removes items without history and reports the one it refused.")
+
+
 def check_menu_save_flow() -> None:
     """Step S5: the endpoint behind the menu scan review's "Add N dishes" (sell-items/bulk/) takes the
     kind of draft a real scanned menu produces: names with slashes, a group of charges, a group with a
@@ -9404,6 +9523,7 @@ ALL_CHECKS = [
     check_invoice_import_matching_flow,
     check_invoice_import_confirm_flow,
     check_menu_save_flow,
+    check_stock_item_delete_flow,
 ]
 
 # One check can serve more than one area (e.g. check_sales_and_gap_flow is both "sales" and
@@ -9417,6 +9537,7 @@ AREA_CHECKS: dict[str, list] = {
         check_sales_and_gap_flow,
     ],
     "stock": [
+        check_stock_item_delete_flow,
         check_stock_flow,
         check_item_setup_flow,
         check_low_stock_flow,
