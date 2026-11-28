@@ -1021,3 +1021,6 @@ both say so in the UI.
 ## Step SC-1 — Count foundations (backend only)
 
 - `counts/service.py` `create_count` is now the one place a count is made (the manual endpoint calls it, responses unchanged apart from added `source`, `partly_saved`, `date_is_old`). Optional `count_date` (future 400, >7 days old allowed + `date_is_old`, never late), optional `idempotency_key` (replay 200), `COUNT_EXISTS` 409 with `existing_count` (replaces the unused `DUPLICATE_COUNT`), `StockCount.source/partly_saved/idempotency_key` (migration 0003), permission `counts.import` (Owner + Manager; the table is code, so existing businesses get it at once), audit records source and count date, `openpyxl==3.1.5` pinned (installs via requirements-prod.txt). Smoke: `check_count_foundations` (area counts). No new quantity rules.
+## Step SC-audit — Import Stock Count audit (read-only)
+
+- `docs/design/stock_import_audit.md`: answers A-H from the code, proposed data model, duplicate rules, a 7-step build order and 5 open questions. No app code changed. Key facts: counts have no date field and one per date+type; Manager cannot create counts; stock-item create is Owner-only; openpyxl is installed locally but missing from requirements.txt.
