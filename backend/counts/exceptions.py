@@ -1,10 +1,29 @@
 from rest_framework.exceptions import APIException
 
 
-class DuplicateCount(APIException):
+class CountExists(APIException):
+    """A count of this type already exists for this business and date (one per business, type and
+    date). Carries the existing count's id and date so the screen can point at it. Replaces the old
+    DuplicateCount (code DUPLICATE_COUNT, no payload); nothing in the app depended on that code."""
+
     status_code = 409
-    default_detail = "That count has already been submitted for today."
-    default_code = "DUPLICATE_COUNT"
+    default_detail = "A count for that date already exists."
+    default_code = "COUNT_EXISTS"
+
+    def __init__(self, existing, today=None):
+        if today is not None and existing.business_date == today:
+            detail = "That count has already been submitted for today."
+        else:
+            detail = (
+                f"A {existing.count_type} count for {existing.business_date:%d %b %Y} "
+                "already exists."
+            )
+        super().__init__(detail)
+        self.existing_count = {
+            "id": existing.id,
+            "business_date": existing.business_date.isoformat(),
+            "count_type": existing.count_type,
+        }
 
 
 class NeedsConfirmation(APIException):

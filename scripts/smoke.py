@@ -2736,6 +2736,7 @@ def check_purchase_flow() -> None:
         "team.manage",
         "team.view",
         "counts.create",
+        "counts.import",
         "counts.review",
         "counts.status",
         "wastage.create",
@@ -2763,6 +2764,7 @@ def check_purchase_flow() -> None:
         "stock.view",
         "stockitems.thresholds_manage",
         "stock.low_stock_view",
+        "counts.import",
         "counts.review",
         "wastage.view_all",
         "wastage.view_value",
@@ -9274,6 +9276,105 @@ def check_stock_item_delete_flow() -> None:
     print("OK - multi-select delete removes items without history and reports the one it refused.")
 
 
+def check_count_foundations() -> None:
+    """Step SC-1: the shared create_count service. The count date (default today, future refused, old
+    allowed with date_is_old), COUNT_EXISTS with the existing count, an idempotent replay, a real zero
+    kept distinct from not counted, the source/partly_saved fields, and the new counts.import
+    permission (Owner and Manager; Manager still cannot create a count)."""
+    from datetime import date, timedelta
+
+    _, owner_access, _ = signup_and_login("Count Found Owner")
+    status, body, _ = request(
+        "POST", "/businesses/", {"name": "Count Found Biz", "business_type": "cloud_kitchen", "city": "Pune"},
+        token=owner_access,
+    )
+    business_id = body["id"]
+    _, manager_access, _ = _add_team_member(business_id, owner_access, "Count Manager", "manager")
+    status, body, _ = request(
+        "POST", f"/businesses/{business_id}/stock-items/bulk/",
+        {"items": [{"name": "Onion", "unit": "kg"}, {"name": "Salt", "unit": "kg"}]}, token=owner_access,
+    )
+    onion, salt = (row["id"] for row in body)
+    url = f"/businesses/{business_id}/counts/"
+
+    def lines(onion_qty="5", salt_state="skipped"):
+        return [
+            {"stock_item": onion, "state": "counted", "counted_qty": onion_qty},
+            {"stock_item": salt, "state": salt_state},
+        ]
+
+    _, me, _ = request("GET", "/me/", token=manager_access)
+    owner_me = request("GET", "/me/", token=owner_access)[1]
+    if "counts.import" not in owner_me["businesses"][0]["permissions"]:
+        fail("count foundations: the Owner must have counts.import")
+    if "counts.import" not in me["businesses"][0]["permissions"]:
+        fail("count foundations: the Manager must have counts.import")
+    if "counts.create" in me["businesses"][0]["permissions"]:
+        fail("count foundations: counts.create must stay off the Manager")
+    status, body, _ = request("POST", url, {"type": "opening", "lines": lines()}, token=manager_access)
+    if status != 403:
+        fail(f"count foundations: a Manager still cannot create a count, got {status} ({body})")
+    print("OK - counts.import is on Owner and Manager; a Manager still cannot create a count (403).")
+
+    # a future date is refused
+    tomorrow = (date.today() + timedelta(days=2)).isoformat()
+    status, body, _ = request(
+        "POST", url, {"type": "opening", "count_date": tomorrow, "lines": lines()}, token=owner_access
+    )
+    if status != 400 or "count_date" not in str(body):
+        fail(f"count foundations: a future count date must be refused (400), got {status} ({body})")
+
+    # an old date (12 days back) is allowed and flagged; it is never late; a real zero is kept
+    old = (date.today() - timedelta(days=12)).isoformat()
+    status, body, _ = request(
+        "POST", url,
+        {"type": "opening", "count_date": old, "lines": lines(onion_qty="0")}, token=owner_access,
+    )
+    if status != 201 or body.get("date_is_old") is not True or body["business_date"] != old:
+        fail(f"count foundations: an old date should save with date_is_old, got {status} ({body})")
+    if body["is_late"] or body["source"] != "manual" or body["partly_saved"] is not False:
+        fail(f"count foundations: old count must not be late; source manual, partly_saved false: {body}")
+    old_id = body["id"]
+    detail = request("GET", f"{url}{old_id}/", token=owner_access)[1]
+    by_item = {row["stock_item"]: row for row in detail["lines"]}
+    if by_item[onion]["state"] != "counted" or Decimal(str(by_item[onion]["counted_qty"])) != 0:
+        fail(f"count foundations: a real zero must stay counted at 0, got {by_item[onion]}")
+    if by_item[salt]["state"] != "skipped" or by_item[salt]["counted_qty"] is not None:
+        fail(f"count foundations: blank must stay skipped (not counted), got {by_item[salt]}")
+    print("OK - future date refused (400); a 12-day-old date saves with date_is_old; 0 is counted, blank is skipped.")
+
+    # same business, type and date again: COUNT_EXISTS (409), pointing at the existing count
+    status, body, _ = request(
+        "POST", url, {"type": "opening", "count_date": old, "lines": lines()}, token=owner_access
+    )
+    if (
+        status != 409
+        or body["error"]["code"] != "COUNT_EXISTS"
+        or body["existing_count"]["id"] != old_id
+        or body["existing_count"]["business_date"] != old
+    ):
+        fail(f"count foundations: expected 409 COUNT_EXISTS with the existing count, got {status} ({body})")
+    print("OK - a second count for the same type and date is 409 COUNT_EXISTS with the existing count's id and date.")
+
+    # default date = today; idempotent replay returns 200 with the original and writes nothing new
+    key = "sc1-key-" + "".join(random.choices("abcdef0123456789", k=8))
+    payload = {"type": "opening", "idempotency_key": key, "lines": lines(onion_qty="0")}
+    status, first, _ = request("POST", url, payload, token=owner_access)
+    if status != 201 or first["date_is_old"] is not False:
+        fail(f"count foundations: default-date count should be 201, not old, got {status} ({first})")
+    status, again, _ = request("POST", url, payload, token=owner_access)
+    if status != 200 or again["id"] != first["id"]:
+        fail(f"count foundations: replay must be 200 with the original count, got {status} ({again})")
+    plain, _, _ = request("POST", url, {"type": "opening", "lines": lines()}, token=owner_access)
+    if plain != 409:
+        fail(f"count foundations: without the key the same count is COUNT_EXISTS (409), got {plain}")
+    print("OK - an idempotent replay returns 200 with the original count; the app without a key still works.")
+
+    log = request("GET", f"/businesses/{business_id}/counts/{first['id']}/", token=owner_access)[0]
+    if log != 200:
+        fail("count foundations: the new count should be readable")
+
+
 def check_menu_save_flow() -> None:
     """Step S5: the endpoint behind the menu scan review's "Add N dishes" (sell-items/bulk/) takes the
     kind of draft a real scanned menu produces: names with slashes, a group of charges, a group with a
@@ -9524,6 +9625,7 @@ ALL_CHECKS = [
     check_invoice_import_confirm_flow,
     check_menu_save_flow,
     check_stock_item_delete_flow,
+    check_count_foundations,
 ]
 
 # One check can serve more than one area (e.g. check_sales_and_gap_flow is both "sales" and
@@ -9531,6 +9633,7 @@ ALL_CHECKS = [
 # `--area counts --area sales` runs the union, each check at most once, in ALL_CHECKS order.
 AREA_CHECKS: dict[str, list] = {
     "counts": [
+        check_count_foundations,
         check_count_and_wastage_flow,
         check_daily_counts_flow,
         check_first_count_flow,

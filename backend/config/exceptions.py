@@ -32,6 +32,9 @@ def exception_handler(exc, context):
     extra = getattr(exc, "extra", None)
     if extra:
         body.update(extra)
+    existing_count = getattr(exc, "existing_count", None)
+    if existing_count is not None:
+        body["existing_count"] = existing_count
     items_summary = getattr(exc, "items_summary", None)
     if items_summary is not None:
         body["items_summary"] = items_summary
