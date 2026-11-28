@@ -51,10 +51,12 @@ _UNIT_NAMES = {
     "l": "L", "lt": "L", "ltr": "L", "ltrs": "L", "litre": "L", "litres": "L", "liter": "L",
     "liters": "L", "लीटर": "L",
     "ml": "ml", "mls": "ml",
-    "pc": "piece", "pcs": "piece", "piece": "piece", "pieces": "piece", "no": "piece",
+    "p": "piece", "pc": "piece", "pcs": "piece", "piece": "piece", "pieces": "piece", "no": "piece",
     "nos": "piece", "number": "piece",
     "dz": "dozen", "dzn": "dozen", "dozen": "dozen", "doz": "dozen",
-    "pkt": "packet", "pkts": "packet", "packet": "packet", "packets": "packet",
+    "pact": "packet", "pkt": "packet", "pkts": "packet", "pack": "packet", "packs": "packet",
+    "packet": "packet", "packets": "packet",
+    "tray": "tray", "trays": "tray",
 }  # fmt: skip
 _UNIT_SIZE = {"kg": ("weight", Decimal(1000)), "g": ("weight", Decimal(1)),
               "L": ("volume", Decimal(1000)), "ml": ("volume", Decimal(1))}  # fmt: skip
@@ -65,6 +67,9 @@ class QuantityParse:
     value: Decimal | None
     unit: str | None = None  # the unit written with the number, in the app's labels when known
     flags: list[str] = field(default_factory=list)
+    unit_raw: str | None = (
+        None  # the unit word exactly as written ("Pc", "Pact"), before normalising
+    )
 
 
 def _digits_to_ascii(text: str) -> str:
@@ -77,6 +82,16 @@ def _digits_to_ascii(text: str) -> str:
 def _canonical_unit(raw: str) -> str:
     word = raw.strip().rstrip(".").lower()
     return _UNIT_NAMES.get(word, word)
+
+
+def normalize_unit(raw: str | None) -> str:
+    """p/pc/pcs/nos/piece(s) -> piece, pact/pkt/pack/packet -> packet, gm/gms/gram(s) -> g,
+    kg/kgs/kilo -> kg, ltr/litre/l -> L, ml stays; any other word is kept as written (lower-cased)."""
+    return _canonical_unit(raw) if raw and raw.strip() else ""
+
+
+# A dot straight after the number and before a unit letter, with no digit after it: "1.P", "1. Pc".
+_DOT_UNIT = re.compile(r"^(\d+)\s*\.\s*(?=[^\s\d.,/\-])")
 
 
 def _number_value(token: str, flags: list[str]) -> Decimal | None:
@@ -121,6 +136,17 @@ def parse_quantity(text) -> QuantityParse:
     for symbol, replacement in _UNICODE_FRACTIONS.items():
         raw = re.sub(rf"(\d)\s*{symbol}", rf"\1 {replacement}", raw).replace(symbol, replacement)
     raw = re.sub(r"\s+", " ", raw)
+    if _DOT_UNIT.match(raw):
+        # "1.P" is the number 1 followed by a unit, not a decimal point: read it, but keep it on the
+        # review's "check this" list.
+        result = _parse_clean(_DOT_UNIT.sub(r"\1 ", raw, count=1))
+        if result.value is not None:
+            result.flags.append("check_quantity")
+        return result
+    return _parse_clean(raw)
+
+
+def _parse_clean(raw: str) -> QuantityParse:
     if raw in _BLANK_MARKS:
         return QuantityParse(None, None, ["not_counted"])
     if raw in _ZERO_WORDS:
@@ -137,7 +163,9 @@ def parse_quantity(text) -> QuantityParse:
             flags: list[str] = []
             a, b = _number_value(first_n, flags), _number_value(second_n, flags)
             if a is not None and b is not None:
-                return QuantityParse(_quantized(a + b * size_b[1] / size_a[1]), unit_a, flags)
+                return QuantityParse(
+                    _quantized(a + b * size_b[1] / size_a[1]), unit_a, flags, first_u.rstrip(".")
+                )
         return QuantityParse(None, None, ["ambiguous"])
 
     single = _SINGLE.match(raw)
@@ -146,7 +174,8 @@ def parse_quantity(text) -> QuantityParse:
         value = _number_value(single.group(1), flags)
         if value is None:
             return QuantityParse(None, None, ["unreadable"])
-        unit = _canonical_unit(single.group(2)) if single.group(2) else None
-        return QuantityParse(_quantized(value), unit, flags)
+        unit_word = single.group(2).rstrip(".") if single.group(2) else None
+        unit = _canonical_unit(unit_word) if unit_word else None
+        return QuantityParse(_quantized(value), unit, flags, unit_word)
 
     return QuantityParse(None, None, ["ambiguous" if re.search(r"\d", raw) else "unreadable"])

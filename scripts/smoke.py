@@ -9311,6 +9311,8 @@ def check_stock_count_import_read() -> None:
         ("2-3", None, None, ["ambiguous"]), ("5 or 6", None, None, ["ambiguous"]), ("1/0", None, None, ["unreadable"]),
         ("abc", None, None, ["unreadable"]), ("-4", None, None, ["negative"]),
         ("200 g 1 kg", None, None, ["ambiguous"]),
+        ("1.P", 1, "piece", ["check_quantity"]), ("1. Pc", 1, "piece", ["check_quantity"]),
+        ("2.5 kg", Decimal("2.5"), "kg", []), ("3 Pact", 3, "packet", []),
     ]
     for text, want_value, want_unit, want_flags in cases:
         got = parse_quantity(text)
@@ -9468,7 +9470,7 @@ def check_stock_count_import_read() -> None:
         names["Milk"]["quantity"] == 0.5 and names["Butter"]["quantity"] == 0 and "flags" in names["Butter"] and names["Butter"]["flags"] == [],
         "not_counted" in names["Paneer"]["flags"] and names["Basmati rice"]["quantity"] == 1200,
         names["Atta"]["quantity"] is None and "crossed_out" in names["Atta"]["flags"],
-        names["Sugar"]["quantity"] is None and "ambiguous" in names["Sugar"]["flags"] and "low_confidence" in names["Sugar"]["flags"],
+        names["Sugar"]["quantity"] is None and names["Sugar"]["flags"] == ["ambiguous"],
         names["प्याज़"].get("name_english") == "Onion" and names["Onion"]["section"] == "Vegetables",
         draft["sheet_date"] == "2026-03-12" and draft["source"] == "photo",
     ]
@@ -9488,6 +9490,36 @@ def check_stock_count_import_read() -> None:
     if raw_get(f"{base}{photo_id}/photo/", None)[0] not in (401, 403):
         fail("count import: the photo needs sign-in")
     print("OK - a photo reaches ready (fractions, 1 kg 200 g, zero vs dash, crossed-out, English reading, totals dropped); the file is private and not under /media.")
+
+    # --- Step 80 regression: a real 29-line handwritten sheet (units inside quantity_text) ---
+    status, body, _ = upload(make_png(), "fomo.png", "image/png", extra_fields={"fixture": "fomo_sheet"})
+    fomo = {ln["name_as_written"]: ln for ln in body["draft"]["lines"]} if status == 202 and body["status"] == "ready" else {}
+    if len(fomo) != 29 or body["draft"]["counts"]["read"] != 29:
+        fail(f"count import: the 29-line sheet should be read to ready, got {status} ({body.get('status')}, {len(fomo)} lines)")
+    flagged = sorted(n for n, ln in fomo.items() if "low_confidence" in ln["flags"])
+    if flagged != ["Black Pepper", "Cheese Slice", "Green Chilli"]:
+        fail(f"count import: only lines with a real doubt may be low_confidence, got {flagged}")
+    if fomo["Chiken Tika"]["confidence"] != 0.9 or fomo["Chiken Tika"]["unit_as_written"] != "kg" or fomo["Chiken Tika"]["quantity"] != 1.2:
+        fail(f"count import: a unit read from quantity_text must not lower confidence: {fomo['Chiken Tika']}")
+    units = {
+        "Schezwan Sauch": ("piece", "Pc"), "Tomato Ketchup": ("piece", "Pc"), "Burger Bun": ("piece", "P"),
+        "Breatd": ("packet", "Pact"), "French Fries": ("packet", "Pkt"), "Cheese Slice": ("packet", "pkt"),
+        "Soya Sauce": ("L", "L"), "Chiken Tenders": ("g", "g"), "Tea powder": ("ml", "ml"),
+    }
+    for name, want in units.items():
+        got = (fomo[name]["unit_as_written"], fomo[name]["unit_as_written_raw"])
+        if got != want:
+            fail(f"count import: {name} unit should be {want} (normalised, raw), got {got}")
+    if "fractional_count" not in fomo["Schezwan Sauch"]["flags"] or fomo["Schezwan Sauch"]["quantity"] != 10.5:
+        fail(f"count import: 10.5 piece must carry fractional_count: {fomo['Schezwan Sauch']}")
+    if any("fractional_count" in ln["flags"] for n, ln in fomo.items() if n != "Schezwan Sauch"):
+        fail("count import: fractional_count only for the 10.5 piece line")
+    fast = fomo["Fast up (mango)"]
+    if fast["quantity"] != 1 or fast["unit_as_written"] != "piece" or fast["unit_as_written_raw"] != "P" or fast["flags"] != ["check_quantity"]:
+        fail(f"count import: '1.P' must be quantity 1, unit piece, flag check_quantity, got {fast}")
+    if fomo["Bread Crumbs"]["quantity"] != 1.2 or fomo["Bread Crumbs"]["unit_as_written"] != "kg":
+        fail(f"count import: '1 kg 200 g' must stay 1.2 kg, got {fomo['Bread Crumbs']}")
+    print("OK - the 29-line sheet: only the 3 lines with a real doubt are low_confidence, units normalised (Pc/P -> piece, Pact -> packet), 10.5 piece is fractional_count, '1.P' is 1 piece (check_quantity).")
 
     status, body, _ = upload(make_png(), "bad.png", "image/png", extra_fields={"fixture": "unreadable"})
     if status != 202 or body["status"] != "failed" or body["error_code"] != "NOT_READABLE" or body["error_reason"] != "blurred":

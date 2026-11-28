@@ -4,7 +4,7 @@ COUNT_PROMPT_VERSION whenever the prompt or tool shape changes meaningfully."""
 
 import base64
 
-COUNT_PROMPT_VERSION = 1
+COUNT_PROMPT_VERSION = 2
 COUNT_TOOL_NAME = "record_count_sheet"
 
 COUNT_SYSTEM_PROMPT = (
@@ -21,13 +21,18 @@ COUNT_SYSTEM_PROMPT = (
     "written, in whatever language or script it is in (English, Hindi, Kannada, mixed); never "
     "translate it or change its script. name_english: an English reading of the name ONLY when you "
     "are confident (for example a Hindi or Kannada name for onion -> Onion), otherwise leave it "
-    "empty. quantity_text: the quantity exactly as written, including any unit written with it and "
-    'mixed amounts, e.g. "2", "2.5", "2½", "1/2", "1 kg 200 g", "1,200", "५"; never add up or '
-    "convert it. A dash, tick or empty space where a quantity should be: copy it as written "
-    '("-") or leave it empty; a written "0" or "nil" is a real zero, copy it. unit_as_written: the '
-    "unit only when it is written in its own column or as a separate word (kg, g, L, ml, pcs, dz, "
-    "pkt, packet, bori, tin, tray...), exactly as written, otherwise empty. "
-    "confidence: 0 to 1 for each of name, quantity and unit that you read. "
+    "empty. quantity_text: the quantity exactly as written, e.g. "
+    '"2", "2.5", "2½", "1/2", "1,200", "५", and for a mixed amount all of it ("1 kg 200 g"); never '
+    "add up or convert it. A dash, tick or empty space where a quantity should be: copy it as "
+    'written ("-") or leave it empty; a written "0" or "nil" is a real zero, copy it. '
+    "unit_as_written: whenever a unit is written (kg, g, L, ml, pcs, p, dz, pkt, pact, packet, bori, "
+    "tin, tray...), put it here exactly as written, also when it follows the number directly "
+    '("1.2 kg": quantity_text "1.2", unit_as_written "kg"). If no unit is written, leave '
+    "unit_as_written empty. "
+    "confidence: 0 to 1 for each of name and quantity. For unit, give a confidence ONLY when a unit "
+    "is written: it says whether that written unit is readable, never whether a unit exists. If no "
+    "unit is written, leave it empty and give no unit confidence: that is not a doubt and must not "
+    "lower anything. "
     "section: the heading the line sits under (Vegetables, Dairy, Dry store...) when the sheet has "
     "headings, otherwise empty. Headings are NOT items: never output a heading as a line. Also never "
     'output as lines: totals, page or sheet labels ("Total", "Sheet 1"), a place name ("Kitchen"), '

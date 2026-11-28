@@ -17,7 +17,7 @@ from ai.count_schema import looks_like_non_item
 from invoices.normalize import normalize_name
 from stock.units import MAJOR_UNIT_FOR_FAMILY, unit_family
 
-from .quantity import parse_quantity
+from .quantity import normalize_unit, parse_quantity
 
 MAX_SHEET_FILE_BYTES = 2 * 1024 * 1024
 MAX_DATA_ROWS = 500
@@ -285,6 +285,26 @@ def _cell(row: list[str], index: int | None) -> str:
     return row[index] if index is not None and index < len(row) else ""
 
 
+# A count unit can't really be 10.5 of: shown as "check this", never a block.
+_COUNT_UNITS = {"piece", "packet", "tray"}
+
+
+def _unit_fields(written_unit: str, quantity_text: str, parsed) -> tuple[str, str]:
+    """(normalised unit, the unit exactly as written). A unit written with the number ("1.2 kg") wins
+    over a separate unit field, because the quantity is in that unit; otherwise the separate field is
+    normalised (p/Pc/pcs -> piece, Pact/pkt -> packet, gm -> g, ltr -> L ...)."""
+    if parsed.unit_raw:
+        found = re.search(re.escape(parsed.unit_raw), quantity_text or "", flags=re.IGNORECASE)
+        return parsed.unit, found.group(0) if found else parsed.unit_raw
+    written = (written_unit or "").strip()
+    return normalize_unit(written), written
+
+
+def _add_unit_flags(flags: list[str], quantity, unit: str) -> None:
+    if quantity is not None and unit in _COUNT_UNITS and quantity != int(quantity):
+        flags.append("fractional_count")
+
+
 def lines_from_rows(
     rows: list[list[str]], header_row: int, columns: dict[str, int]
 ) -> tuple[list[dict], int]:
@@ -304,6 +324,12 @@ def lines_from_rows(
         unit_cell = _cell(row, columns.get("unit")).strip()
         category = _cell(row, columns.get("category")).strip()
         flags = list(parsed.flags)
+        quantity = _as_number(parsed.value)
+        if unit_cell:
+            unit, unit_raw = normalize_unit(unit_cell), unit_cell
+        else:
+            unit, unit_raw = _unit_fields("", _cell(row, columns["quantity"]), parsed)
+        _add_unit_flags(flags, quantity, unit)
         key = normalize_name(name)
         if key in seen:
             flags.append("listed_twice")
@@ -314,8 +340,9 @@ def lines_from_rows(
             {
                 "line_id": f"l{len(lines) + 1}",
                 "name_as_written": name,
-                "quantity": _as_number(parsed.value),
-                "unit_as_written": unit_cell or parsed.unit or "",
+                "quantity": quantity,
+                "unit_as_written": unit,
+                "unit_as_written_raw": unit_raw,
                 "section": category or None,
                 "flags": flags,
                 "confidence": 1.0,
@@ -420,15 +447,24 @@ def lines_from_reading(reading_lines: list[dict]) -> tuple[list[dict], int]:
         if looks_like_non_item(name):
             dropped += 1
             continue
+        written_unit = item["unit_as_written"]
         if item["crossed_out"]:
-            quantity, flags, unit = None, ["crossed_out"], item["unit_as_written"]
+            quantity, flags = None, ["crossed_out"]
+            unit, unit_raw = normalize_unit(written_unit), written_unit
         else:
             parsed = parse_quantity(item["quantity_text"])
             quantity, flags = _as_number(parsed.value), list(parsed.flags)
-            unit = parsed.unit or item["unit_as_written"]
+            unit, unit_raw = _unit_fields(written_unit, item["quantity_text"], parsed)
+            _add_unit_flags(flags, quantity, unit)
+        # Confidence is the lower of the name and quantity confidence. The unit counts only when it was
+        # given in its own field AND the model says that written unit is unclear (< 0.5); a unit read
+        # out of the quantity text, or no unit at all, never lowers it.
         scores = item.get("confidence") or {}
-        confidence = min(scores.values()) if scores else 0.0
-        if not item["crossed_out"] and confidence < 0.6:
+        parts = [scores[k] for k in ("name", "quantity") if k in scores]
+        if written_unit and scores.get("unit", 1.0) < 0.5:
+            parts.append(scores["unit"])
+        confidence = min(parts) if parts else 1.0
+        if quantity is not None and not item["crossed_out"] and confidence < 0.7:
             flags.append("low_confidence")
         key = normalize_name(name)
         if key in seen:
@@ -441,6 +477,7 @@ def lines_from_reading(reading_lines: list[dict]) -> tuple[list[dict], int]:
             "name_as_written": name,
             "quantity": quantity,
             "unit_as_written": unit,
+            "unit_as_written_raw": unit_raw,
             "section": item["section"],
             "flags": flags,
             "confidence": round(confidence, 2),

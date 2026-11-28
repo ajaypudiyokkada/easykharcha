@@ -51,4 +51,62 @@ FIXTURES = {
         "lines": [_line("Total", "0", "")],
     },
 }
+
+
+def _l(name, qty, unit="", name_conf=0.9, qty_conf=0.9, unit_conf=0.5, section=None):
+    """A line the way the real model returned them on the FOMO sheet: the unit usually sits inside
+    quantity_text, unit_as_written is empty and its confidence is a flat 0.5."""
+    return {
+        "name_as_written": name,
+        "name_english": None,
+        "quantity_text": qty,
+        "unit_as_written": unit,
+        "section": section,
+        "crossed_out": False,
+        "confidence": {"name": name_conf, "quantity": qty_conf, "unit": unit_conf},
+    }
+
+
+# Step 80 (SC-3b): the structure of a real 29-line handwritten sheet (misspelt names, units written
+# as Pc / P / Pact / "1.P", a mixed amount, a fractional piece count) with no personal data. The names
+# and quantities from the real read are kept where they were shared; the rest are stand-ins of the
+# same shape. Exactly three lines carry a real doubt: a name at 0.6, a quantity at 0.55, and a unit
+# in its own field at 0.3.
+FIXTURES["fomo_sheet"] = {
+    "readability": {"ok": True, "reason": ""},
+    "sheet_date_printed": None,
+    "sheet_date": None,
+    "lines": [
+        _l("Chiken Tika", "1.2 kg"),
+        _l("Chiken wigns", "2 kg"),
+        _l("Chiken Tenders", "700 g"),
+        _l("Schezwan Sauch", "10.5 Pc"),
+        _l("Mayonnaise", "3 kg"),
+        _l("Tomato Ketchup", "2 Pc"),
+        _l("Soya Sauce", "1.5 L"),
+        _l("Vinegar", "500 ml"),
+        _l("Cooking Oil", "15 L"),
+        _l("Refined Flour", "5 kg"),
+        _l("Corn Flour", "2 kg"),
+        _l("Bread Crumbs", "1 kg 200 g"),
+        _l("Cheese Slice", "2", unit="pkt", unit_conf=0.3),
+        _l("Mozzarella", "1.5 kg"),
+        _l("Paneer", "800 g"),
+        _l("Onion", "10 kg"),
+        _l("Garlic", "500 g"),
+        _l("Ginger", "1 kg"),
+        _l("Green Chilli", "250 g", name_conf=0.6),
+        _l("Coriander", "3 Pc"),
+        _l("French Fries", "4 Pkt"),
+        _l("Burger Bun", "30 P"),
+        _l("Tea powder", "600 ml"),
+        _l("Breatd", "3 Pact"),
+        _l("Sugen", "2 kg"),
+        _l("Salt", "1 kg"),
+        _l("Black Pepper", "1/2 kg", qty_conf=0.55),
+        _l("Fast up (mango)", "1.P"),
+        _l("Coke Tin", "12 Pc"),
+    ],
+}
+
 DEFAULT_FIXTURE = "handwritten_sheet"
