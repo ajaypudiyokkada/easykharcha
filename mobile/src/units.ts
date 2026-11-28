@@ -41,7 +41,17 @@ export function baseUnitFor(unit: string): string {
 
 // Step U1b-2 (backend): generic "packaged" entry-unit labels, only meaningful for a weight/volume
 // item that has set `pack_size_base_qty` — never applied to a count-family item.
-export const PACK_ENTRY_UNITS = new Set(['packet', 'bag', 'tin', 'bottle', 'box']);
+// Step 77: `tray` joins, and a COUNT item with a pack size takes them too (30 eggs per tray) — except
+// a count item whose own unit is `bottle` (its pack size is display-only).
+export const PACK_ENTRY_UNITS = new Set(['packet', 'bag', 'tin', 'bottle', 'box', 'tray']);
+
+// Step 77: fixed upper limits per unit family, in base units (g, ml, pieces) — mirrors the backend's
+// counts/config.py ABSOLUTE_LIMIT_BASE_QTY. Constants only; the server does the confirming.
+export const ABSOLUTE_LIMIT_BASE_QTY: Record<string, number> = {
+  weight: 500000,
+  volume: 500000,
+  count: 5000,
+};
 
 // A weight/volume item's own base unit plus every entry-only alias that converts cleanly to it.
 const FAMILY_ENTRY_FACTORS: Record<string, Record<string, number>> = {
@@ -73,10 +83,16 @@ export type UnitStockItem = {
  * no pack size set) only ever accepts its own unit, factor 1. */
 export function entryUnitsFor(stockItem: UnitStockItem): Record<string, number> {
   const factors = { ...(FAMILY_ENTRY_FACTORS[stockItem.unit_family] ?? {}) };
-  if (Object.keys(factors).length === 0) {
-    return { [stockItem.unit]: 1 };
-  }
   const packSize = Number(stockItem.pack_size_base_qty);
+  if (Object.keys(factors).length === 0) {
+    const own: Record<string, number> = { [stockItem.unit]: 1 };
+    if (stockItem.pack_size_base_qty && Number.isFinite(packSize) && stockItem.unit !== 'bottle') {
+      for (const packUnit of PACK_ENTRY_UNITS) {
+        if (packUnit !== stockItem.unit) own[packUnit] = packSize;
+      }
+    }
+    return own;
+  }
   if (stockItem.pack_size_base_qty && Number.isFinite(packSize)) {
     for (const packUnit of PACK_ENTRY_UNITS) factors[packUnit] = packSize;
   }
@@ -84,11 +100,8 @@ export function entryUnitsFor(stockItem: UnitStockItem): Record<string, number> 
 }
 
 function unitErrorMessage(unit: string, stockItem: UnitStockItem): string {
-  if (
-    PACK_ENTRY_UNITS.has(unit) &&
-    (stockItem.unit_family === UnitFamily.WEIGHT || stockItem.unit_family === UnitFamily.VOLUME)
-  ) {
-    return 'Set this item’s pack size before entering packets/bags/tins/bottles.';
+  if (PACK_ENTRY_UNITS.has(unit) && !stockItem.pack_size_base_qty && stockItem.unit !== 'bottle') {
+    return 'Set this item’s pack size before entering trays/packets/bags/tins/bottles.';
   }
   const allowed = Object.keys(entryUnitsFor(stockItem)).sort().join(', ');
   return `Enter this item's quantity in one of: ${allowed}.`;

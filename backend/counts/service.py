@@ -19,6 +19,7 @@ from stock.units import UnitEntryError, convert_entry_quantity
 
 from .business_day import business_date_for, has_any_count
 from .config import (
+    ABSOLUTE_LIMIT_BASE_QTY,
     UNUSUAL_VALUE_LOOKBACK_COUNTS,
     UNUSUAL_VALUE_LOOKBACK_DAYS,
     UNUSUAL_VALUE_MULTIPLIER,
@@ -49,12 +50,25 @@ def _row_errors_from(row_number: int, errors: dict) -> list[dict]:
     return flattened
 
 
+def exceeds_absolute_limit(stock_item, base_qty: Decimal | None) -> bool:
+    """Step 77: True when a base-unit quantity is over the fixed limit for the item's unit family
+    (weight 500 kg, volume 500 L, pieces 5000). Pure — no history needed, so the import review can
+    call it for a line before anything is saved."""
+    if base_qty is None:
+        return False
+    limit = ABSOLUTE_LIMIT_BASE_QTY.get(stock_item.unit_family)
+    return limit is not None and base_qty > limit
+
+
 def is_unusual(business: Business, stock_item, counted_qty: Decimal | None, now) -> bool:
-    """The guard rule from counts/config.py: flag a value more than 3x the higher of the item's own
-    recent-count history or how much was bought recently — but only once there's at least one
-    earlier count to compare against, and never for zero."""
+    """The guard rule from counts/config.py: a value over the fixed limit for its unit family, or more
+    than 3x the higher of the item's own recent-count history or how much was bought recently — the
+    3x rule only once there's an earlier count to compare against, and skipped when that earlier count
+    was 0 (restocking from empty is normal). Never for zero or blank."""
     if counted_qty is None or counted_qty == 0:
         return False
+    if exceeds_absolute_limit(stock_item, counted_qty):
+        return True
     recent_counted = list(
         CountLine.objects.filter(
             stock_item=stock_item,
@@ -65,7 +79,7 @@ def is_unusual(business: Business, stock_item, counted_qty: Decimal | None, now)
         .order_by("-count__submitted_at")[:UNUSUAL_VALUE_LOOKBACK_COUNTS]
         .values_list("counted_qty", flat=True)
     )
-    if not recent_counted:
+    if not recent_counted or recent_counted[0] == 0:
         return False
     highest_recent = max(recent_counted)
     since = now - timedelta(days=UNUSUAL_VALUE_LOOKBACK_DAYS)

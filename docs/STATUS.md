@@ -1028,3 +1028,9 @@ both say so in the UI.
 ## Step SC-audit — Import Stock Count audit (read-only)
 
 - `docs/design/stock_import_audit.md`: answers A-H from the code, proposed data model, duplicate rules, a 7-step build order and 5 open questions. No app code changed. Key facts: counts have no date field and one per date+type; Manager cannot create counts; stock-item create is Owner-only; openpyxl is installed locally but missing from requirements.txt.
+
+## Step SC-2 — Units, pack sizes, sanity limits, new items (backend only)
+
+- Guard (`counts/service.py` `is_unusual`): the 3x rule is skipped when the item's latest earlier count was 0 or there is none; new fixed limits in `counts/config.py` `ABSOLUTE_LIMIT_BASE_QTY` (weight 500 kg, volume 500 L, pieces 5000, base units) need the same confirmation; `exceeds_absolute_limit(item, base_qty)` is reusable by the import review.
+- Units (`stock/units.py`): `tray` is a pack entry unit; a COUNT item with `pack_size_base_qty` accepts tray/packet/tin/bag/box (30 eggs per tray) except a `bottle` item (its size stays display-only); `convert_to_base(item, qty, unit)` -> `BaseConversion` (`ok` / `needs_pack_size` / `wrong_unit`, never raises), built on `convert_entry_quantity`. `mobile/src/units.ts` mirrors (constants + same entry rules).
+- `stock/services.py`: `remember_pack_size` (saved / same / differs; never overwrites) and `create_stock_items(business, items, user)` (Owner only, normalised-name duplicate returns the existing item, category guessed like EK setup, 422 row errors). Bulk endpoint untouched. Smoke `check_count_units` (area counts). No migration. Not built: any endpoint or screen for these.
