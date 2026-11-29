@@ -58,24 +58,42 @@ export function PhotoModal({
   url,
   visible,
   onClose,
+  alt,
+  note,
 }: {
   url: string | null;
   visible: boolean;
   onClose: () => void;
+  /** Wording for a photo that is not a bill (e.g. a stock count sheet). */
+  alt?: string;
+  note?: string;
 }) {
+  // Tap the photo to zoom in (it then scrolls); tap again to fit the screen.
+  const [zoomed, setZoomed] = useState(false);
+  useEffect(() => {
+    if (!visible) setZoomed(false);
+  }, [visible]);
   return (
     <Modal visible={visible} animationType="fade" onRequestClose={onClose}>
       <View style={styles.screen}>
-        <View style={styles.body}>
+        <View style={zoomed ? styles.bodyZoomed : styles.body}>
           {url
             ? React.createElement('img', {
                 src: url,
-                alt: s.photoViewerTitle,
-                style: { maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' },
+                alt: alt ?? s.photoViewerTitle,
+                onClick: () => setZoomed((z) => !z),
+                style: zoomed
+                  ? { width: '250%', maxWidth: 'none', cursor: 'zoom-out' }
+                  : {
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain',
+                      cursor: 'zoom-in',
+                    },
               })
             : null}
         </View>
-        <Body style={styles.note}>{s.photoViewerNote}</Body>
+        <Body style={styles.note}>{note ?? s.photoViewerNote}</Body>
         <View style={styles.footer}>
           <Button label={closeLabel} variant="secondary" onPress={onClose} />
         </View>
@@ -87,6 +105,7 @@ export function PhotoModal({
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colours.text, padding: spacing.md, gap: spacing.md },
   body: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  bodyZoomed: { flex: 1, overflow: 'scroll' },
   note: { color: colours.card, textAlign: 'center' },
   footer: { width: '100%', maxWidth: 480, alignSelf: 'center' },
 });

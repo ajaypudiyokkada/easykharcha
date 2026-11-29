@@ -73,6 +73,7 @@ const SCREEN_MANIFEST = {
     'sheet-edit-stock-item', 'sheet-edit-sell-item', 'sheet-edit-base', 'sheet-add-team-member',
     'sheet-reset-pin', 'dialog-remove-member', 'sheet-record-sales', 'dialog-delete-sales',
     'review-count', 'sheet-count-pick', 'sheet-count-add-new',
+    'count-details', 'count-confirm', 'count-success', 'count-detail-imported',
   ],
   helper: ['home-helper', 'wastage-helper', 'sheet-profile-helper', 'sheet-record-wastage-helper'],
   headchef: ['home-headchef'],
@@ -820,6 +821,116 @@ function ensureCountReview(accessToken) {
   return countReviewPromise;
 }
 
+let countConfirmPromise = null;
+
+/** Step SC-8: two read sheets for the Owner's business — one left ready (its date step and confirm
+ * screen), one saved as a count through the API (the success screen and the imported count detail,
+ * with its sheet photo). Created once, cached for every width. */
+function ensureCountConfirm(accessToken) {
+  if (!countConfirmPromise) {
+    countConfirmPromise = (async () => {
+      const { businessId } = await ensureCountReview(accessToken);
+      const stock = await apiRequest(`/businesses/${businessId}/stock-items/`, { token: accessToken });
+      const sugar = stock.body.find((item) => item.name === 'Sugar');
+      const upload = async () => {
+        const form = new FormData();
+        form.append('fixture', 'mostly_new');
+        form.append('file', new Blob([make1pxPng()], { type: 'image/png' }), 'sheet.png');
+        const res = await fetch(`${API_BASE}/businesses/${businessId}/stock-count-imports/`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          body: form,
+        });
+        const data = await res.json();
+        if (!res.ok || data.status !== 'ready') {
+          throw new Error(`count confirm setup failed: ${res.status} ${JSON.stringify(data)}`);
+        }
+        return data;
+      };
+      const choicesFor = (draft) =>
+        Object.fromEntries(
+          draft.lines.map((line) => [
+            line.line_id,
+            line.name_as_written === 'Sugar'
+              ? { decision: 'item', stockItemId: sugar.id }
+              : { decision: 'skip' },
+          ]),
+        );
+      const waiting = await upload();
+      const toSave = await upload();
+      const threeDaysAgo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(
+        new Date(Date.now() - 3 * 864e5),
+      );
+      const saved = await apiRequest(
+        `/businesses/${businessId}/stock-count-imports/${toSave.id}/confirm/`,
+        {
+          method: 'POST',
+          token: accessToken,
+          body: {
+            idempotency_key: `responsive-${Date.now()}`,
+            count_date: threeDaysAgo,
+            count_type: 'opening',
+            add_anyway: true,
+            lines: Object.entries(choicesFor(toSave.draft)).map(([lineId, choice]) => ({
+              line_id: lineId,
+              decision: choice.decision,
+              ...(choice.stockItemId ? { stock_item_id: choice.stockItemId } : {}),
+            })),
+            listed_twice: [],
+          },
+        },
+      );
+      if (saved.status !== 201) {
+        throw new Error(`count confirm setup failed: ${saved.status} ${JSON.stringify(saved.body)}`);
+      }
+      return {
+        businessId,
+        waitingId: waiting.id,
+        waitingState: { choices: choicesFor(waiting.draft), listedTwice: {} },
+        savedImportId: toSave.id,
+        savedCountId: saved.body.id,
+      };
+    })();
+  }
+  return countConfirmPromise;
+}
+
+async function openCountConfirm(page, accessToken, step) {
+  const setup = await ensureCountConfirm(accessToken);
+  if (step === 'detail') {
+    await page.goto(`${APP_URL}/counts/${setup.savedCountId}`, { waitUntil: 'domcontentloaded' });
+    await waitForText(page, 'Your sheet photo');
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    return;
+  }
+  if (step === 'success') {
+    await page.goto(`${APP_URL}/import-count-done?importId=${setup.savedImportId}&returnTo=counts`, {
+      waitUntil: 'domcontentloaded',
+    });
+    await waitForText(page, 'Count saved');
+    return;
+  }
+  await page.evaluate(
+    (id, state) => localStorage.setItem(`easykharcha.count_review.${id}`, JSON.stringify(state)),
+    setup.waitingId,
+    setup.waitingState,
+  );
+  await page.goto(`${APP_URL}/import-count-done?importId=${setup.waitingId}&returnTo=counts`, {
+    waitUntil: 'domcontentloaded',
+  });
+  await waitForText(page, 'Count details');
+  await new Promise((resolve) => setTimeout(resolve, 1800));
+  if (step === 'confirm') {
+    // The canned sheet has no date, so the button reads "Use <date>" rather than "Continue".
+    await page.evaluate(() =>
+      [...document.querySelectorAll('[role="button"]')]
+        .find((el) => /^(Use |Continue$)/.test(el.textContent.trim()))
+        ?.click(),
+    );
+    await waitForText(page, 'Save this count?');
+  }
+}
+
 function make1pxPng() {
   return Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -1392,6 +1503,31 @@ async function main() {
           await clickButton(page, 'Add as new item');
           await waitForText(page, 'It is created when you save the count.');
         },
+      },
+      // Step SC-8: the count date step, the confirm, the success and an imported count's detail
+      {
+        name: 'count-details',
+        url: `${APP_URL}/home`,
+        widths: WIDTHS,
+        open: async (page) => openCountConfirm(page, ownerTokens.access, 'details'),
+      },
+      {
+        name: 'count-confirm',
+        url: `${APP_URL}/home`,
+        widths: WIDTHS,
+        open: async (page) => openCountConfirm(page, ownerTokens.access, 'confirm'),
+      },
+      {
+        name: 'count-success',
+        url: `${APP_URL}/home`,
+        widths: WIDTHS,
+        open: async (page) => openCountConfirm(page, ownerTokens.access, 'success'),
+      },
+      {
+        name: 'count-detail-imported',
+        url: `${APP_URL}/home`,
+        widths: WIDTHS,
+        open: async (page) => openCountConfirm(page, ownerTokens.access, 'detail'),
       },
     ];
     const allOwnerNames = [...ownerRoutes.map((r) => r.name), ...ownerSheets.map((s) => s.name)];

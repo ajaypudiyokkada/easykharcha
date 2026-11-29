@@ -15,6 +15,7 @@ import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Banner, BottomActionBar, Body, Button, Heading, Icon, Screen, Sheet, Small } from '../ui';
 import { AddNewItemSheet, Chip, type NewItemSpec } from './AddNewItemSheet';
+import { rowErrorStore } from './confirmStore';
 import { LineCard } from './LineCard';
 import { PickStockItemSheet } from './PickStockItemSheet';
 import { emptyState, groupOf, reviewTotals, toPayload, type LineGroup } from './review';
@@ -63,6 +64,9 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
   const [newLine, setNewLine] = useState<string | null>(null);
   const [addAllOpen, setAddAllOpen] = useState(false);
   const sequence = useRef(0);
+  // Lines the server refused when the count was being saved (marked until the owner changes anything).
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>(() => rowErrorStore.take());
+  const baseline = useRef<ReviewState | null>(null);
 
   // Restore this import's choices, and load the business's active stock items for the pick sheet.
   useEffect(() => {
@@ -97,6 +101,8 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
   useEffect(() => {
     if (!loaded) return;
     void reviewStorage.save(imp.id, state);
+    if (baseline.current === null) baseline.current = state;
+    else if (state !== baseline.current) setRowErrors({});
     const mine = ++sequence.current;
     const timer = setTimeout(async () => {
       try {
@@ -257,6 +263,10 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
           <Stat label={s.strip.needsQuantity} value={summary.needs_quantity} />
         </View>
 
+        {Object.keys(rowErrors).length > 0 ? (
+          <Banner kind="error">{strings.importCount.confirm.fixLines}</Banner>
+        ) : null}
+
         {failed ? (
           <Banner kind="warning">
             {s.checkFailed}{' '}
@@ -325,6 +335,7 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
               choice={choice}
               item={itemId !== null ? itemById.get(itemId) : undefined}
               listedTwice={state.listedTwice}
+              error={rowErrors[line.line_id]}
               isOwner={isOwner}
               onChange={(patch) => patchChoice(line.line_id, patch)}
               onAccept={() =>

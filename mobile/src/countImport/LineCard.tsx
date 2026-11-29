@@ -25,6 +25,8 @@ type Props = {
   onSkip: () => void;
   onUndo: () => void;
   onListedTwice: (mode: ListedTwiceMode) => void;
+  /** The server's reason this line was refused when the count was being saved. */
+  error?: string;
 };
 
 /** One line of the sheet. What it shows comes from the server's evaluation of the line; the buttons
@@ -42,6 +44,7 @@ export function LineCard({
   onSkip,
   onUndo,
   onListedTwice,
+  error,
 }: Props) {
   const skipped = line.decision === 'skip' || line.decision === 'uncounted';
   const attention = attentionFor(line, choice, listedTwice);
@@ -58,6 +61,7 @@ export function LineCard({
   if (skipped) {
     return (
       <View style={[styles.card, styles.skippedCard]}>
+        {error ? <Small style={styles.errorText}>{error}</Small> : null}
         <Body style={styles.name}>{line.name_as_written}</Body>
         <Small style={styles.muted}>{s.skipped}</Small>
         <Button label={s.undo} variant="link" onPress={onUndo} />
@@ -66,7 +70,8 @@ export function LineCard({
   }
 
   return (
-    <View style={[styles.card, attention ? styles.attentionCard : null]}>
+    <View style={[styles.card, attention || error ? styles.attentionCard : null]}>
+      {error ? <Small style={styles.errorText}>{error}</Small> : null}
       <View style={styles.titleRow}>
         <Body style={[styles.name, styles.flex]}>{line.name_as_written}</Body>
         {flags.includes('low_confidence') ? (
@@ -301,6 +306,7 @@ const styles = StyleSheet.create({
     backgroundColor: colours.card,
   },
   attentionCard: { borderColor: colours.highlight },
+  errorText: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
   skippedCard: { opacity: 0.75 },
   flex: { flex: 1, minWidth: 0 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

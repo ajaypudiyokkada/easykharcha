@@ -80,7 +80,37 @@ export type CountDetailLine = {
   display_gap_qty: string | null;
 };
 
-export type CountDetail = StockCount & { lines: CountDetailLine[] };
+export type PhotoState = 'none' | 'available' | 'removed';
+
+export type CountDetail = StockCount & {
+  /** Step SC-8: where the count came from and what is known about its sheet. */
+  source?: 'manual' | 'imported';
+  partly_saved?: boolean;
+  photo_state?: PhotoState;
+  items_not_counted?: { stock_item: number; name: string }[];
+  lines: CountDetailLine[];
+};
+
+/** One row of `counts/history/` (every date, newest first). */
+export type CountHistoryEntry = {
+  id: number;
+  count_type: CountType;
+  business_date: string;
+  source: 'manual' | 'imported';
+  partly_saved: boolean;
+  items_counted: number;
+  items_skipped: number;
+  has_photo: boolean;
+  photo_removed: boolean;
+};
+
+/** What `POST .../confirm/` returns (the count plus the import's totals). */
+export type ConfirmedCount = StockCount & {
+  import_id: number;
+  new_items_created: number;
+  items_counted: number;
+  sheet_lines_skipped: number;
+};
 
 /** One line as composed on the device before it's sent — counted_qty stays a string (the typed
  * value) until the moment of submit. */

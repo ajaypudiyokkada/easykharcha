@@ -36,6 +36,8 @@ export type CountImport = {
   created_at: string;
   photo_available: boolean;
   photo_removed: boolean;
+  /** Set once the sheet has been saved as a count. */
+  confirmed_count_id?: number | null;
   draft?: MappingDraft | ReadyDraft;
 };
 
