@@ -9816,6 +9816,9 @@ def check_count_units() -> None:
     if status != 200:
         fail(f"count units: a count item must accept a pack size, got {status} ({body})")
     url = f"/businesses/{business_id}/counts/"
+    # The server's own business date (not this machine's clock, which can be a day ahead around midnight).
+    _, today_status, _ = request("GET", f"{url}today/", token=owner_access)
+    today = date.fromisoformat(today_status["business_date"])
 
     def count(days_ago, flour_qty, flour_unit=None, eggs_qty="25", eggs_unit=None):
         flour_line = {"stock_item": flour, "state": "counted", "counted_qty": flour_qty}
@@ -9826,7 +9829,7 @@ def check_count_units() -> None:
             eggs_line["entry_unit"] = eggs_unit
         payload = {
             "type": "opening",
-            "count_date": (date.today() - timedelta(days=days_ago)).isoformat(),
+            "count_date": (today - timedelta(days=days_ago)).isoformat(),
             "lines": [flour_line, eggs_line],
         }
         return request("POST", url, payload, token=owner_access)
@@ -9856,7 +9859,7 @@ def check_count_units() -> None:
     def count_with_masala(days_ago, qty, confirm=None):
         payload = {
             "type": "opening",
-            "count_date": (date.today() - timedelta(days=days_ago)).isoformat(),
+            "count_date": (today - timedelta(days=days_ago)).isoformat(),
             "lines": [
                 {"stock_item": flour, "state": "skipped"},
                 {"stock_item": eggs, "state": "skipped"},
@@ -9883,7 +9886,7 @@ def check_count_units() -> None:
         "POST", url,
         {
             "type": "opening",
-            "count_date": date.today().isoformat(),
+            "count_date": today.isoformat(),
             "lines": [
                 {"stock_item": flour, "state": "skipped"},
                 {"stock_item": eggs, "state": "counted", "counted_qty": "2", "entry_unit": "tray"},
@@ -10286,6 +10289,127 @@ def check_admin_delete_flow() -> None:
         Business.objects.filter(created_by__email__endswith="@test.local").delete()
 
 
+def check_stock_count_import_name_edit() -> None:
+    """Step 87: a candidate that is only a PART of the line is not a "Looks like"; typos still match;
+    the remember default is off for weak and AI matches; an edited name is matched again (no AI call)
+    and becomes the new item's name at confirm, while the as-written name is what an alias remembers."""
+    backend_dir = os.path.join(os.path.dirname(__file__), "..", "backend")
+    sys.path.insert(0, os.path.abspath(backend_dir))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    import django
+
+    django.setup()
+    from countimport.models import StockItemAlias
+    from invoices.normalize import normalize_name
+
+    _, owner_access, _ = signup_and_login("Name Edit Owner")
+    status, body, _ = request(
+        "POST", "/businesses/", {"name": "Name Edit Biz", "business_type": "cloud_kitchen", "city": "Pune"},
+        token=owner_access,
+    )
+    business_id = body["id"]
+    status, body, _ = request(
+        "POST", f"/businesses/{business_id}/stock-items/bulk/",
+        {"items": [
+            {"name": "Chicken", "unit": "kg"}, {"name": "Chicken Wings", "unit": "kg"},
+            {"name": "Tomato", "unit": "kg"}, {"name": "Sprite (Canned)", "unit": "piece"},
+        ]},
+        token=owner_access,
+    )
+    ids = {row["name"]: row["id"] for row in body}
+    base = f"/businesses/{business_id}/stock-count-imports/"
+
+    def upload():
+        boundary = "EasyKharchaNameBoundary"
+        parts = f'--{boundary}\r\nContent-Disposition: form-data; name="fixture"\r\n\r\nname_sheet\r\n'.encode()
+        parts += (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="sheet.png"\r\n'
+            "Content-Type: image/png\r\n\r\n"
+        ).encode() + make_png() + f"\r\n--{boundary}--\r\n".encode()
+        return request("POST", base, token=owner_access, raw_body=parts, content_type=f"multipart/form-data; boundary={boundary}")
+
+    status, body, _ = upload()
+    if status != 202 or body["status"] != "ready":
+        fail(f"name edit: the sheet should be read to ready, got {status} ({body})")
+    import_id = body["id"]
+    lines = {ln["name_as_written"]: ln for ln in body["draft"]["lines"]}
+
+    tika = lines["Chiken Tika"]
+    if tika["match"]["status"] == "check_match" or tika["match"]["stock_item_id"] == ids["Chicken"]:
+        fail(f"name edit: 'Chiken Tika' must not be offered 'Looks like Chicken' ({tika['match']})")
+    if tika["match"]["status"] != "new_item" or not tika["suggested_new_item"]:
+        fail(f"name edit: 'Chiken Tika' should default to a new item ({tika['match']})")
+    if ids["Chicken"] not in [a["stock_item_id"] for a in tika["match"]["alternatives"]]:
+        fail("name edit: Chicken should stay in the pick list for 'Chiken Tika'")
+    wings = lines["Chiken wigns"]["match"]
+    if wings["status"] != "check_match" or wings["stock_item_id"] != ids["Chicken Wings"]:
+        fail(f"name edit: 'Chiken wigns' should be a check_match on Chicken Wings ({wings})")
+    if wings.get("remember_default") is not True:
+        fail(f"name edit: a close fuzzy match should start with Remember on ({wings})")
+    tomato = lines["Tomatoes"]["match"]
+    if tomato["stock_item_id"] != ids["Tomato"] or tomato["status"] not in ("matched", "check_match"):
+        fail(f"name edit: 'Tomatoes' should match Tomato ({tomato})")
+    weak = lines["Chickn Wn"]["match"]
+    if weak["status"] != "check_match" or weak.get("remember_default") is not False:
+        fail(f"name edit: a weak match should start with Remember off ({weak})")
+    sprite = lines["Sprite (Bottle)"]["match"]
+    if sprite["status"] == "matched" or not lines["Sprite (Bottle)"]["match"].get("variant_differs", True):
+        fail(f"name edit: 'Sprite (Bottle)' must never match 'Sprite (Canned)' ({sprite})")
+
+    # An edited name is matched again, nothing else about the line changes.
+    evaluate_url = f"{base}{import_id}/evaluate/"
+    tika_id = tika["line_id"]
+    status, ev, _ = request(
+        "POST", evaluate_url, {"lines": [{"line_id": tika_id, "name": "Chicken Wings"}]}, token=owner_access
+    )
+    if status != 200:
+        fail(f"name edit: evaluate with a name should be 200, got {status} ({ev})")
+    row = next(ln for ln in ev["lines"] if ln["line_id"] == tika_id)
+    if row["match"]["how"] != "exact" or row["resolved_stock_item_id"] != ids["Chicken Wings"]:
+        fail(f"name edit: the edited name should match exactly and resolve ({row['match']})")
+    if row["name_as_written"] != "Chiken Tika" or row.get("name_english") != "Chicken Wings":
+        fail("name edit: the as-written name must stay as read; the edited name is the reading")
+    status, ev, _ = request(
+        "POST", evaluate_url, {"lines": [{"line_id": tika_id, "name": "Chicken Tikka"}]}, token=owner_access
+    )
+    row = next(ln for ln in ev["lines"] if ln["line_id"] == tika_id)
+    if row["match"]["status"] != "new_item" or row["suggested_new_item"]["name"] != "Chicken Tikka":
+        fail(f"name edit: an edited name with no close item is a new item of that name ({row})")
+
+    # Confirm: the edited name becomes the new item; the alias is kept under the as-written name.
+    status, today_status, _ = request("GET", f"/businesses/{business_id}/counts/today/", token=owner_access)
+    business_today = today_status["business_date"]
+    entries = [{"line_id": ln["line_id"], "decision": "skip"} for ln in body_lines(lines, tika_id)]
+    entries.append({
+        "line_id": tika_id, "decision": "new_item", "name": "Chicken Tikka", "remember": True,
+        "new_item": {"name": "Chicken Tikka", "unit": "kg", "category": None},
+    })
+    payload = {
+        "idempotency_key": "name-edit-1", "count_date": business_today, "count_type": "opening",
+        "lines": entries, "listed_twice": [],
+    }
+    status, out, _ = request("POST", f"{base}{import_id}/confirm/", payload, token=owner_access)
+    if status != 201:
+        fail(f"name edit: confirm should be 201, got {status} ({out})")
+    status, items, _ = request("GET", f"/businesses/{business_id}/stock-items/", token=owner_access)
+    if "Chicken Tikka" not in [i["name"] for i in items]:
+        fail("name edit: the edited name should have become the new item's name")
+    alias = StockItemAlias.objects.filter(
+        business_id=business_id, normalized_alias=normalize_name("Chiken Tika")
+    ).first()
+    if alias is None or alias.stock_item.name != "Chicken Tikka":
+        fail("name edit: the alias should be remembered under the as-written name")
+    status, body, _ = upload()
+    again = next(ln for ln in body["draft"]["lines"] if ln["name_as_written"] == "Chiken Tika")
+    if again["match"]["status"] != "matched" or again["match"]["how"] != "alias":
+        fail(f"name edit: the same spelling on the next sheet should match by alias ({again['match']})")
+    print("OK — a part-only candidate is not suggested; typos match; remember default; edited name re-matches and is the new item name")
+
+
+def body_lines(lines, except_id):
+    return [ln for ln in lines.values() if ln["line_id"] != except_id]
+
+
 def check_stock_count_import_confirm() -> None:
     """Step 82 (SC-5): confirming a read sheet into a count (one transaction, server is the judge),
     idempotency, atomicity, roles, the duplicate-sheet checks, counts history/detail and the sheet photo."""
@@ -10685,6 +10809,7 @@ ALL_CHECKS = [
     check_count_units,
     check_stock_count_import_read,
     check_stock_count_import_match,
+    check_stock_count_import_name_edit,
     check_stock_count_import_confirm,
 ]
 
@@ -10692,11 +10817,14 @@ ALL_CHECKS = [
 # "counts" — the stock gap is a counts concept, computed over a sales window). --area is additive:
 # `--area counts --area sales` runs the union, each check at most once, in ALL_CHECKS order.
 AREA_CHECKS: dict[str, list] = {
+    # Step 87: just the stock-sheet name matching / editing check (also part of "counts").
+    "count_names": [check_stock_count_import_name_edit],
     "counts": [
         check_count_foundations,
         check_count_units,
         check_stock_count_import_read,
         check_stock_count_import_match,
+        check_stock_count_import_name_edit,
         check_stock_count_import_confirm,
         check_count_and_wastage_flow,
         check_daily_counts_flow,

@@ -128,6 +128,19 @@ FIXTURES["match_sheet"] = {
         _l("Tika Chkn", "1 kg"),
     ],
 }
+# Step 87: names that are only a PART of an item, a typo of an item, and a plural.
+FIXTURES["name_sheet"] = {
+    "readability": {"ok": True, "reason": ""},
+    "sheet_date_printed": None,
+    "sheet_date": None,
+    "lines": [
+        {**_l("Chiken Tika", "1 kg"), "name_english": "Chicken Tikka"},
+        _l("Chiken wigns", "2 kg"),
+        _l("Tomatoes", "3 kg"),
+        _l("Chickn Wn", "1 kg"),
+        _l("Sprite (Bottle)", "2 Pc"),
+    ],
+}
 # A sheet of names the business has never heard of (one of them makes the fake match call fail).
 FIXTURES["mostly_new"] = {
     "readability": {"ok": True, "reason": ""},

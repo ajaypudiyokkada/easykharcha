@@ -7,6 +7,7 @@ to quantity, unit and pack size (allowed here, unlike bills). A decision-free ca
 as read."""
 
 import hashlib
+import re
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
@@ -28,6 +29,7 @@ from stock.units import (
     unit_family,
 )
 
+from .matching import rematch_name
 from .models import StockCountImport
 from .quantity import normalize_unit
 from .sheets import _add_unit_flags, _as_number
@@ -69,11 +71,16 @@ def clean_decisions(raw, line_ids: set[str], items: dict, owner: bool) -> dict[s
             raise ValidationError({"lines": "A line is not part of this sheet."})
         line_id = entry["line_id"]
         decision = entry.get("decision")
-        if decision not in DECISIONS:
+        # A line the owner only renamed has a name and no decision yet.
+        name_only = decision in (None, "") and str(entry.get("name") or "").strip() != ""
+        if decision not in DECISIONS and not name_only:
             raise ValidationError(
                 {"lines": f"Line {line_id}: choose item, new_item, skip or uncounted."}
             )
-        out = {"decision": decision}
+        out = {"decision": None if name_only else decision}
+        edited = re.sub(r"\s+", " ", str(entry.get("name") or "")).strip()[:120]
+        if edited:
+            out["name"] = edited
         if decision == "item":
             item_id = entry.get("stock_item_id")
             if not isinstance(item_id, int) or item_id not in items:
@@ -231,6 +238,8 @@ def _line_state(line: dict, decision: dict | None, items: dict, owner: bool, bus
     }
     if line.get("name_english"):
         out["name_english"] = line["name_english"]
+    if line.get("name_edited"):
+        out["name_edited"] = True
     if new_item:
         out["new_item"] = new_item
     return out
@@ -358,9 +367,16 @@ def evaluate_import(
     chosen = clean_decisions(decisions, line_ids, items, owner)
     now = timezone.now()
 
+    # A corrected name is matched again (no AI call) before the line is judged.
+    sheet_lines = [
+        rematch_name(business, line, chosen[line["line_id"]]["name"])
+        if chosen.get(line["line_id"], {}).get("name")
+        else line
+        for line in draft["lines"]
+    ]
     states = [
         _line_state(line, chosen.get(line["line_id"]), items, owner, business, now)
-        for line in draft["lines"]
+        for line in sheet_lines
     ]
 
     by_item: dict[int, list[str]] = {}

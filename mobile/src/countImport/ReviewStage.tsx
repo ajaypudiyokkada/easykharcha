@@ -16,6 +16,7 @@ import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Banner, BottomActionBar, Body, Button, Heading, Icon, Screen, Sheet, Small } from '../ui';
 import { AddNewItemSheet, Chip, type NewItemSpec } from './AddNewItemSheet';
 import { rowErrorStore } from './confirmStore';
+import { EditNameSheet } from './EditNameSheet';
 import { LineCard } from './LineCard';
 import { PickStockItemSheet } from './PickStockItemSheet';
 import { emptyState, groupOf, reviewTotals, toPayload, type LineGroup } from './review';
@@ -63,6 +64,7 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
   const [pickLine, setPickLine] = useState<string | null>(null);
   const [newLine, setNewLine] = useState<string | null>(null);
   const [addAllOpen, setAddAllOpen] = useState(false);
+  const [editLine, setEditLine] = useState<string | null>(null);
   const sequence = useRef(0);
   // Lines the server refused when the count was being saved (marked until the owner changes anything).
   const [rowErrors, setRowErrors] = useState<Record<string, string>>(() => rowErrorStore.take());
@@ -139,6 +141,25 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
       newItem: undefined,
       remember,
     });
+  }
+
+  /** The owner corrected a name: the old decision no longer applies; the server matches it again. */
+  function renameLine(lineId: string, name: string) {
+    setState((current) => ({
+      ...current,
+      choices: {
+        ...current.choices,
+        [lineId]: {
+          ...current.choices[lineId],
+          name,
+          decision: undefined,
+          stockItemId: undefined,
+          newItem: undefined,
+          remember: undefined,
+        },
+      },
+    }));
+    setEditLine(null);
   }
 
   function setListedTwice(itemId: number | null, mode: ListedTwiceMode) {
@@ -221,7 +242,9 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
   const newLineObj = lineOf(newLine);
   const newInitial: NewItemSpec = newLineObj
     ? (newLineObj.new_item ?? {
-        name: newLineObj.suggested_new_item?.name ?? newLineObj.name_as_written,
+        name:
+          newLineObj.suggested_new_item?.name ??
+          (newLineObj.name_english || newLineObj.name_as_written),
         unit: newLineObj.suggested_new_item?.unit ?? 'piece',
         category: newLineObj.suggested_new_item?.low_stock_category ?? 'dry_staples',
       })
@@ -340,9 +363,14 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
               onChange={(patch) => patchChoice(line.line_id, patch)}
               onAccept={() =>
                 line.match.stock_item_id !== null &&
-                acceptMatch(line, line.match.stock_item_id, choice?.remember !== false)
+                acceptMatch(
+                  line,
+                  line.match.stock_item_id,
+                  choice?.remember ?? line.match.remember_default !== false,
+                )
               }
               onPick={() => setPickLine(line.line_id)}
+              onEditName={() => setEditLine(line.line_id)}
               onAddNew={() => setNewLine(line.line_id)}
               onSkip={() => patchChoice(line.line_id, { decision: 'skip' })}
               onUndo={() =>
@@ -375,10 +403,21 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
           setNewLine(pickLine);
           setPickLine(null);
         }}
+        onEditName={() => {
+          setEditLine(pickLine);
+          setPickLine(null);
+        }}
         onSkip={() => {
           if (pickLine) patchChoice(pickLine, { decision: 'skip' });
           setPickLine(null);
         }}
+      />
+
+      <EditNameSheet
+        visible={editLine !== null}
+        onClose={() => setEditLine(null)}
+        initial={lineOf(editLine)?.name_english?.trim() || lineOf(editLine)?.name_as_written || ''}
+        onSave={(name) => editLine && renameLine(editLine, name)}
       />
 
       <AddNewItemSheet

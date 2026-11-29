@@ -19,6 +19,7 @@ type Props = {
   onPick: (item: StockItem, remember: boolean) => void;
   onAddNew: () => void;
   onSkip: () => void;
+  onEditName: () => void;
 };
 
 /** "Pick an item": the server's closest matches first, then a searchable list of the business's
@@ -32,6 +33,7 @@ export function PickStockItemSheet({
   onPick,
   onAddNew,
   onSkip,
+  onEditName,
 }: Props) {
   const [query, setQuery] = useState('');
   const [remember, setRemember] = useState(true);
@@ -61,7 +63,10 @@ export function PickStockItemSheet({
     <Sheet visible={visible} onClose={onClose} title={s.title}>
       <View style={styles.stack}>
         <Body style={styles.muted}>{s.lead}</Body>
-        <Body style={styles.name}>{line?.name_as_written ?? ''}</Body>
+        <Body style={styles.name}>{line?.name_english?.trim() || line?.name_as_written || ''}</Body>
+        <Pressable accessibilityRole="button" onPress={onEditName} style={styles.row}>
+          <Body style={styles.name}>{s.typeName}</Body>
+        </Pressable>
 
         {suggestedItems.length > 0 && needle === '' ? (
           <>
