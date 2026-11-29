@@ -20,7 +20,9 @@ from businesses.permissions import require_permission
 from invoices.images import ImageTooLarge, InvalidImage, absolute_path, delete_file, store_image
 from invoices.models import StoredImageKind
 
+from .evaluate import evaluate_import
 from .jobs import process_stock_count_import
+from .matching import match_draft_lines
 from .models import CountImportSource, CountImportStatus, StockCountImport
 from .sheets import (
     MAX_SHEET_FILE_BYTES,
@@ -51,7 +53,7 @@ class PhotoRemoved(APIException):
     default_code = "PHOTO_REMOVED"
 
 
-def _payload(imp: StockCountImport) -> dict:
+def _payload(imp: StockCountImport, user) -> dict:
     image = imp.image
     data = {
         "id": imp.id,
@@ -72,6 +74,17 @@ def _payload(imp: StockCountImport) -> dict:
     ):
         # Keys starting with "_" hold the parsed rows kept for re-mapping: never sent to the app.
         data["draft"] = {k: v for k, v in imp.draft.items() if not k.startswith("_")}
+    if imp.status == CountImportStatus.READY and imp.draft:
+        # Per-line states, the summary and the sheet checks are worked out now (stateless), against
+        # the stock items and counts that exist now: the same function the confirm step will use.
+        result = evaluate_import(imp, imp.business, user)
+        data["draft"].update(
+            lines=result["lines"],
+            summary=result["summary"],
+            checks=result["checks"],
+            count_date=result["count_date"],
+            count_type=result["count_type"],
+        )
     return data
 
 
@@ -124,7 +137,7 @@ class StockCountImportCreateView(APIView):
             source="excel",
             file_type=kind,
         )
-        return Response(_payload(imp), status=201)
+        return Response(_payload(imp, request.user), status=201)
 
     def _photo(self, request, business, upload):
         if upload.size > MAX_PHOTO_BYTES:
@@ -139,7 +152,7 @@ class StockCountImportCreateView(APIView):
                 error_code="DAILY_LIMIT",
                 finished_at=timezone.now(),
             )
-            return Response(_payload(imp), status=202)
+            return Response(_payload(imp, request.user), status=202)
         try:
             stored = store_image(
                 business=business,
@@ -172,7 +185,7 @@ class StockCountImportCreateView(APIView):
         if settings.AI_FAKE:
             process_stock_count_import(imp.id)
             imp = _get_import(business, imp.id)
-        return Response(_payload(imp), status=202)
+        return Response(_payload(imp, request.user), status=202)
 
 
 class StockCountImportDetailView(APIView):
@@ -181,7 +194,7 @@ class StockCountImportDetailView(APIView):
     def get(self, request, business_id, import_id):
         business = get_object_or_404(Business, id=business_id)
         require_permission(business, request.user, PERMISSION)
-        return Response(_payload(_get_import(business, import_id)))
+        return Response(_payload(_get_import(business, import_id), request.user))
 
     def delete(self, request, business_id, import_id):
         """Abandons an import: its draft is dropped and its photo deleted. Repeating it is fine."""
@@ -226,10 +239,38 @@ class StockCountImportMappingView(APIView):
                 "WRONG_STATE", "This import has no columns to choose.", status_code=409
             )
         imp.draft = apply_mapping(imp.draft, request.data)
+        # An Excel/CSV draft is matched to the owner's stock items once its columns are known.
+        match_draft_lines(business, imp.draft["lines"])
         imp.status = CountImportStatus.READY
         imp.finished_at = timezone.now()
         imp.save(update_fields=["draft", "status", "finished_at"])
-        return Response(_payload(imp))
+        return Response(_payload(imp, request.user))
+
+
+class StockCountImportEvaluateView(APIView):
+    """POST {count_date?, count_type?, lines: [{line_id, decision, stock_item_id?, new_item?, quantity?,
+    unit?, pack_size_base_qty?}]}: the recomputed line states, summary and sheet checks after the
+    owner's picks and edits. Saves nothing. A new_item decision needs the Owner."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, business_id, import_id):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, PERMISSION)
+        imp = _get_import(business, import_id)
+        if imp.status != CountImportStatus.READY or not imp.draft:
+            raise CountImportError(
+                "WRONG_STATE", "This import is not ready to check yet.", status_code=409
+            )
+        result = evaluate_import(
+            imp,
+            business,
+            request.user,
+            count_date=request.data.get("count_date"),
+            count_type=request.data.get("count_type"),
+            decisions=request.data.get("lines"),
+        )
+        return Response(result)
 
 
 class StockCountImportPhotoView(APIView):

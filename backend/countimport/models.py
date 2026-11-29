@@ -2,7 +2,9 @@ from django.conf import settings
 from django.db import models
 
 from businesses.models import Business
+from counts.models import StockCount
 from invoices.models import StoredImage
+from stock.models import StockItem
 
 
 class CountImportSource(models.TextChoices):
@@ -17,6 +19,8 @@ class CountImportStatus(models.TextChoices):
     READY = "ready", "ready"
     FAILED = "failed", "failed"
     ABANDONED = "abandoned", "abandoned"
+    # Set by the confirm step (SC-5); read here by the SAME_PHOTO / POSSIBLE_DUPLICATE_SHEET checks.
+    CONFIRMED = "confirmed", "confirmed"
 
 
 class StockCountImport(models.Model):
@@ -53,6 +57,12 @@ class StockCountImport(models.Model):
     fixture = models.CharField(max_length=40, blank=True, default="")
     draft = models.JSONField(null=True, blank=True)
     model_used = models.CharField(max_length=60, blank=True, default="")
+    # Set by the confirm step (SC-5): the count this import became, and a hash of the sheet's
+    # normalised names and quantities, so a second import of the same sheet is recognised.
+    confirmed_count = models.ForeignKey(
+        StockCount, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    sheet_signature = models.CharField(max_length=64, blank=True, default="", db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     heartbeat = models.DateTimeField(null=True, blank=True)
@@ -64,3 +74,39 @@ class StockCountImport(models.Model):
 
     def __str__(self) -> str:
         return f"{self.source} count import {self.id} ({self.status})"
+
+
+class StockItemAliasKind(models.TextChoices):
+    ITEM = "item", "Item"
+    NOT_ITEM = "not_item", "Not an item"
+
+
+class StockItemAlias(models.Model):
+    """A count-sheet name the owner has settled once, so the next import resolves it without asking:
+    "this name is that stock item" or "this is not an item". Only READ by matching (Step 81); it is
+    written by the confirm step (SC-5), never by the AI and never by matching. `normalized_alias`
+    comes from invoices.normalize.normalize_name."""
+
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name="stock_item_aliases"
+    )
+    normalized_alias = models.CharField(max_length=120)
+    kind = models.CharField(max_length=10, choices=StockItemAliasKind.choices)
+    stock_item = models.ForeignKey(
+        StockItem, on_delete=models.CASCADE, null=True, blank=True, related_name="aliases"
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "normalized_alias"], name="unique_stock_item_alias"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.normalized_alias} -> {self.stock_item_id or 'not an item'}"

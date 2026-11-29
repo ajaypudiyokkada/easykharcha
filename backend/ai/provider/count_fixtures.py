@@ -109,4 +109,35 @@ FIXTURES["fomo_sheet"] = {
     ],
 }
 
+# Step 81 (SC-4): lines for the matching smoke check against a business with Chicken Tikka, Sprite
+# (Canned), Water (1L), Fast up (Orange), Tea Powder (g), Sugar (kg), Salt (kg) and an unmentioned item.
+FIXTURES["match_sheet"] = {
+    "readability": {"ok": True, "reason": ""},
+    "sheet_date_printed": None,
+    "sheet_date": None,
+    "lines": [
+        _l("Chiken Tika", "1.2 kg"),
+        _l("Sprite (Bottle)", "6 Pc"),
+        _l("Water (0.5L)", "4 Pc"),
+        _l("Fast up (Orange)", "10 Pc"),
+        _l("Zorbian Dust", "3 kg"),
+        _l("Tea powder", "600 ml"),
+        _l("Sugar", "2 kg"),
+        _l("Sugar", "1 kg"),
+        _l("Salt", "4 Pc"),
+        _l("Tika Chkn", "1 kg"),
+    ],
+}
+# A sheet of names the business has never heard of (one of them makes the fake match call fail).
+FIXTURES["mostly_new"] = {
+    "readability": {"ok": True, "reason": ""},
+    "sheet_date_printed": None,
+    "sheet_date": None,
+    "lines": [
+        _l("Dragon Fruit", "2 kg"),
+        _l("Star Anise", "100 g"),
+        _l("FORCE_AI_MATCH_ERROR Thing", "5 Pc"),
+        _l("Sugar", "1 kg"),
+    ],
+}
 DEFAULT_FIXTURE = "handwritten_sheet"

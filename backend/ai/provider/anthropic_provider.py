@@ -6,7 +6,7 @@ import anthropic
 from django.conf import settings
 
 from .. import count_prompts, invoice_prompts, prompts
-from ..count_schema import SheetReading
+from ..count_schema import SheetReading, StockMatchResult
 from ..invoice_schema import BillMatchResult, InvoiceExtractionResult
 from ..schemas import (
     BestSellersResult,
@@ -308,4 +308,27 @@ def extract_count_sheet(files: list[dict], fixture: str = "") -> AiCallResult:
         ),
         parse=lambda raw: SheetReading.model_validate(raw).sanitized(),
         stage="stock_count_read",
+    )
+
+
+def match_stock_lines(lines: list[dict], items: list[dict]) -> AiCallResult:
+    """ONE call for all the unresolved lines of one count-sheet import: lines are [{line_id, name}],
+    items are the owner's [{id, name}]. The answer is cut down to the owner's own ids by the parse."""
+    messages = count_prompts.count_match_messages(lines, items)
+    tool = count_prompts.count_match_tool()
+    valid_ids = {item["id"] for item in items}
+    line_ids = {line["line_id"] for line in lines}
+
+    return run_with_fallback(
+        primary_model=settings.AI_MODEL_STOCK_COUNT_MATCH,
+        fallback_model=settings.AI_MODEL_FALLBACK,
+        get_raw=lambda _attempt, model: _get_raw(
+            model=model,
+            system=count_prompts.COUNT_MATCH_SYSTEM_PROMPT,
+            messages=messages,
+            tool=tool,
+            max_tokens=_MAX_TOKENS_MATCH,
+        ),
+        parse=lambda raw: StockMatchResult.model_validate(raw).sanitized(valid_ids, line_ids),
+        stage="stock_count_match",
     )

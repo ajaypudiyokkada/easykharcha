@@ -266,6 +266,7 @@ INVOICE_IMPORT_DAILY_CAP = env.int("INVOICE_IMPORT_DAILY_CAP", default=30)
 # (never shares the bill or menu-scan ones). AI_FAKE_STOCK_FIXTURE: which canned sheet the fake
 # returns (ai/provider/count_fixtures.py); no effect when AI_FAKE is off.
 AI_MODEL_STOCK_COUNT = env.str("AI_MODEL_STOCK_COUNT", default="claude-sonnet-5-5")
+AI_MODEL_STOCK_COUNT_MATCH = env.str("AI_MODEL_STOCK_COUNT_MATCH", default=AI_MODEL_STOCK_COUNT)
 STOCK_COUNT_IMPORT_DAILY_CAP = env.int("STOCK_COUNT_IMPORT_DAILY_CAP", default=30)
 AI_FAKE_STOCK_FIXTURE = env.str("AI_FAKE_STOCK_FIXTURE", default="handwritten_sheet")
 

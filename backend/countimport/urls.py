@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     StockCountImportCreateView,
     StockCountImportDetailView,
+    StockCountImportEvaluateView,
     StockCountImportMappingView,
     StockCountImportPhotoView,
     StockCountTemplateView,
@@ -23,6 +24,11 @@ urlpatterns = [
         "businesses/<int:business_id>/stock-count-imports/<int:import_id>/mapping/",
         StockCountImportMappingView.as_view(),
         name="stock-count-import-mapping",
+    ),
+    path(
+        "businesses/<int:business_id>/stock-count-imports/<int:import_id>/evaluate/",
+        StockCountImportEvaluateView.as_view(),
+        name="stock-count-import-evaluate",
     ),
     path(
         "businesses/<int:business_id>/stock-count-imports/<int:import_id>/photo/",
