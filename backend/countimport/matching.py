@@ -13,7 +13,11 @@ Order, stopping at the first hit per line (both `name_as_written` and `name_engl
 QUALIFIER RULE: bracketed words and size tokens must be equal for a sure match ("Sprite (Bottle)" vs
 "Sprite (Canned)", "Water (1L)" vs "Water (0.5L)"): a mismatch caps the score below the matched
 threshold, so it is at best check_match (flag `variant_differs`). The EK never-merge list for the
-business type is respected too. A failed AI call never fails the import: those lines stay unresolved."""
+business type is respected too. A failed AI call never fails the import: those lines stay unresolved.
+
+WORD RULE (Step 87): an item whose words are all in the line while the line has extra words ("Chicken"
+for "Chiken Tika") is a poor match: it is never the "Looks like" suggestion, only an alternative in the
+pick list, and the line becomes a new-item suggestion. Words match with typos ("chiken" ~ "chicken")."""
 
 import logging
 import re
@@ -39,6 +43,7 @@ from .quantity import normalize_unit
 
 logger = logging.getLogger(__name__)
 
+WORD_MATCH = 0.75  # two words count as the same word from this similarity (typos, plurals)
 VARIANT_CAP = 0.91  # just under CLOSE_SCORE: a different variant is never a sure match
 NEVER_MERGE_SCORE = 0.3  # below even the alternatives list
 
@@ -96,7 +101,37 @@ def _match(status, how=None, *, item=None, score=None, alternatives=None, varian
     }
     if variant:
         match["variant_differs"] = True
+    if status == "check_match":
+        # Whether "Remember this match" starts ticked: only for a close fuzzy match, never for an AI
+        # pick or a weak one (the owner can always switch it).
+        match["remember_default"] = bool(how == "fuzzy" and score is not None and score >= 0.85)
     return match
+
+
+def _same_word(a: str, b: str) -> bool:
+    if a == b or similarity(a, b) >= WORD_MATCH:
+        return True
+    return min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a))
+
+
+def _covered(words: list[str], others: list[str]) -> bool:
+    return all(any(_same_word(w, o) for o in others) for w in words)
+
+
+def word_relation(line_name: str, item_norm: str) -> str:
+    """equal | line_more (every item word is in the line, which has extra words) | item_more | other."""
+    line_words, item_words = normalize_name(line_name).split(), item_norm.split()
+    if not line_words or not item_words:
+        return "other"
+    item_in_line = _covered(item_words, line_words)
+    line_in_item = _covered(line_words, item_words)
+    if item_in_line and line_in_item:
+        return "equal"
+    if item_in_line:
+        return "line_more"
+    if line_in_item:
+        return "item_more"
+    return "other"
 
 
 def _candidate_names(line: dict) -> list[str]:
@@ -148,10 +183,11 @@ def _first_pass(line: dict, items: list[dict], aliases: dict, pairs: list):
                 return _match("matched", "exact", item=item, score=1.0), []
 
     best_rows: list[tuple[float, bool, dict]] = []
+    best_name = names[0]
     for name in names:  # c. fuzzy: the better of the two names
         rows = _scored(name, items, pairs)
         if rows and (not best_rows or rows[0][0] > best_rows[0][0]):
-            best_rows = rows
+            best_rows, best_name = rows, name
     if not best_rows:
         return None, []
     best_score, best_same, best = best_rows[0]
@@ -159,6 +195,10 @@ def _first_pass(line: dict, items: list[dict], aliases: dict, pairs: list):
     others = [
         _ref(item, score) for score, _same, item in best_rows[1:] if score >= ALTERNATIVE_MIN_SCORE
     ][:MAX_ALTERNATIVES]
+    if best_score >= CHECK_SCORE and word_relation(best_name, best["norm"]) == "line_more":
+        # The line is more specific than the item: not a "Looks like", only a pick-list alternative.
+        listed = [_ref(best, best_score)] + others
+        return _match("unmatched", alternatives=listed[: MAX_ALTERNATIVES + 1]), best_rows
     if best_score >= CLOSE_SCORE and best_score - second_score >= CLOSE_MARGIN and best_same:
         return _match("matched", "fuzzy", item=best, score=best_score), best_rows
     if best_score >= CHECK_SCORE:
@@ -234,6 +274,19 @@ def match_draft_lines(business, lines: list[dict], *, provider=None, record: boo
             if pick and pick["stock_item_id"] in by_id:
                 item = by_id[pick["stock_item_id"]]
                 same = any(qualifiers(n) == item["quals"] for n in _candidate_names(line))
+                if any(
+                    word_relation(n, item["norm"]) == "line_more" for n in _candidate_names(line)
+                ):
+                    line["match"] = _match(
+                        "unmatched",
+                        alternatives=[_ref(item)]
+                        + [
+                            _ref(other, score)
+                            for score, _s, other in rows
+                            if other["id"] != item["id"] and score >= ALTERNATIVE_MIN_SCORE
+                        ][:MAX_ALTERNATIVES],
+                    )
+                    continue
                 # An AI pick is never "matched": the owner always confirms it.
                 line["match"] = _match(
                     "check_match",
@@ -288,3 +341,35 @@ def _ask_ai(business, lines: list[dict], provider, record: bool, items: list[dic
             output_tokens=result.output_tokens,
         )
     return {m["line_id"]: m for m in result.data["matches"] if m["stock_item_id"] is not None}
+
+
+def rematch_name(business, line: dict, name: str) -> dict:
+    """The line as it is when the owner has corrected its name: matching re-run for that name only
+    (remembered alias, exact, fuzzy; NO AI call), a new-item suggestion when nothing close is found.
+    Returns a copy; the as-written name is kept as read (it is what an alias is remembered under)."""
+    name = re.sub(r"\s+", " ", str(name or "")).strip()[:120]
+    items = [
+        {
+            "id": item.id,
+            "name": item.name,
+            "norm": normalize_name(item.name),
+            "quals": qualifiers(item.name),
+        }
+        for item in business.stock_items.filter(active=True)
+    ]
+    aliases = {a.normalized_alias: a for a in StockItemAlias.objects.filter(business=business)}
+    probe = {"line_id": line["line_id"], "name_as_written": name, "unit_as_written": ""}
+    match, _rows = (
+        _first_pass(probe, items, aliases, _never_merge_pairs(business)) if items else (None, [])
+    )
+    if match is None:
+        match = _match("unmatched")
+    out = {**line, "name_english": name, "name_edited": True, "match": match}
+    out["suggested_new_item"] = None
+    remembered_not_item = match["status"] == "unmatched" and match["how"] == "alias"
+    if not remembered_not_item and (match["status"] == "unmatched" or match.get("variant_differs")):
+        suggestion = suggest_new_item({**line, "name_english": name, "name_as_written": name})
+        out["suggested_new_item"] = suggestion
+        if match["status"] == "unmatched" and suggestion:
+            out["match"] = {**match, "status": "new_item"}
+    return out

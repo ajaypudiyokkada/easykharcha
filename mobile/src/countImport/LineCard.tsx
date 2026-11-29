@@ -25,6 +25,7 @@ type Props = {
   onSkip: () => void;
   onUndo: () => void;
   onListedTwice: (mode: ListedTwiceMode) => void;
+  onEditName: () => void;
   /** The server's reason this line was refused when the count was being saved. */
   error?: string;
 };
@@ -44,6 +45,7 @@ export function LineCard({
   onSkip,
   onUndo,
   onListedTwice,
+  onEditName,
   error,
 }: Props) {
   const skipped = line.decision === 'skip' || line.decision === 'uncounted';
@@ -54,6 +56,10 @@ export function LineCard({
   const unitValue = choice?.unit ?? line.unit_as_written;
   const suggestion = line.suggested_new_item;
   const flags = line.flags;
+  // The corrected English reading is the name; the sheet's own spelling sits beneath it.
+  const displayName = line.name_english?.trim() || line.name_as_written;
+  const showWritten =
+    displayName.trim().toLowerCase() !== line.name_as_written.trim().toLowerCase();
   const countedUnit = item?.unit ?? line.new_item?.unit ?? '';
   const baseUnit = baseUnitOf(countedUnit);
   const saved = item?.pack_size_base_qty ?? null;
@@ -62,7 +68,10 @@ export function LineCard({
     return (
       <View style={[styles.card, styles.skippedCard]}>
         {error ? <Small style={styles.errorText}>{error}</Small> : null}
-        <Body style={styles.name}>{line.name_as_written}</Body>
+        <Body style={styles.name}>{displayName}</Body>
+        {showWritten ? (
+          <Small style={styles.muted}>{s.writtenOnSheet(line.name_as_written)}</Small>
+        ) : null}
         <Small style={styles.muted}>{s.skipped}</Small>
         <Button label={s.undo} variant="link" onPress={onUndo} />
       </View>
@@ -73,13 +82,18 @@ export function LineCard({
     <View style={[styles.card, attention || error ? styles.attentionCard : null]}>
       {error ? <Small style={styles.errorText}>{error}</Small> : null}
       <View style={styles.titleRow}>
-        <Body style={[styles.name, styles.flex]}>{line.name_as_written}</Body>
+        <Body style={[styles.name, styles.flex]}>{displayName}</Body>
         {flags.includes('low_confidence') ? (
           <View style={styles.badge}>
             <Small style={styles.badgeText}>{s.lowConfidence}</Small>
           </View>
         ) : null}
       </View>
+
+      {showWritten ? (
+        <Small style={styles.muted}>{s.writtenOnSheet(line.name_as_written)}</Small>
+      ) : null}
+      <Button label={strings.importCount.editName.action} variant="link" onPress={onEditName} />
 
       {/* Who this line is */}
       {line.decision === 'item' && item ? (
@@ -99,7 +113,7 @@ export function LineCard({
           ) : null}
           <Checkbox
             title={s.remember}
-            checked={choice?.remember !== false}
+            checked={choice?.remember ?? line.match.remember_default !== false}
             onChange={(checked) => onChange({ remember: checked })}
           />
           <View style={styles.actions}>

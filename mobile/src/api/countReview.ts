@@ -9,6 +9,8 @@ export type StockMatch = {
   score: number | null;
   alternatives: { stock_item_id: number; name: string; score?: number }[];
   variant_differs?: boolean;
+  /** Whether "Remember this match" starts ticked (close matches only). */
+  remember_default?: boolean;
 };
 
 export type SuggestedNewItem = {
@@ -26,6 +28,8 @@ export type ReviewLine = {
   line_id: string;
   name_as_written: string;
   name_english?: string;
+  /** Set when the owner corrected the name (the reading is then that name). */
+  name_edited?: boolean;
   quantity: number | null;
   unit_as_written: string;
   section?: string | null;
@@ -72,6 +76,8 @@ export type LineChoice = {
   decision?: 'item' | 'new_item' | 'skip';
   stockItemId?: number;
   newItem?: { name: string; unit: string; category: string | null };
+  /** The name the owner corrected, used for matching and for a new item's name. */
+  name?: string;
   /** Typed text, kept as typed; sent only when it is a number. */
   quantity?: string;
   unit?: string;

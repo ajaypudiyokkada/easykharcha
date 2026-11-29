@@ -17,7 +17,10 @@ export function toPayload(state: ReviewState, lines: ReviewLine[]) {
     const line = byId.get(lineId);
     if (!line) continue;
     let { decision, stockItemId } = choice;
-    if (!decision) {
+    // A renamed line has no decision until the server has matched the new name: it is sent with the
+    // name only (never accepting the old suggestion for it).
+    const renamed = Boolean(choice.name) && !decision;
+    if (!decision && !renamed) {
       if (line.match.status === 'matched' && line.match.stock_item_id !== null) {
         decision = 'item';
         stockItemId = line.match.stock_item_id;
@@ -25,7 +28,8 @@ export function toPayload(state: ReviewState, lines: ReviewLine[]) {
         continue;
       }
     }
-    const entry: Record<string, unknown> = { line_id: lineId, decision };
+    const entry: Record<string, unknown> = { line_id: lineId, ...(decision ? { decision } : {}) };
+    if (choice.name) entry.name = choice.name;
     if (decision === 'item') entry.stock_item_id = stockItemId;
     if (decision === 'new_item') entry.new_item = choice.newItem;
     if (decision !== 'skip') {
@@ -104,6 +108,11 @@ export function toConfirmLines(state: ReviewState, lines: ReviewLine[]) {
     if (!entry) return { line_id: line.line_id, decision: 'skip' };
     const choice = state.choices[line.line_id];
     if (entry.decision === 'skip') return entry;
+    if (!entry.decision && line.resolved_stock_item_id !== null) {
+      // Renamed, and the server matched the new name to an item.
+      entry.decision = 'item';
+      entry.stock_item_id = line.resolved_stock_item_id;
+    }
     return {
       ...entry,
       ...(choice?.remember === true ? { remember: true } : {}),
