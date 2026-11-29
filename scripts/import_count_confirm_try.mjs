@@ -398,9 +398,9 @@ async function main() {
     const page2 = await browser.newPage();
     await page2.setViewport({ width: 390, height: 844 });
     await signIn(page2, fresh.access, fresh.refresh, '/count');
-    await waitForText(page2, 'Import instead of counting by hand', 120_000);
+    await waitForText(page2, 'Import count', 120_000);
     await shot(page2, '20-starting-stock');
-    await clickText(page2, 'Import instead of counting by hand');
+    await clickText(page2, 'Import count');
     await waitForText(page2, 'Photo of a sheet');
     await photoImport(page2);
     const onboarding = await linesOfCurrentImport(page2, fresh.businessId, fresh.access);

@@ -1083,3 +1083,9 @@ both say so in the UI.
 - Starting stock success calls `finishOnboardingAfterStartingStock` (moved to `screens/finishOnboarding.ts`, shared with `count.tsx`).
 - Counts list also loads `counts/history/` (Imported/Manual, Partly saved, Photo chips; late/remind still on recent rows). Count detail: source, partly saved, not-counted list, sheet photo (thumbnail -> `PhotoModal`, now tap-to-zoom, with sheet wording), removed / file-import states.
 - Checks: `npm run check`, `verify --area counts` pass; responsive `count-details`, `count-confirm`, `count-success`, `count-detail-imported` pass at all 7 widths; `node scripts/import_count_confirm_try.mjs` passes at 390px (screenshots `docs/screens/step85/`). `verify --area stock` / `invoice_import` hit the dev 429s (not run to completion).
+
+## Step 86 — Import count first on the count screens
+
+- Starting stock (first count): under the title, two cards (`countImport/EntryCard.tsx`, drawn like the Record a sale hub): "Count manually" (tagged "Fastest for a few items" only with 1-10 stock items) then "Import count"; the item list stays below. Import after counting by hand asks first ("You have counted N items by hand..."); the hand count is kept. A Manager sees only the Import card (`/count` no longer says no-access to a role with counts.import); a Helper sees no import option.
+- Counts: "Import count" is now the primary button at the top; "Review biggest gaps" became secondary. The old "Import instead of counting by hand" button is gone. Import flow unchanged.
+- Checks: `npm run check`; responsive `count` and `counts` at 7 widths; `node scripts/import_entry_try.mjs` (390px; cards and the Counts button above the fold at 320/360/390; screenshots `docs/screens/step86/`).

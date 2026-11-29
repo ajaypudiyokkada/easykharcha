@@ -653,8 +653,19 @@ export const strings = {
   importCount: {
     title: 'Import a stock count',
     subtitle: 'Choose how you want to add this count.',
-    entryStarting: 'Import instead of counting by hand',
     entryCounts: 'Import count',
+    entry: {
+      manualTitle: 'Count manually',
+      manualDesc: 'Pick items and enter what you have.',
+      manualFastest: 'Fastest for a few items',
+      importTitle: 'Import count',
+      importDesc: 'From a photo of a sheet, or an Excel/CSV file',
+      discardTitle: 'Import instead?',
+      discardBody: (n: number) =>
+        `You've counted ${n} ${n === 1 ? 'item' : 'items'} by hand. Importing will not use them. Continue?`,
+      discardYes: 'Continue',
+      discardNo: 'Keep counting',
+    },
     photoCard: { title: 'Photo of a sheet', body: 'Use a handwritten or printed stock sheet.' },
     fileCard: { title: 'Excel or CSV file', body: 'Upload a stock count file.' },
     template: 'Download the template',

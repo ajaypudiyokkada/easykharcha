@@ -142,10 +142,10 @@ async function main() {
 
     // --- entry from the onboarding "Starting stock" screen ---
     await signIn(page, access, refresh, '/count');
-    await waitForText(page, 'Import instead of counting by hand', 120_000);
+    await waitForText(page, 'Import count', 120_000);
     await shot(page, '01-entry-starting-stock');
-    expect(true, 'the Starting stock screen has "Import instead of counting by hand"');
-    await clickText(page, 'Import instead of counting by hand');
+    expect(true, 'the Starting stock screen has "Import count"');
+    await clickText(page, 'Import count');
     await waitForText(page, 'Photo of a sheet');
     let body = await text(page);
     expect(body.includes('Excel or CSV file') && body.includes('Download the template'), 'the choice screen has both cards and the template link');

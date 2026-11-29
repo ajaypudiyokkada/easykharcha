@@ -117,7 +117,7 @@ export default function CountReview() {
         {can(permissions, 'counts.import') ? (
           <Button
             label={strings.importCount.entryCounts}
-            variant="secondary"
+            variant="primary"
             onPress={() => router.push('/import-count?returnTo=counts')}
           />
         ) : null}
@@ -125,7 +125,7 @@ export default function CountReview() {
         {flaggedCount ? (
           <Button
             label={s.reviewFlagged}
-            variant="primary"
+            variant="secondary"
             onPress={() => router.push(`/counts/${flaggedCount.id}`)}
           />
         ) : null}

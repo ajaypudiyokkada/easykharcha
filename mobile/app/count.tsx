@@ -6,6 +6,7 @@ import { ApiError } from '../src/api/client';
 import type { CountFormItem, CountsTodayStatus, CountType } from '../src/api/counts';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
+import { EntryCard } from '../src/countImport/EntryCard';
 import { defaultEntryUnit, QuantityInput } from '../src/forms/QuantityInput';
 import { finishOnboardingAfterStartingStock } from '../src/screens/finishOnboarding';
 import { countDraftStorage, type CountDraftLine } from '../src/screens/countDraftStorage';
@@ -17,6 +18,7 @@ import {
   AppShell,
   Body,
   Button,
+  ConfirmDialog,
   Heading,
   Icon,
   NoAccess,
@@ -28,6 +30,9 @@ import {
 import { HOME_CONTENT_WIDTH } from '../src/ui/constants';
 
 const s = strings.count;
+const entry = strings.importCount.entry;
+// "Fastest for a few items" is only said when the business really has a few.
+const FEW_ITEMS = 10;
 
 type LineState = {
   countedQty: string;
@@ -64,10 +69,16 @@ export default function Count() {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [resumedDraft, setResumedDraft] = useState(false);
+  const [discardVisible, setDiscardVisible] = useState(false);
   const hydrated = useRef(false);
 
   const load = useCallback(async () => {
     if (!business) return;
+    // A role that can import but not count (a Manager) has nothing to load here.
+    if (!can(business.permissions, 'counts.create')) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setFailed(false);
     setLocked(false);
@@ -149,11 +160,29 @@ export default function Count() {
   if (status === 'signedOut' || !user) {
     return <Redirect href="/login" />;
   }
-  if (!can(permissions, 'counts.create')) {
+  const canCreate = can(permissions, 'counts.create');
+  const canImport = can(permissions, 'counts.import');
+  if (!canCreate && !canImport) {
     return (
       <AppShell active="home">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>
           <NoAccess />
+        </Screen>
+      </AppShell>
+    );
+  }
+  if (!canCreate) {
+    // A Manager: the import is the only way in.
+    return (
+      <AppShell active="home">
+        <Screen maxWidth={HOME_CONTENT_WIDTH}>
+          <Heading level={1}>{s.title}</Heading>
+          <EntryCard
+            icon="camera"
+            title={strings.importCount.entry.importTitle}
+            description={strings.importCount.entry.importDesc}
+            onPress={() => router.push('/import-count?returnTo=counts')}
+          />
         </Screen>
       </AppShell>
     );
@@ -173,6 +202,9 @@ export default function Count() {
   }
 
   const isFirstCount = Boolean(today?.is_first_count);
+  const handCounted = items.filter(
+    (item) => (lines[item.id] ?? emptyLine()).countedQty.trim() !== '',
+  ).length;
   const doneCount = items.filter((item) => isDone(lines[item.id] ?? emptyLine())).length;
   const allDone = items.length > 0 && (isFirstCount ? doneCount >= 1 : doneCount === items.length);
 
@@ -267,6 +299,30 @@ export default function Count() {
         <Body style={styles.subtitle}>
           {sectorCopyFor(business?.business_type ?? '').countHelp}
         </Body>
+
+        {isFirstCount && canImport && !failed ? (
+          <View style={styles.entryCards}>
+            <EntryCard
+              icon="stock"
+              title={entry.manualTitle}
+              description={entry.manualDesc}
+              badge={
+                items.length > 0 && items.length <= FEW_ITEMS ? entry.manualFastest : undefined
+              }
+              selected
+              onPress={() => undefined}
+            />
+            <EntryCard
+              icon="camera"
+              title={entry.importTitle}
+              description={entry.importDesc}
+              onPress={() => {
+                if (handCounted > 0) setDiscardVisible(true);
+                else router.push('/import-count?returnTo=count');
+              }}
+            />
+          </View>
+        ) : null}
 
         {failed ? (
           <ReadError onRetry={load} loading={loading} />
@@ -399,16 +455,22 @@ export default function Count() {
               disabled={!allDone}
               loading={saving}
             />
-            {isFirstCount && can(permissions, 'counts.import') ? (
-              <Button
-                label={strings.importCount.entryStarting}
-                variant="secondary"
-                onPress={() => router.push('/import-count?returnTo=count')}
-              />
-            ) : null}
           </>
         )}
       </Screen>
+
+      <ConfirmDialog
+        visible={discardVisible}
+        title={entry.discardTitle}
+        body={entry.discardBody(handCounted)}
+        confirmLabel={entry.discardYes}
+        cancelLabel={entry.discardNo}
+        onConfirm={() => {
+          setDiscardVisible(false);
+          router.push('/import-count?returnTo=count');
+        }}
+        onCancel={() => setDiscardVisible(false)}
+      />
 
       {guardItem ? (
         <View style={styles.guardOverlay}>
@@ -437,6 +499,9 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     color: colours.muted,
+  },
+  entryCards: {
+    gap: spacing.sm,
   },
   doneWrap: {
     gap: spacing.sm,
