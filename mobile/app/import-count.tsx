@@ -7,7 +7,8 @@ import type { CountImport, MappingColumns, MappingDraft } from '../src/api/count
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
 import { MappingStage } from '../src/countImport/MappingStage';
-import { ReadyStage } from '../src/countImport/ReadyStage';
+import { ReviewStage } from '../src/countImport/ReviewStage';
+import { reviewStorage } from '../src/countImport/reviewStore';
 import { countImportStorage } from '../src/countImport/importStore';
 import { pickFiles } from '../src/forms/filePicker';
 import { resizeImageForUpload, validateImageType } from '../src/forms/menuFileValidation';
@@ -52,10 +53,14 @@ export default function ImportCount() {
   const fromStarting = params.returnTo === 'count';
   const backPath = fromStarting ? '/count' : '/counts';
   const handPath = '/count';
+  // Counting by hand needs counts.create (a Manager has counts.import only).
+  const canCountByHand = can(permissions, 'counts.create');
+  const isOwner = business?.role === 'owner';
 
   const [stage, setStage] = useState<Stage>({ kind: 'loading' });
   const [now, setNow] = useState(() => Date.now());
   const [stopVisible, setStopVisible] = useState(false);
+  const [leaveVisible, setLeaveVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [templateState, setTemplateState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
   const uploadingRef = useRef(false);
@@ -277,8 +282,10 @@ export default function ImportCount() {
       }
     }
     await countImportStorage.clear(business.id);
+    if (id !== null) await reviewStorage.clear(id);
     setBusy(false);
     setStopVisible(false);
+    setLeaveVisible(false);
     if (next === 'back') router.replace(backPath);
     else if (next === 'hand') router.replace(handPath);
     else if (next === 'photo') setStage({ kind: 'photoStart' });
@@ -502,14 +509,18 @@ export default function ImportCount() {
                 <Heading level={2}>{s.tooLong.title}</Heading>
                 <Body style={styles.muted}>{s.tooLong.body}</Body>
                 <Button label={s.tryAgain} variant="primary" onPress={() => leave('photo')} />
-                <Button label={s.countByHand} variant="secondary" onPress={() => leave('hand')} />
+                {canCountByHand ? (
+                  <Button label={s.countByHand} variant="secondary" onPress={() => leave('hand')} />
+                ) : null}
               </>
             ) : slow ? (
               <>
                 <Heading level={2}>{s.slow.title}</Heading>
                 <Body style={styles.muted}>{s.slow.body}</Body>
                 <Button label={s.slow.wait} variant="primary" onPress={() => setNow(Date.now())} />
-                <Button label={s.countByHand} variant="secondary" onPress={() => leave('hand')} />
+                {canCountByHand ? (
+                  <Button label={s.countByHand} variant="secondary" onPress={() => leave('hand')} />
+                ) : null}
                 <Button
                   label={s.reading.cancel}
                   variant="secondary"
@@ -549,7 +560,9 @@ export default function ImportCount() {
           <Screen>
             <View style={styles.page}>
               <Notice icon="info" title={s.dailyLimit.title} body={s.dailyLimit.body} />
-              <Button label={s.countByHand} variant="primary" onPress={() => leave('hand')} />
+              {canCountByHand ? (
+                <Button label={s.countByHand} variant="primary" onPress={() => leave('hand')} />
+              ) : null}
               <Button label={s.dailyLimit.done} variant="secondary" onPress={() => leave('back')} />
             </View>
           </Screen>
@@ -566,7 +579,9 @@ export default function ImportCount() {
                 variant="primary"
                 onPress={() => setStage({ kind: 'photoStart' })}
               />
-              <Button label={s.countByHand} variant="secondary" onPress={() => leave('hand')} />
+              {canCountByHand ? (
+                <Button label={s.countByHand} variant="secondary" onPress={() => leave('hand')} />
+              ) : null}
             </View>
           </Screen>
         );
@@ -593,7 +608,9 @@ export default function ImportCount() {
           <View style={styles.page}>
             <Notice icon="warning" title={s.failed.title} body={s.failed.body} />
             <Button label={s.tryAgain} variant="primary" onPress={toChoice} />
-            <Button label={s.countByHand} variant="secondary" onPress={() => leave('hand')} />
+            {canCountByHand ? (
+              <Button label={s.countByHand} variant="secondary" onPress={() => leave('hand')} />
+            ) : null}
           </View>
         </Screen>
       );
@@ -601,9 +618,29 @@ export default function ImportCount() {
 
     case 'ready':
       return (
-        <Screen>
-          <ReadyStage imp={stage.imp} busy={busy} onBack={() => leave('back')} />
-        </Screen>
+        <>
+          <ReviewStage
+            imp={stage.imp}
+            businessId={business.id}
+            isOwner={isOwner}
+            onLeave={() => setLeaveVisible(true)}
+            onContinue={(state) => {
+              void reviewStorage
+                .save(stage.imp.id, state)
+                .then(() => router.push(`/import-count-done?importId=${stage.imp.id}`));
+            }}
+          />
+          <ConfirmDialog
+            visible={leaveVisible}
+            title={s.review.leaveTitle}
+            body={s.review.leaveBody}
+            confirmLabel={s.review.leaveYes}
+            cancelLabel={s.review.leaveNo}
+            confirmLoading={busy}
+            onConfirm={() => leave('back')}
+            onCancel={() => setLeaveVisible(false)}
+          />
+        </>
       );
   }
 }
