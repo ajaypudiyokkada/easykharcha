@@ -69,6 +69,7 @@ def _payload(imp: StockCountImport, user) -> dict:
         "finished_at": imp.finished_at.isoformat() if imp.finished_at else None,
         "photo_available": image is not None and image.removed_at is None,
         "photo_removed": image is not None and image.removed_at is not None,
+        "confirmed_count_id": imp.confirmed_count_id,
     }
     if imp.draft is not None and imp.status in (
         CountImportStatus.NEEDS_MAPPING,

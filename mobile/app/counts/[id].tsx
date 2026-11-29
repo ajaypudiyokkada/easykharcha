@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import type { CountDetail, CountDetailLine } from '../../src/api/counts';
 import { useAuth } from '../../src/auth/AuthContext';
+import { PhotoModal, usePhotoUrl } from '../../src/invoices/usePhotoUrl';
 import { can } from '../../src/auth/permissions';
 import { formatDate, formatDateTime, formatQty, formatRupees } from '../../src/format';
 import { strings } from '../../src/strings';
@@ -11,6 +12,7 @@ import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
   AppShell,
   Body,
+  Button,
   Heading,
   Icon,
   NoAccess,
@@ -46,6 +48,13 @@ export default function CountDetailScreen() {
   const [detail, setDetail] = useState<CountDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
+  // The sheet photo is fetched with the login token (never a bare URL), only when there is one.
+  const photo = usePhotoUrl(
+    business && detail?.photo_state === 'available'
+      ? `/businesses/${business.id}/counts/${detail.id}/sheet-photo/`
+      : null,
+  );
 
   const load = useCallback(() => {
     if (!business || !id) return;
@@ -105,11 +114,99 @@ export default function CountDetailScreen() {
               {detail.count_type === 'closing' ? s.periodDay : s.periodNight}
             </Small>
 
+            {detail.source === 'imported' ? (
+              <View style={styles.sourceCard}>
+                <View style={styles.chipRow}>
+                  <View style={styles.sourceChip}>
+                    <Small style={styles.sourceChipText}>{s.sourceImported}</Small>
+                  </View>
+                  {detail.partly_saved ? (
+                    <View style={styles.sourceChip}>
+                      <Small style={styles.sourceChipText}>{s.partlySavedChip}</Small>
+                    </View>
+                  ) : null}
+                </View>
+                {detail.partly_saved ? (
+                  <Small style={styles.meta}>{s.partlySavedNote}</Small>
+                ) : null}
+                {detail.photo_state === 'available' ? (
+                  <>
+                    <Body style={styles.photoTitle}>{s.photoTitle}</Body>
+                    {photo.state === 'removed' ? (
+                      <Body style={styles.meta}>{s.photoRemoved}</Body>
+                    ) : photo.state === 'error' ? (
+                      <Small style={styles.meta}>{s.photoLoadFailed}</Small>
+                    ) : (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={s.photoTitle}
+                        onPress={() => photo.url && setPhotoOpen(true)}
+                        style={styles.photoRow}
+                      >
+                        {photo.url
+                          ? React.createElement('img', {
+                              src: photo.url,
+                              alt: s.photoAlt,
+                              style: {
+                                width: 64,
+                                height: 64,
+                                objectFit: 'cover',
+                                borderRadius: radii.md,
+                                border: `2px solid ${colours.mint}`,
+                              },
+                            })
+                          : null}
+                        <View style={styles.photoText}>
+                          <Small style={styles.linkText}>{s.photoTap}</Small>
+                          <Small style={styles.meta}>{s.photoKept}</Small>
+                        </View>
+                      </Pressable>
+                    )}
+                  </>
+                ) : detail.photo_state === 'removed' ? (
+                  <>
+                    <Body style={styles.photoTitle}>{s.photoTitle}</Body>
+                    <Body style={styles.meta}>{s.photoRemoved}</Body>
+                  </>
+                ) : (
+                  <Body style={styles.meta}>{s.fileNotKept}</Body>
+                )}
+                <PhotoModal
+                  url={photo.url}
+                  visible={photoOpen}
+                  onClose={() => setPhotoOpen(false)}
+                  alt={s.photoAlt}
+                  note={s.photoKept}
+                />
+              </View>
+            ) : null}
+
             <View style={styles.list}>
-              {detail.lines.map((line) => (
-                <LineCard key={line.id} line={line} timezone={timezone} router={router} />
-              ))}
+              {detail.lines
+                .filter((line) => !(detail.source === 'imported' && line.state === 'skipped'))
+                .map((line) => (
+                  <LineCard key={line.id} line={line} timezone={timezone} router={router} />
+                ))}
             </View>
+
+            {detail.items_not_counted && detail.items_not_counted.length > 0 ? (
+              <View style={styles.sourceCard}>
+                <Body style={styles.photoTitle}>{s.notCountedTitle}</Body>
+                <Small style={styles.meta}>
+                  {s.notCountedNote(detail.items_not_counted.length)}
+                </Small>
+                {detail.items_not_counted.map((item) => (
+                  <Small key={item.stock_item}>• {item.name}</Small>
+                ))}
+              </View>
+            ) : null}
+            {detail.source === 'imported' ? (
+              <Button
+                label={s.backToCounts}
+                variant="secondary"
+                onPress={() => router.replace('/counts')}
+              />
+            ) : null}
           </>
         )}
       </Screen>
@@ -281,6 +378,26 @@ const styles = StyleSheet.create({
   list: {
     gap: spacing.sm,
   },
+  sourceCard: {
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  sourceChip: {
+    minHeight: 28,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.pill,
+    backgroundColor: colours.mint,
+  },
+  sourceChipText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
+  photoTitle: { fontFamily: fonts.bodyExtraBold },
+  photoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 64 },
+  photoText: { flex: 1, minWidth: 0 },
+  linkText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   card: {
     borderWidth: 2,
     borderColor: colours.mint,

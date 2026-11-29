@@ -627,7 +627,11 @@ export default function ImportCount() {
             onContinue={(state) => {
               void reviewStorage
                 .save(stage.imp.id, state)
-                .then(() => router.push(`/import-count-done?importId=${stage.imp.id}`));
+                .then(() =>
+                  router.push(
+                    `/import-count-done?importId=${stage.imp.id}&returnTo=${fromStarting ? 'count' : 'counts'}`,
+                  ),
+                );
             }}
           />
           <ConfirmDialog

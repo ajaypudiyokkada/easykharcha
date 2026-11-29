@@ -43,6 +43,8 @@ export class ApiError extends Error {
   itemsSummary?: ItemsSummary;
   /** Present only on a 400 that names bad fields (e.g. invoices/) — field name -> message. */
   fieldErrors?: Record<string, string>;
+  /** The whole error body, for endpoints that add their own keys (e.g. `existing_count`, `checks`). */
+  extra?: Record<string, unknown>;
 
   constructor(
     kind: ApiErrorKind,
@@ -53,6 +55,7 @@ export class ApiError extends Error {
     itemIds?: number[],
     itemsSummary?: ItemsSummary,
     fieldErrors?: Record<string, string>,
+    extra?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -63,6 +66,7 @@ export class ApiError extends Error {
     this.itemIds = itemIds;
     this.itemsSummary = itemsSummary;
     this.fieldErrors = fieldErrors;
+    this.extra = extra;
   }
 }
 
@@ -165,6 +169,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
       shaped?.item_ids,
       shaped?.items_summary,
       shaped?.field_errors,
+      (shaped ?? undefined) as Record<string, unknown> | undefined,
     );
   }
 

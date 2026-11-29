@@ -93,3 +93,30 @@ export function baseUnitOf(unit: string): string {
   if (unit === 'L' || unit === 'ml') return 'ml';
   return unit;
 }
+
+/** The confirm body's `lines`: every sheet line once, built from the owner's decisions (the same
+ * entries the evaluate calls used, plus the tick-boxes only confirm needs). The server checks them
+ * all again; nothing here decides whether a line is fine. */
+export function toConfirmLines(state: ReviewState, lines: ReviewLine[]) {
+  const sent = new Map(toPayload(state, lines).map((entry) => [entry.line_id as string, entry]));
+  return lines.map((line) => {
+    const entry = sent.get(line.line_id);
+    if (!entry) return { line_id: line.line_id, decision: 'skip' };
+    const choice = state.choices[line.line_id];
+    if (entry.decision === 'skip') return entry;
+    return {
+      ...entry,
+      ...(choice?.remember === true ? { remember: true } : {}),
+      ...(choice?.confirmUnusual ? { confirm_unusual: true } : {}),
+      ...(choice?.updatePackSize ? { update_pack_size: true } : {}),
+    };
+  });
+}
+
+/** The "this item is on the sheet twice" answers, in the shape confirm expects. */
+export function toListedTwice(state: ReviewState) {
+  return Object.entries(state.listedTwice).map(([itemId, mode]) => ({
+    stock_item_id: Number(itemId),
+    mode,
+  }));
+}
