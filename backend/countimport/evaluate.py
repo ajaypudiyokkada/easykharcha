@@ -248,6 +248,17 @@ def _signature(states: list[dict]) -> str:
     return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
 
 
+def draft_signature(draft: dict) -> str:
+    """The sheet's own fingerprint (normalised names + quantities as READ, before any edit or skip), so
+    the same sheet is recognised however the owner treated it."""
+    rows = sorted(
+        f"{normalize_name(ln['name_as_written'])}|{ln.get('quantity')}"
+        for ln in draft["lines"]
+        if ln.get("quantity") is not None
+    )
+    return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
+
+
 def _parse_date(value, label: str) -> date | None:
     if value in (None, ""):
         return None
@@ -308,7 +319,7 @@ def sheet_checks(
                     needs_add_anyway=True,
                 )
             )
-    signature = _signature(states)
+    signature = draft_signature(draft)
     earlier_sheet = confirmed.filter(sheet_signature=signature).order_by("-id").first()
     if earlier_sheet is not None:
         count = earlier_sheet.confirmed_count

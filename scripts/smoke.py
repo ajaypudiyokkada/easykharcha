@@ -10286,6 +10286,315 @@ def check_admin_delete_flow() -> None:
         Business.objects.filter(created_by__email__endswith="@test.local").delete()
 
 
+def check_stock_count_import_confirm() -> None:
+    """Step 82 (SC-5): confirming a read sheet into a count (one transaction, server is the judge),
+    idempotency, atomicity, roles, the duplicate-sheet checks, counts history/detail and the sheet photo."""
+    import io
+    from datetime import timedelta
+    from decimal import Decimal
+
+    backend_dir = os.path.join(os.path.dirname(__file__), "..", "backend")
+    sys.path.insert(0, os.path.abspath(backend_dir))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    import django
+
+    django.setup()
+    from django.core.management import call_command
+    from django.utils import timezone as dj_timezone
+
+    from audit.models import AuditLog
+    from businesses.admin import delete_business_and_its_data
+    from businesses.models import Business
+    from counts.business_day import business_date_for
+    from counts.models import CountLine, StockCount
+    from countimport.models import StockCountImport, StockItemAlias
+    from invoices.models import StoredImage
+    from invoices.normalize import normalize_name
+    from stock.models import StockItem
+
+    _, owner_access, _ = signup_and_login("Sheet Confirm Owner")
+    status, body, _ = request(
+        "POST", "/businesses/", {"name": "Sheet Confirm Biz", "business_type": "cloud_kitchen", "city": "Pune"},
+        token=owner_access,
+    )
+    business_id = body["id"]
+    business = Business.objects.get(id=business_id)
+    today = business_date_for(business)
+    _, manager_access, _ = _add_team_member(business_id, owner_access, "Confirm Manager", "manager")
+    _, other_access, _ = signup_and_login("Sheet Confirm Stranger")
+    request("POST", "/businesses/", {"name": "Stranger Biz", "business_type": "cloud_kitchen", "city": "Pune"}, token=other_access)
+    names = [
+        ("Chicken Tikka", "kg"), ("Sprite (Canned)", "piece"), ("Water (1L)", "piece"),
+        ("Fast up (Orange)", "piece"), ("Tea Powder", "g"), ("Sugar", "kg"), ("Salt", "kg"),
+        ("Unmentioned Thing", "piece"),
+    ]
+    status, body, _ = request(
+        "POST", f"/businesses/{business_id}/stock-items/bulk/",
+        {"items": [{"name": n, "unit": u} for n, u in names]}, token=owner_access,
+    )
+    ids = {row["name"]: row["id"] for row in body}
+    base = f"/businesses/{business_id}/stock-count-imports/"
+    counts_url = f"/businesses/{business_id}/counts/"
+
+    def raw_get(path, token):
+        headers = {"Origin": ORIGIN}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        try:
+            response = urllib.request.urlopen(urllib.request.Request(f"{BASE_URL}{path}", headers=headers), timeout=10)
+            return response.status, response.headers, response.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.headers, exc.read()
+
+    def upload(fixture, data):
+        boundary = "EasyKharchaConfirmBoundary"
+        parts = f'--{boundary}\r\nContent-Disposition: form-data; name="fixture"\r\n\r\n{fixture}\r\n'.encode()
+        parts += (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="sheet.png"\r\n'
+            "Content-Type: image/png\r\n\r\n"
+        ).encode() + data + f"\r\n--{boundary}--\r\n".encode()
+        status, imp, _ = request("POST", base, token=owner_access, raw_body=parts, content_type=f"multipart/form-data; boundary={boundary}")
+        if status != 202 or imp["status"] != "ready":
+            fail(f"sheet confirm: the sheet should be read to ready, got {status} ({imp})")
+        return imp
+
+    def by_name(imp):
+        out = {}
+        for line in imp["draft"]["lines"]:
+            out.setdefault(line["name_as_written"], []).append(line)
+        return out
+
+    def decide(imp, picks):
+        """A full decision list: every line skipped unless `picks` ({name or (name, n): dict}) says more."""
+        out = []
+        seen = {}
+        for line in imp["draft"]["lines"]:
+            name = line["name_as_written"]
+            n = seen.get(name, 0)
+            seen[name] = n + 1
+            pick = picks.get((name, n)) or picks.get(name) or {"decision": "skip"}
+            out.append({"line_id": line["line_id"], **pick})
+        return out
+
+    def confirm(imp, key, lines, token=owner_access, **extra):
+        body = {"idempotency_key": key, "count_date": str(today), "count_type": "opening", "lines": lines}
+        body.update(extra)
+        return request("POST", f"{base}{imp['id']}/confirm/", body, token=token)
+
+    def no_count_saved(label):
+        if StockCount.objects.filter(business_id=business_id).count() != counts_before:
+            fail(f"sheet confirm: {label} must save nothing")
+
+    photo_a = make_png(rgb=(10, 120, 90))
+    imp_a = upload("match_sheet", photo_a)
+    lines = by_name(imp_a)
+    chicken = {"decision": "item", "stock_item_id": ids["Chicken Tikka"]}
+    good = {
+        "Chiken Tika": {**chicken},
+        "Tika Chkn": {**chicken, "remember": True},
+        "Sugar": {"decision": "item", "stock_item_id": ids["Sugar"]},
+        "Fast up (Orange)": {"decision": "item", "stock_item_id": ids["Fast up (Orange)"], "remember": True},
+        "Zorbian Dust": {"decision": "new_item", "new_item": {"name": "Zorbian Dust", "unit": "kg", "category": "dry_staples"}, "remember": True},
+        "Tea powder": {"decision": "item", "stock_item_id": ids["Tea Powder"], "quantity": "600", "unit": "g"},
+        "Salt": {"decision": "item", "stock_item_id": ids["Salt"], "pack_size_base_qty": "500"},
+        "Sprite (Bottle)": {"decision": "skip", "remember": True},
+    }
+    twice = [{"stock_item_id": ids["Chicken Tikka"], "mode": "add_together"}, {"stock_item_id": ids["Sugar"], "mode": "keep_last"}]
+    counts_before = StockCount.objects.filter(business_id=business_id).count()
+    items_before = StockItem.objects.filter(business_id=business_id).count()
+
+    # --- refusals: nothing is saved by any of them ---
+    status, body, _ = confirm(imp_a, "k-mgr", decide(imp_a, good), token=manager_access, listed_twice=twice)
+    if status != 403 or StockItem.objects.filter(business_id=business_id).count() != items_before:
+        fail(f"sheet confirm: a Manager's new_item must be 403 with nothing saved, got {status}")
+    no_count_saved("a Manager's new item")
+    status, body, _ = confirm(imp_a, "k-nolt", decide(imp_a, good))
+    if status != 422 or not any(r.get("field") == "listed_twice" for r in body.get("row_errors", [])):
+        fail(f"sheet confirm: items listed twice need a resolution, got {status} {body}")
+    no_count_saved("an unresolved listed_twice")
+    no_pack = {**good, "Salt": {"decision": "item", "stock_item_id": ids["Salt"]}}
+    status, body, _ = confirm(imp_a, "k-pack", decide(imp_a, no_pack), listed_twice=twice)
+    if status != 422 or not any(r.get("line_id") == lines["Salt"][0]["line_id"] for r in body.get("row_errors", [])):
+        fail(f"sheet confirm: pieces of a kg item without a pack size cannot be counted, got {status} {body}")
+    unusual = {**good, "Chiken Tika": {**chicken, "quantity": "600", "unit": "kg"}}
+    status, body, _ = confirm(imp_a, "k-unusual", decide(imp_a, unusual), listed_twice=twice)
+    if status != 422 or not any(r.get("field") == "confirm_unusual" for r in body.get("row_errors", [])):
+        fail(f"sheet confirm: an unusual quantity needs confirm_unusual, got {status} {body}")
+    status, body, _ = confirm(imp_a, "k-undecided", decide(imp_a, good)[:-1], listed_twice=twice)
+    if status != 422:
+        fail(f"sheet confirm: every sheet line needs a decision, got {status}")
+    status, body, _ = confirm(imp_a, "k-allskip", decide(imp_a, {}))
+    if status != 422:
+        fail(f"sheet confirm: at least one counted line is needed, got {status}")
+    status, body, _ = request(
+        "POST", f"{base}{imp_a['id']}/confirm/",
+        {"idempotency_key": "k-future", "count_date": str(today + timedelta(days=2)), "count_type": "opening",
+         "lines": decide(imp_a, good), "listed_twice": twice}, token=owner_access,
+    )
+    if status != 400:
+        fail(f"sheet confirm: a future date is refused, got {status} {body}")
+    status, body, _ = confirm(imp_a, "k-badtype", decide(imp_a, good), listed_twice=twice, count_type="spot")
+    if status not in (400, 422):
+        fail(f"sheet confirm: an unknown count type is refused, got {status}")
+    no_count_saved("the refused confirms")
+    print("OK - confirm refusals (Manager new item 403, listed_twice, pack size, unusual, undecided, nothing counted, future date): nothing saved.")
+
+    # --- the happy path ---
+    status, created, _ = confirm(imp_a, "k-a", decide(imp_a, good), listed_twice=twice)
+    if status != 201 or created["source"] != "imported" or created["partly_saved"] is not True or created["count_type"] != "opening":
+        fail(f"sheet confirm: the happy path should be 201 imported + partly_saved, got {status} {created}")
+    count_a = created["id"]
+    qty = {row.stock_item.name: row for row in CountLine.objects.filter(count_id=count_a).select_related("stock_item")}
+    expected = {"Chicken Tikka": "2200.000", "Sugar": "1000.000", "Fast up (Orange)": "10.000", "Zorbian Dust": "3000.000", "Tea Powder": "600.000", "Salt": "2000.000"}
+    for name, value in expected.items():
+        line = qty.get(name)
+        if line is None or line.state != "counted" or line.counted_qty != Decimal(value):
+            fail(f"sheet confirm: {name} should be counted {value}, got {line and (line.state, line.counted_qty)}")
+    for name in ("Sprite (Canned)", "Water (1L)", "Unmentioned Thing"):
+        line = qty.get(name)
+        if line is None or line.state != "skipped" or line.counted_qty is not None:
+            fail(f"sheet confirm: {name} (not on the sheet) must be a skipped line, never zero, got {line}")
+    if StockItem.objects.get(id=ids["Salt"]).pack_size_base_qty != Decimal("500"):
+        fail("sheet confirm: the owner's pack size must be remembered on the item")
+    new_item = StockItem.objects.get(business_id=business_id, name="Zorbian Dust")
+    if new_item.unit != "g" or new_item.low_stock_category != "dry_staples":
+        fail(f"sheet confirm: the new item is created in base units with its category, got {new_item.unit} {new_item.low_stock_category}")
+    aliases = {a.normalized_alias: a for a in StockItemAlias.objects.filter(business_id=business_id)}
+    if aliases[normalize_name("Zorbian Dust")].stock_item_id != new_item.id or aliases[normalize_name("Sprite (Bottle)")].kind != "not_item" or aliases[normalize_name("Tika Chkn")].stock_item_id != ids["Chicken Tikka"]:
+        fail(f"sheet confirm: remembered names become aliases (item, new item, not_item), got {aliases}")
+    imp_row = StockCountImport.objects.select_related("image").get(id=imp_a["id"])
+    if imp_row.status != "confirmed" or imp_row.confirmed_count_id != count_a or not imp_row.sheet_signature or imp_row.image.attached is not True:
+        fail("sheet confirm: the import is marked confirmed with its count and signature, and the photo is attached")
+    actions = list(AuditLog.objects.filter(business_id=business_id).values_list("action", flat=True))
+    for needed in ("count.create", "stock_item.create", "stock_count_import.confirm"):
+        if needed not in actions:
+            fail(f"sheet confirm: audit entry {needed} missing")
+    if not AuditLog.objects.filter(business_id=business_id, action="count.create", metadata__source="imported").exists():
+        fail("sheet confirm: count.create audit must say source imported")
+    print("OK - confirm happy path: new item + alias + not_item alias + pack size + photo attached; listed twice (add together / keep last); not-on-sheet items are skipped, never zero.")
+
+    # --- idempotency and states ---
+    status, replay, _ = confirm(imp_a, "k-a", decide(imp_a, good), listed_twice=twice)
+    if status != 200 or replay["id"] != count_a or StockCount.objects.filter(business_id=business_id).count() != counts_before + 1:
+        fail(f"sheet confirm: the same key again is a 200 replay of the original, got {status} {replay}")
+    status, body, _ = confirm(imp_a, "k-other", decide(imp_a, good), listed_twice=twice)
+    if status != 409 or body["error"]["code"] != "IMPORT_ALREADY_CONFIRMED":
+        fail(f"sheet confirm: a second confirm is IMPORT_ALREADY_CONFIRMED, got {status} {body}")
+    queued = {"id": 999999999}
+    status, body, _ = request("POST", f"{base}{queued['id']}/confirm/", {"idempotency_key": "k-x", "count_type": "opening", "lines": []}, token=owner_access)
+    if status != 404:
+        fail(f"sheet confirm: an unknown import is 404, got {status}")
+    abandoned = upload("mostly_new", make_png(rgb=(5, 5, 5)))
+    request("DELETE", f"{base}{abandoned['id']}/", token=owner_access)
+    status, body, _ = confirm(abandoned, "k-ab", [])
+    if status != 409 or body["error"]["code"] != "IMPORT_NOT_READY":
+        fail(f"sheet confirm: an abandoned import is IMPORT_NOT_READY, got {status} {body}")
+    print("OK - same key replays the original (200, one count); second key -> IMPORT_ALREADY_CONFIRMED; abandoned -> IMPORT_NOT_READY.")
+
+    # --- COUNT_EXISTS, SAME_PHOTO / POSSIBLE_DUPLICATE_SHEET ---
+    imp_dup = upload("match_sheet", photo_a)
+    dup_picks = {**good, "Zorbian Dust": {"decision": "item", "stock_item_id": new_item.id}}
+    status, ev, _ = request("POST", f"{base}{imp_dup['id']}/evaluate/", {"count_date": str(today - timedelta(days=1)), "lines": decide(imp_dup, dup_picks)}, token=owner_access)
+    codes = {c["code"] for c in ev["checks"]}
+    if "SAME_PHOTO" not in codes or "POSSIBLE_DUPLICATE_SHEET" not in codes:
+        fail(f"sheet confirm: the same photo again warns SAME_PHOTO (and POSSIBLE_DUPLICATE_SHEET), got {codes}")
+    status, body, _ = confirm(imp_dup, "k-exists", decide(imp_dup, dup_picks), listed_twice=twice)
+    existing = body.get("existing_count") or {}
+    if status != 409 or body["error"]["code"] != "COUNT_EXISTS" or existing.get("id") != count_a:
+        fail(f"sheet confirm: a count for that type and date is COUNT_EXISTS with the existing id, got {status} {body}")
+    yesterday = str(today - timedelta(days=1))
+    status, body, _ = confirm(imp_dup, "k-dup", decide(imp_dup, dup_picks), listed_twice=twice, count_date=yesterday)
+    if status != 409 or body["error"]["code"] != "ADD_ANYWAY_REQUIRED":
+        fail(f"sheet confirm: SAME_PHOTO needs add_anyway, got {status} {body}")
+    status, body, _ = confirm(imp_dup, "k-dup", decide(imp_dup, dup_picks), listed_twice=twice, count_date=yesterday, add_anyway=True)
+    if status != 201:
+        fail(f"sheet confirm: add_anyway lets the same photo through, got {status} {body}")
+    count_dup = body["id"]
+    print("OK - COUNT_EXISTS (with the existing count's id); SAME_PHOTO / POSSIBLE_DUPLICATE_SHEET need add_anyway.")
+
+    # --- Manager, atomic rollback ---
+    imp_m = upload("mostly_new", make_png(rgb=(90, 20, 20)))
+    sugar_item = {"decision": "item", "stock_item_id": ids["Sugar"]}
+    bad = {
+        "Dragon Fruit": {"decision": "new_item", "new_item": {"name": "Dragon Fruit", "unit": "kg"}, "remember": True},
+        "Star Anise": {"decision": "new_item", "new_item": {"name": "Star Anise", "unit": "furlong"}},
+        "Sugar": sugar_item,
+    }
+    counts_before = StockCount.objects.filter(business_id=business_id).count()
+    items_before = StockItem.objects.filter(business_id=business_id).count()
+    aliases_before = StockItemAlias.objects.filter(business_id=business_id).count()
+    status, body, _ = confirm(imp_m, "k-bad", decide(imp_m, bad), count_date=str(today - timedelta(days=2)))
+    if status not in (400, 422):
+        fail(f"sheet confirm: an invalid new item must be refused, got {status} {body}")
+    if (
+        StockCount.objects.filter(business_id=business_id).count() != counts_before
+        or StockItem.objects.filter(business_id=business_id).count() != items_before
+        or StockItemAlias.objects.filter(business_id=business_id).count() != aliases_before
+        or StockCountImport.objects.get(id=imp_m["id"]).status != "ready"
+    ):
+        fail("sheet confirm: one invalid new item means no count, no items, no alias, and the import stays ready")
+    status, body, _ = confirm(imp_m, "k-mgr-item", decide(imp_m, {"Sugar": sugar_item}), token=manager_access, count_date=str(today - timedelta(days=2)))
+    if status != 201 or body["partly_saved"] is not True:
+        fail(f"sheet confirm: a Manager can confirm items-only sheets, got {status} {body}")
+    print("OK - atomic: an invalid new item saves no count, items or alias; a Manager can save a sheet of existing items.")
+
+    # --- history, detail, photo ---
+    status, history, _ = request("GET", f"{counts_url}history/", token=owner_access)
+    row = next((r for r in history if r["id"] == count_a), None)
+    if status != 200 or row is None or row["source"] != "imported" or row["partly_saved"] is not True or row["items_counted"] != 6 or row["items_skipped"] != 3 or row["has_photo"] is not True or row["photo_removed"] is not False:
+        fail(f"counts history: the imported count's row is wrong, got {status} {row}")
+    if len(history) != StockCount.objects.filter(business_id=business_id).count():
+        fail("counts history: it lists the counts of every date")
+    status, latest, _ = request("GET", counts_url, token=owner_access)
+    if status != 200 or not isinstance(latest, list) or any(r["business_date"] != str(today) for r in latest):
+        fail(f"counts history: the old counts/ list (today only) must be unchanged, got {status}")
+    status, detail, _ = request("GET", f"{counts_url}{count_a}/", token=owner_access)
+    not_counted = {r["name"] for r in detail.get("items_not_counted", [])}
+    if status != 200 or detail["source"] != "imported" or detail["partly_saved"] is not True or detail["photo_state"] != "available" or not_counted != {"Sprite (Canned)", "Water (1L)", "Unmentioned Thing"}:
+        fail(f"counts detail: source, partly_saved, photo_state and items_not_counted expected, got {status} {detail}")
+    photo_url = f"{counts_url}{count_a}/sheet-photo/"
+    code, headers, data = raw_get(photo_url, owner_access)
+    if code != 200 or "no-store" not in headers.get("Cache-Control", "") or not data.startswith(b"\xff\xd8"):
+        fail(f"sheet photo: the Owner gets a no-store JPEG, got {code} {headers.get('Cache-Control')}")
+    if raw_get(photo_url, other_access)[0] not in (403, 404):
+        fail("sheet photo: another business must be refused")
+    if raw_get(photo_url, None)[0] not in (401, 403):
+        fail("sheet photo: login is required")
+    if request("GET", f"/businesses/{business_id}/counts/{count_a}/", token=other_access)[0] not in (403, 404):
+        fail("counts detail: another business must be refused")
+    manual_lines = [{"stock_item": i.id, "state": "skipped"} for i in StockItem.objects.filter(business_id=business_id, active=True)]
+    status, manual, _ = request("POST", counts_url, {"type": "opening", "count_date": str(today - timedelta(days=5)), "lines": manual_lines}, token=owner_access)
+    code, _, data = raw_get(f"{counts_url}{manual['id']}/sheet-photo/", owner_access)
+    if status != 201 or code != 404 or b"NO_PHOTO" not in data:
+        fail(f"sheet photo: a manual count has no photo (404 NO_PHOTO), got {status}/{code}")
+    manual_detail = request("GET", f"{counts_url}{manual['id']}/", token=owner_access)[1]
+    if manual_detail["photo_state"] != "none" or manual_detail["source"] != "manual":
+        fail("counts detail: a manual count says photo_state none, source manual")
+
+    stored = imp_row.image
+    StoredImage.objects.filter(id=stored.id).update(uploaded_at=dj_timezone.now() - timedelta(days=61))
+    call_command("purge_invoice_images", stdout=io.StringIO())
+    code, _, data = raw_get(photo_url, owner_access)
+    detail = request("GET", f"{counts_url}{count_a}/", token=owner_access)[1]
+    history = request("GET", f"{counts_url}history/", token=owner_access)[1]
+    row = next(r for r in history if r["id"] == count_a)
+    if code != 404 or b"PHOTO_REMOVED" not in data or detail["photo_state"] != "removed" or row["photo_removed"] is not True or row["has_photo"] is not False or len(detail["lines"]) != 9:
+        fail(f"sheet photo: after the retention purge expect PHOTO_REMOVED and a count that still works, got {code}")
+    print("OK - history lists every date (old counts/ unchanged); detail has source, partly_saved, photo_state, items_not_counted; photo stream rules; PHOTO_REMOVED after purge; NO_PHOTO for manual counts.")
+
+    # --- the admin business delete takes these images too ---
+    live = list(StoredImage.objects.filter(business_id=business_id, removed_at__isnull=True))
+    if not live:
+        fail("sheet confirm: expected live sheet photos before the business delete")
+    from invoices.images import absolute_path
+
+    paths = [absolute_path(image) for image in live]
+    delete_business_and_its_data(business)
+    if StoredImage.objects.filter(business_id=business_id).exists() or any(p.exists() for p in paths):
+        fail("admin business delete must remove the stock-count sheet images and their files")
+    print("OK - admin business delete removes sheet photos (rows and files).")
+
+
 ALL_CHECKS = [
     check_permission_table,
     check_auth_flow,
@@ -10327,6 +10636,7 @@ ALL_CHECKS = [
     check_count_units,
     check_stock_count_import_read,
     check_stock_count_import_match,
+    check_stock_count_import_confirm,
 ]
 
 # One check can serve more than one area (e.g. check_sales_and_gap_flow is both "sales" and
@@ -10338,6 +10648,7 @@ AREA_CHECKS: dict[str, list] = {
         check_count_units,
         check_stock_count_import_read,
         check_stock_count_import_match,
+        check_stock_count_import_confirm,
         check_count_and_wastage_flow,
         check_daily_counts_flow,
         check_first_count_flow,

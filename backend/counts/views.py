@@ -2,10 +2,10 @@ from datetime import datetime, time, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -15,6 +15,8 @@ from audit.log import log_action
 from businesses.access import owner_access_or_403
 from businesses.models import Access, Business
 from businesses.permissions import access_or_403, permissions_for, require_permission
+from countimport.models import StockCountImport
+from invoices.images import absolute_path
 from wastage.models import WastageEntry
 
 from .business_day import business_date_for
@@ -23,6 +25,34 @@ from .models import CountLine, CountLineState, CountType, StockCount
 from .serializers import CountCreateSerializer, StockCountSerializer
 from .service import clean_idempotency_key, create_count
 from .today_status import status_for
+
+
+class SheetPhotoMissing(APIException):
+    status_code = 404
+    default_detail = "This count has no sheet photo."
+    default_code = "NO_PHOTO"
+
+
+class SheetPhotoRemoved(APIException):
+    status_code = 404
+    default_detail = "This sheet photo was removed."
+    default_code = "PHOTO_REMOVED"
+
+
+def _sheet_image(count):
+    """The stored photo of the sheet this count was imported from, or None (manual / Excel counts)."""
+    imp = (
+        StockCountImport.objects.filter(confirmed_count=count, image__isnull=False)
+        .select_related("image")
+        .first()
+    )
+    return imp.image if imp else None
+
+
+def photo_state(image) -> str:
+    if image is None:
+        return "none"
+    return "removed" if image.removed_at is not None else "available"
 
 
 class CountFormView(APIView):
@@ -106,6 +136,71 @@ class CountListCreateView(APIView):
         )
 
 
+class CountHistoryView(APIView):
+    """Every count of the business, newest first, across all dates (the "latest count" list at
+    counts/ is unchanged)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, business_id):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "counts.review")
+        counts = list(
+            StockCount.objects.filter(business=business)
+            .prefetch_related("lines")
+            .order_by("-business_date", "-id")
+        )
+        images = {
+            imp.confirmed_count_id: imp.image
+            for imp in StockCountImport.objects.filter(
+                business=business, confirmed_count__isnull=False, image__isnull=False
+            ).select_related("image")
+        }
+        results = []
+        for count in counts:
+            lines = list(count.lines.all())
+            state = photo_state(images.get(count.id))
+            results.append(
+                {
+                    "id": count.id,
+                    "count_type": count.count_type,
+                    "business_date": count.business_date,
+                    "source": count.source,
+                    "partly_saved": count.partly_saved,
+                    "items_counted": sum(1 for x in lines if x.state == CountLineState.COUNTED),
+                    "items_skipped": sum(1 for x in lines if x.state == CountLineState.SKIPPED),
+                    "has_photo": state == "available",
+                    "photo_removed": state == "removed",
+                }
+            )
+        return Response(results)
+
+
+class CountSheetPhotoView(APIView):
+    """Streams the photo a count was imported from (Owner/Manager of this business only, through
+    Django, never /media, uncached)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, business_id, count_id):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "counts.review")
+        count = get_object_or_404(StockCount, id=count_id, business=business)
+        image = _sheet_image(count)
+        if image is None:
+            raise SheetPhotoMissing()
+        if image.removed_at is not None:
+            raise SheetPhotoRemoved()
+        try:
+            handle = absolute_path(image).open("rb")
+        except (FileNotFoundError, ValueError, OSError):
+            raise SheetPhotoRemoved() from None
+        response = FileResponse(handle, content_type="image/jpeg")
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
+
+
 class CountDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -127,7 +222,21 @@ class CountDetailView(APIView):
 
         result_lines.sort(key=sort_key)
 
-        return Response({**StockCountSerializer(count).data, "lines": result_lines})
+        not_counted = list(
+            count.lines.filter(state=CountLineState.SKIPPED)
+            .select_related("stock_item")
+            .order_by("stock_item__name")
+        )
+        return Response(
+            {
+                **StockCountSerializer(count).data,
+                "photo_state": photo_state(_sheet_image(count)),
+                "items_not_counted": [
+                    {"stock_item": x.stock_item_id, "name": x.stock_item.name} for x in not_counted
+                ],
+                "lines": result_lines,
+            }
+        )
 
 
 class CountRemindView(APIView):

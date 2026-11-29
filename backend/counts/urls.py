@@ -3,8 +3,10 @@ from django.urls import path
 from .views import (
     CountDetailView,
     CountFormView,
+    CountHistoryView,
     CountListCreateView,
     CountRemindView,
+    CountSheetPhotoView,
     CountsTodayStatusView,
     TodayView,
 )
@@ -24,6 +26,16 @@ urlpatterns = [
         "businesses/<int:business_id>/counts/remind/",
         CountRemindView.as_view(),
         name="count-remind",
+    ),
+    path(
+        "businesses/<int:business_id>/counts/history/",
+        CountHistoryView.as_view(),
+        name="count-history",
+    ),
+    path(
+        "businesses/<int:business_id>/counts/<int:count_id>/sheet-photo/",
+        CountSheetPhotoView.as_view(),
+        name="count-sheet-photo",
     ),
     path(
         "businesses/<int:business_id>/counts/<int:count_id>/",

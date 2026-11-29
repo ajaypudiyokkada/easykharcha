@@ -17,9 +17,11 @@ from ai import limits
 from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
+from counts.serializers import StockCountSerializer
 from invoices.images import ImageTooLarge, InvalidImage, absolute_path, delete_file, store_image
 from invoices.models import StoredImageKind
 
+from .confirm import confirm_import
 from .evaluate import evaluate_import
 from .jobs import process_stock_count_import
 from .matching import match_draft_lines
@@ -271,6 +273,28 @@ class StockCountImportEvaluateView(APIView):
             decisions=request.data.get("lines"),
         )
         return Response(result)
+
+
+class StockCountImportConfirmView(APIView):
+    """POST {idempotency_key, count_date, count_type, add_anyway?, lines: [{line_id, decision: item |
+    new_item | skip, stock_item_id?, new_item?, quantity, unit, pack_size_base_qty?, update_pack_size?,
+    confirm_unusual?, remember?}], listed_twice: [{stock_item_id, mode}]}: saves the sheet as a count.
+    201 with the count; 200 when the same key is sent again (the original count, nothing new saved)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, business_id, import_id):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, PERMISSION)
+        result = confirm_import(business, request.user, import_id, request.data)
+        data = {
+            **StockCountSerializer(result.count).data,
+            "import_id": import_id,
+            "new_items_created": result.new_items,
+            "items_counted": result.lines_counted,
+            "sheet_lines_skipped": result.sheet_lines_skipped,
+        }
+        return Response(data, status=201 if result.created else 200)
 
 
 class StockCountImportPhotoView(APIView):
