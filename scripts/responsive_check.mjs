@@ -1375,9 +1375,12 @@ async function main() {
       {
         name: 'sheet-count-pick',
         url: `${APP_URL}/home`,
+        widths: WIDTHS,
         open: async (page) => {
           await openCountReview(page, ownerTokens.access);
-          await clickButton(page, 'Change');
+          // This owner's stock gives no "check this match" line (so no "Change" button); unmatched
+          // lines carry "Pick an item" and open the same sheet.
+          await clickButton(page, 'Pick an item');
           await waitForText(page, 'Which of your stock items is this?');
         },
       },
