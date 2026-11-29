@@ -29,6 +29,10 @@ def extract_count_sheet(files: list[dict], fixture: str = "") -> AiCallResult:
     return _provider().extract_count_sheet(files, fixture)
 
 
+def match_stock_lines(lines: list[dict], items: list[dict]) -> AiCallResult:
+    return _provider().match_stock_lines(lines, items)
+
+
 def match_bill_lines(lines: list[dict], items: list[dict]) -> AiCallResult:
     return _provider().match_bill_lines(lines, items)
 

@@ -55,7 +55,7 @@ from django.conf import settings
 
 from invoices.normalize import normalize_name, similarity
 
-from ..count_schema import SheetReading
+from ..count_schema import SheetReading, StockMatchResult
 from ..invoice_schema import BillMatchResult, InvoiceExtractionResult
 from ..schemas import (
     BestSellersResult,
@@ -701,4 +701,46 @@ def extract_count_sheet(files: list[dict], fixture: str = "") -> AiCallResult:
         get_raw=get_raw,
         parse=lambda payload: SheetReading.model_validate(payload).sanitized(),
         stage="stock_count_read",
+    )
+
+
+_FAKE_STOCK_MATCH_THRESHOLD = 0.7
+
+
+def match_stock_lines(lines: list[dict], items: list[dict]) -> AiCallResult:
+    """Deterministic, never calls the API: for each line the owner's most similar item when above 0.5,
+    above 0.7, else null. A line named FORCE_AI_MATCH_ERROR fails the whole call (proves a failed call leaves the
+    lines unmatched); FORCE_FOREIGN_ID answers an id outside the list (proves it is dropped)."""
+    if any("FORCE_AI_MATCH_ERROR" in line["name"] for line in lines):
+        raise AiProviderCallError("forced match failure", exc_type="ForcedFailure")
+    valid_ids = {item["id"] for item in items}
+    line_ids = {line["line_id"] for line in lines}
+    normalised = [(item["id"], normalize_name(item["name"])) for item in items]
+
+    def get_raw(attempt: int, model: str) -> tuple[dict, str, int, int, bool]:
+        matches = []
+        for line in lines:
+            if "FORCE_FOREIGN_ID" in line["name"]:
+                matches.append(
+                    {"line_id": line["line_id"], "stock_item_id": 987654321, "confidence": 0.99}
+                )
+                continue
+            wanted = normalize_name(line["name"])
+            best = max(((similarity(wanted, n), i) for i, n in normalised), default=(0.0, None))
+            if best[1] is not None and best[0] > _FAKE_STOCK_MATCH_THRESHOLD:
+                matches.append(
+                    {"line_id": line["line_id"], "stock_item_id": best[1], "confidence": best[0]}
+                )
+            else:
+                matches.append({"line_id": line["line_id"], "stock_item_id": None, "confidence": 0})
+        return {"matches": matches}, model, 400, 150, False
+
+    return run_with_fallback(
+        primary_model=_FAKE_MODEL,
+        fallback_model=_FAKE_MODEL,
+        get_raw=get_raw,
+        parse=lambda payload: StockMatchResult.model_validate(payload).sanitized(
+            valid_ids, line_ids
+        ),
+        stage="stock_count_match",
     )

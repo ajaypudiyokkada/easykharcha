@@ -115,6 +115,8 @@ class AiUsageKind(models.TextChoices):
     INVOICE_MATCH = "invoice_match", "invoice_match"
     # Step 79 (SC-3): reading one photographed stock-count sheet (countimport/jobs.py).
     STOCK_COUNT_READ = "stock_count_read", "stock_count_read"
+    # Step 81 (SC-4): matching unresolved count-sheet lines to the owner's stock items.
+    STOCK_COUNT_MATCH = "stock_count_match", "stock_count_match"
 
 
 class AiUsage(models.Model):

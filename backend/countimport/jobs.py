@@ -13,6 +13,7 @@ from ai.provider import extract_count_sheet
 from ai.provider.errors import AiProviderCallError, AiSchemaError
 from invoices.images import absolute_path
 
+from .matching import match_draft_lines
 from .models import CountImportStatus, StockCountImport
 from .sheets import draft_counts, lines_from_reading
 
@@ -69,6 +70,8 @@ def _run(imp: StockCountImport) -> None:
     if not lines:
         _fail(imp, "NOT_READABLE", reason="nothing_found", model=result.model)
         return
+    # Matching is a suggestion; a failed AI call inside it never fails the import.
+    match_draft_lines(imp.business, lines)
     draft = {
         "source": "photo",
         "lines": lines,

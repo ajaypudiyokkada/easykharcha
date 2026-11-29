@@ -124,3 +124,48 @@ def looks_like_non_item(name: str) -> bool:
     if not norm:
         return True
     return norm in _NOT_ITEM_NAMES or any(p.match(norm) for p in _NOT_ITEM_PATTERNS)
+
+
+class StockLineMatch(_Base):
+    line_id: str
+    stock_item_id: int | None = None
+    confidence: float = 0.0
+
+    @field_validator("line_id", mode="before")
+    @classmethod
+    def _line_id(cls, value):
+        return _clean_text(value, 20)
+
+    @field_validator("stock_item_id", mode="before")
+    @classmethod
+    def _item_id(cls, value):
+        if isinstance(value, bool):
+            return None
+        try:
+            return int(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
+    @field_validator("confidence", mode="before")
+    @classmethod
+    def _confidence(cls, value):
+        return _clamp(value)
+
+
+class StockMatchResult(_Base):
+    matches: list[StockLineMatch] = Field(default_factory=list)
+
+    def sanitized(self, valid_item_ids: set[int], line_ids: set[str]) -> dict:
+        """One answer per known line; an id outside the owner's own list is dropped to null, so the
+        model can never introduce an item that doesn't exist."""
+        by_line: dict[str, dict] = {}
+        for match in self.matches:
+            if match.line_id not in line_ids or match.line_id in by_line:
+                continue
+            item_id = match.stock_item_id if match.stock_item_id in valid_item_ids else None
+            by_line[match.line_id] = {
+                "line_id": match.line_id,
+                "stock_item_id": item_id,
+                "confidence": match.confidence if item_id is not None else 0.0,
+            }
+        return {"matches": list(by_line.values())}

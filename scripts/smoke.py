@@ -9573,6 +9573,225 @@ def check_stock_count_import_read() -> None:
     print("OK - the 31st photo read fails DAILY_LIMIT (its own bucket); Excel/CSV is not capped.")
 
 
+def check_stock_count_import_match() -> None:
+    """Step 81 (SC-4): matching a read count sheet to the owner's stock items (AI_FAKE: the one match
+    call is a deterministic fake), the qualifier rule, new-item suggestions, unit states, flags, the
+    summary, the sheet checks and the stateless evaluate endpoint."""
+    from datetime import date, timedelta
+
+    backend_dir = os.path.join(os.path.dirname(__file__), "..", "backend")
+    sys.path.insert(0, os.path.abspath(backend_dir))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    import django
+
+    django.setup()
+    from countimport.evaluate import _signature
+    from countimport.models import StockCountImport, StockItemAlias
+    from invoices.normalize import normalize_name
+
+    _, owner_access, _ = signup_and_login("Sheet Match Owner")
+    status, body, _ = request(
+        "POST", "/businesses/", {"name": "Sheet Match Biz", "business_type": "cloud_kitchen", "city": "Pune"},
+        token=owner_access,
+    )
+    business_id = body["id"]
+    _, manager_access, _ = _add_team_member(business_id, owner_access, "Match Manager", "manager")
+    names = [
+        ("Chicken Tikka", "kg"), ("Sprite (Canned)", "piece"), ("Water (1L)", "piece"),
+        ("Fast up (Orange)", "piece"), ("Tea Powder", "g"), ("Sugar", "kg"), ("Salt", "kg"),
+        ("Unmentioned Thing", "piece"),
+    ]
+    status, body, _ = request(
+        "POST", f"/businesses/{business_id}/stock-items/bulk/",
+        {"items": [{"name": n, "unit": u} for n, u in names]}, token=owner_access,
+    )
+    ids = {row["name"]: row["id"] for row in body}
+    base = f"/businesses/{business_id}/stock-count-imports/"
+    StockItemAlias.objects.create(
+        business_id=business_id, normalized_alias=normalize_name("Tika Chkn"), kind="item",
+        stock_item_id=ids["Chicken Tikka"],
+    )
+
+    def upload(fixture, token=owner_access, data=None):
+        boundary = "EasyKharchaMatchBoundary"
+        parts = f'--{boundary}\r\nContent-Disposition: form-data; name="fixture"\r\n\r\n{fixture}\r\n'.encode()
+        parts += (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="sheet.png"\r\n'
+            "Content-Type: image/png\r\n\r\n"
+        ).encode() + (data or make_png()) + f"\r\n--{boundary}--\r\n".encode()
+        return request("POST", base, token=token, raw_body=parts, content_type=f"multipart/form-data; boundary={boundary}")
+
+    def by_name(draft):
+        out = {}
+        for line in draft["lines"]:
+            out.setdefault(line["name_as_written"], []).append(line)
+        return out
+
+    status, body, _ = upload("match_sheet")
+    if status != 202 or body["status"] != "ready":
+        fail(f"sheet match: the sheet should be read to ready, got {status} ({body})")
+    import_id, draft = body["id"], body["draft"]
+    lines = by_name(draft)
+    sheet_checks = {c["code"] for c in draft["checks"]}
+
+    tika = lines["Chiken Tika"][0]["match"]
+    if tika["status"] not in ("matched", "check_match") or tika["stock_item_id"] != ids["Chicken Tikka"]:
+        fail(f"sheet match: 'Chiken Tika' should reach Chicken Tikka (matched or check_match), got {tika}")
+    alias = lines["Tika Chkn"][0]["match"]
+    if alias["status"] != "matched" or alias["how"] != "alias" or alias["stock_item_id"] != ids["Chicken Tikka"]:
+        fail(f"sheet match: a remembered alias must match, got {alias}")
+    exact = lines["Fast up (Orange)"][0]["match"]
+    if exact["status"] != "matched" or exact["how"] != "exact" or exact["stock_item_id"] != ids["Fast up (Orange)"]:
+        fail(f"sheet match: an exact name must match, got {exact}")
+    for written, other in (("Sprite (Bottle)", "Sprite (Canned)"), ("Water (0.5L)", "Water (1L)")):
+        line = lines[written][0]
+        if line["match"]["status"] == "matched":
+            fail(f"sheet match: {written} must NOT be a sure match for {other}, got {line['match']}")
+        if line["match"]["stock_item_id"] == ids[other] and "variant_differs" not in line["flags"]:
+            fail(f"sheet match: {written} -> {other} must carry variant_differs, got {line['flags']}")
+        if not line["suggested_new_item"]:
+            fail(f"sheet match: {written} should offer a new item as well, got none")
+    new = lines["Zorbian Dust"][0]
+    suggestion = new["suggested_new_item"]
+    if new["match"]["status"] != "new_item" or not suggestion or suggestion["name"] != "Zorbian Dust" or suggestion["unit"] != "kg" or suggestion["low_stock_category"] not in ("dry_staples", "perishable", "fresh_semi", "packaging_cleaning"):
+        fail(f"sheet match: an unknown item should suggest a new item with unit and category, got {new}")
+    if suggestion["can_add"] is not True:
+        fail("sheet match: the Owner can add a new item")
+    tea = lines["Tea powder"][0]
+    if tea["match"]["stock_item_id"] != ids["Tea Powder"] or tea["unit_state"] != "unit_mismatch":
+        fail(f"sheet match: Tea powder in ml for a g item is unit_mismatch, got {tea['match']} {tea.get('unit_state')}")
+    sugars = lines["Sugar"]
+    if len(sugars) != 2 or any("listed_twice" not in s["flags"] for s in sugars) or sugars[0]["listed_twice_with"] != [sugars[1]["line_id"]]:
+        fail(f"sheet match: the same item on two lines is listed_twice (with the other line id), got {sugars}")
+    salt = lines["Salt"][0]
+    if salt["unit_state"] != "needs_pack_size":
+        fail(f"sheet match: pieces of a g/kg item need a pack size, got {salt.get('unit_state')}")
+    if lines["Chiken Tika"][0]["unit_state"] != "ok" or lines["Chiken Tika"][0]["base_quantity"] != "1200.000":
+        fail(f"sheet match: 1.2 kg of Chicken Tikka is ok = 1200 g, got {lines['Chiken Tika'][0]}")
+    summary = draft["summary"]
+    if summary["lines_read"] != 10 or summary["matched"] != 6 or summary["new"] != 1 or summary["to_check"] != 3 or summary["not_on_sheet"]["count"] != 3 or "Unmentioned Thing" not in summary["not_on_sheet"]["first_names"]:
+        fail(f"sheet match: summary wrong, got {summary}")
+    if "NO_SHEET_DATE" not in sheet_checks or "FIRST_COUNT" not in sheet_checks:
+        fail(f"sheet match: NO_SHEET_DATE and FIRST_COUNT info checks expected, got {sheet_checks}")
+    print("OK - matching: typo and alias -> Chicken Tikka, exact name matched, Sprite (Bottle) / Water (0.5L) never a sure match, unknown item -> new_item suggestion (unit kg + category).")
+    print("OK - line states: unit_mismatch (ml vs g), needs_pack_size (pieces vs kg), listed_twice, summary and not_on_sheet counts, NO_SHEET_DATE / FIRST_COUNT.")
+
+    # evaluate: a pack size turns needs_pack_size into ok; edits to quantity/unit are allowed; saves nothing
+    saved_before = StockCountImport.objects.get(id=import_id).draft
+    status, result, _ = request(
+        "POST", f"{base}{import_id}/evaluate/",
+        {"lines": [{"line_id": salt["line_id"], "decision": "item", "stock_item_id": ids["Salt"], "pack_size_base_qty": "500"},
+                   {"line_id": tea["line_id"], "decision": "item", "stock_item_id": ids["Tea Powder"], "quantity": "600", "unit": "g"},
+                   {"line_id": new["line_id"], "decision": "new_item", "new_item": {"name": "Zorbian Dust", "unit": "kg", "category": "dry_staples"}},
+                   {"line_id": lines["Sprite (Bottle)"][0]["line_id"], "decision": "skip"}]},
+        token=owner_access,
+    )
+    got = {ln["line_id"]: ln for ln in result["lines"]}
+    if status != 200 or got[salt["line_id"]]["unit_state"] != "ok" or got[salt["line_id"]]["base_quantity"] != "2000.000":
+        fail(f"sheet match: a pack size of 500 makes 4 pieces of Salt = 2000 g, got {status} {got.get(salt['line_id'])}")
+    if got[tea["line_id"]]["unit_state"] != "ok" or got[tea["line_id"]]["base_quantity"] != "600.000":
+        fail(f"sheet match: editing the unit to g fixes the Tea powder mismatch, got {got[tea['line_id']]}")
+    if got[new["line_id"]]["unit_state"] != "ok" or got[new["line_id"]]["decision"] != "new_item":
+        fail(f"sheet match: a new_item decision is evaluated against its own unit, got {got[new['line_id']]}")
+    if result["summary"]["skipped"] != 1 or StockCountImport.objects.get(id=import_id).draft != saved_before:
+        fail("sheet match: evaluate must count the skip and must save nothing")
+    # a pack size that differs from the saved one is flagged
+    request("PATCH", f"/businesses/{business_id}/stock-items/{ids['Salt']}/", {"pack_size_base_qty": "1000"}, token=owner_access)
+    status, result, _ = request(
+        "POST", f"{base}{import_id}/evaluate/",
+        {"lines": [{"line_id": salt["line_id"], "decision": "item", "stock_item_id": ids["Salt"], "pack_size_base_qty": "500"}]},
+        token=owner_access,
+    )
+    salt_line = next(ln for ln in result["lines"] if ln["line_id"] == salt["line_id"])
+    if "pack_size_differs" not in salt_line["flags"]:
+        fail(f"sheet match: a sheet pack size different from the saved one is flagged pack_size_differs, got {salt_line['flags']}")
+    status, body, _ = request("GET", f"{base}{import_id}/", token=owner_access)
+    salt_saved = next(ln for ln in body["draft"]["lines"] if ln["line_id"] == salt["line_id"])
+    if salt_saved["unit_state"] != "ok":
+        fail(f"sheet match: a saved pack size converts '4 pieces' with no question, got {salt_saved.get('unit_state')}")
+    print("OK - evaluate: a pack size makes needs_pack_size ok (2000 g), quantity/unit edits fix a mismatch, new_item and skip are handled, nothing saved; pack_size_differs flagged; a saved pack size converts silently.")
+
+    # Manager: sees "owner must add"; cannot choose new_item
+    status, body, _ = request("GET", f"{base}{import_id}/", token=manager_access)
+    manager_new = next(ln for ln in body["draft"]["lines"] if ln["name_as_written"] == "Zorbian Dust")["suggested_new_item"]
+    if status != 200 or manager_new["can_add"] is not False or "owner" not in manager_new["message"].lower():
+        fail(f"sheet match: a Manager's new-item line must say the owner must add it, got {manager_new}")
+    status, body, _ = request(
+        "POST", f"{base}{import_id}/evaluate/",
+        {"lines": [{"line_id": new["line_id"], "decision": "new_item", "new_item": {"name": "Zorbian Dust", "unit": "kg"}}]},
+        token=manager_access,
+    )
+    if status != 403:
+        fail(f"sheet match: a Manager must not choose new_item, got {status} ({body})")
+    print("OK - a Manager sees 'The owner must add this item' and gets 403 on a new_item decision.")
+
+    # sheet checks: future date and an existing count block; an old date warns
+    today = date.today()
+    status, result, _ = request("POST", f"{base}{import_id}/evaluate/", {"count_date": (today + timedelta(days=3)).isoformat()}, token=owner_access)
+    if not any(c["code"] == "DATE_FUTURE" and c["severity"] == "block" for c in result["checks"]) or result["blocked"] is not True:
+        fail(f"sheet match: a future count date blocks (DATE_FUTURE), got {result['checks']}")
+    old_day = today - timedelta(days=12)
+    status, result, _ = request("POST", f"{base}{import_id}/evaluate/", {"count_date": old_day.isoformat()}, token=owner_access)
+    if not any(c["code"] == "DATE_OLD" and c["severity"] == "warn" for c in result["checks"]):
+        fail(f"sheet match: a 12-day-old date warns (DATE_OLD), got {result['checks']}")
+    count_day = today - timedelta(days=2)
+    status, count, _ = request(
+        "POST", f"/businesses/{business_id}/counts/",
+        {"type": "opening", "count_date": count_day.isoformat(),
+         "lines": [{"stock_item": item_id, "state": "skipped"} for item_id in ids.values()]},
+        token=owner_access,
+    )
+    if status != 201:
+        fail(f"sheet match: could not create the earlier count, got {status} ({count})")
+    status, result, _ = request("POST", f"{base}{import_id}/evaluate/", {"count_date": count_day.isoformat(), "count_type": "opening"}, token=owner_access)
+    exists = next((c for c in result["checks"] if c["code"] == "COUNT_EXISTS"), None)
+    if not exists or exists["severity"] != "block" or exists["data"]["count_id"] != count["id"]:
+        fail(f"sheet match: an existing count for that date and type blocks with its id, got {result['checks']}")
+    status, result, _ = request("POST", f"{base}{import_id}/evaluate/", {"count_date": count_day.isoformat(), "count_type": "closing"}, token=owner_access)
+    if any(c["code"] == "COUNT_EXISTS" for c in result["checks"]) or any(c["code"] == "FIRST_COUNT" for c in result["checks"]):
+        fail(f"sheet match: another type is free, and FIRST_COUNT is gone once a count exists, got {result['checks']}")
+    print("OK - checks: DATE_FUTURE and COUNT_EXISTS (with the count id) block; DATE_OLD warns; FIRST_COUNT only before any count.")
+
+    # SAME_PHOTO / POSSIBLE_DUPLICATE_SHEET once an earlier import is confirmed (SC-5 will set these)
+    first_lines = request("GET", f"{base}{import_id}/", token=owner_access)[1]["draft"]["lines"]
+    StockCountImport.objects.filter(id=import_id).update(
+        status="confirmed", confirmed_count_id=count["id"], sheet_signature=_signature(first_lines)
+    )
+    status, body, _ = upload("match_sheet")
+    codes = {c["code"]: c for c in body["draft"]["checks"]}
+    if "SAME_PHOTO" not in codes or codes["SAME_PHOTO"]["severity"] != "warn" or codes["SAME_PHOTO"]["data"]["count_id"] != count["id"] or not codes["SAME_PHOTO"]["data"]["needs_add_anyway"]:
+        fail(f"sheet match: the same photo warns with a link to the count, got {sorted(codes)}")
+    if "POSSIBLE_DUPLICATE_SHEET" not in codes or not codes["POSSIBLE_DUPLICATE_SHEET"]["data"]["needs_add_anyway"]:
+        fail(f"sheet match: the same sheet content warns (POSSIBLE_DUPLICATE_SHEET), got {sorted(codes)}")
+    print("OK - SAME_PHOTO and POSSIBLE_DUPLICATE_SHEET warn (with the count and add_anyway) once an earlier import is confirmed.")
+
+    # mostly new names: MANY_UNMATCHED warns; a failing AI match call leaves the import ready
+    status, body, _ = upload("mostly_new")
+    lines = by_name(body["draft"])
+    if status != 202 or body["status"] != "ready" or lines["Sugar"][0]["match"]["status"] != "matched":
+        fail(f"sheet match: a failing match call must leave the import ready, got {status} ({body.get('status')})")
+    if any(c["code"] == "MANY_UNMATCHED" for c in body["draft"]["checks"]) is False or lines["FORCE_AI_MATCH_ERROR Thing"][0]["match"]["status"] != "new_item":
+        fail(f"sheet match: more than half unmatched warns, got {[c['code'] for c in body['draft']['checks']]}")
+    print("OK - MANY_UNMATCHED warns; a failing AI match call leaves the import ready with the line as a new item.")
+
+    # Excel/CSV is matched when the mapping is applied
+    csv_bytes = b"Item name,Quantity,Unit\nSugar,3,kg\nXanthan Gum,2,kg\n"
+    boundary = "EasyKharchaMatchCsv"
+    raw = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="c.csv"\r\nContent-Type: text/csv\r\n\r\n'
+    ).encode() + csv_bytes + f"\r\n--{boundary}--\r\n".encode()
+    status, body, _ = request("POST", base, token=owner_access, raw_body=raw, content_type=f"multipart/form-data; boundary={boundary}")
+    draft = body["draft"]
+    status, body, _ = request(
+        "POST", f"{base}{body['id']}/mapping/",
+        {"sheet": "CSV", "header_row": draft["header_row"], "columns": draft["guessed_mapping"]}, token=owner_access,
+    )
+    lines = by_name(body["draft"])
+    if lines["Sugar"][0]["match"]["status"] != "matched" or lines["Xanthan Gum"][0]["match"]["status"] != "new_item" or lines["Sugar"][0]["unit_state"] != "ok":
+        fail(f"sheet match: an Excel/CSV import must be matched when mapped, got {body['draft']['lines']}")
+    print("OK - an Excel/CSV import is matched (and unit-checked) when its mapping is applied.")
+
+
 def check_count_units() -> None:
     """Step 77 (SC-2): a count after a zero is not "unusual"; the fixed 500 kg limit; tray -> pieces
     through a pack size; create_stock_items refuses a duplicate name (normalised) and returns the
@@ -10107,6 +10326,7 @@ ALL_CHECKS = [
     check_count_foundations,
     check_count_units,
     check_stock_count_import_read,
+    check_stock_count_import_match,
 ]
 
 # One check can serve more than one area (e.g. check_sales_and_gap_flow is both "sales" and
@@ -10117,6 +10337,7 @@ AREA_CHECKS: dict[str, list] = {
         check_count_foundations,
         check_count_units,
         check_stock_count_import_read,
+        check_stock_count_import_match,
         check_count_and_wastage_flow,
         check_daily_counts_flow,
         check_first_count_flow,
