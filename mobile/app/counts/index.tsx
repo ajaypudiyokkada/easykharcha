@@ -104,6 +104,14 @@ export default function CountReview() {
         <Heading level={1}>{s.title}</Heading>
         <Body style={styles.subtitle}>{s.subtitle}</Body>
 
+        {can(permissions, 'counts.import') ? (
+          <Button
+            label={strings.importCount.entryCounts}
+            variant="secondary"
+            onPress={() => router.push('/import-count?returnTo=counts')}
+          />
+        ) : null}
+
         {flaggedCount ? (
           <Button
             label={s.reviewFlagged}
