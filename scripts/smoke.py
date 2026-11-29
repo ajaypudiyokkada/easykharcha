@@ -10582,6 +10582,55 @@ def check_stock_count_import_confirm() -> None:
         fail(f"sheet photo: after the retention purge expect PHOTO_REMOVED and a count that still works, got {code}")
     print("OK - history lists every date (old counts/ unchanged); detail has source, partly_saved, photo_state, items_not_counted; photo stream rules; PHOTO_REMOVED after purge; NO_PHOTO for manual counts.")
 
+    # --- all-or-nothing: a failure AFTER the new item, the count and the pack size were written ---
+    from unittest import mock
+
+    import countimport.confirm as confirm_module
+    from accounts.models import User as DjUser
+
+    imp_x = upload("mostly_new", make_png(rgb=(1, 2, 3)))
+    body_x = {
+        "idempotency_key": "k-boom",
+        "add_anyway": True,
+        "count_date": str(today - timedelta(days=3)),
+        "count_type": "opening",
+        "lines": decide(
+            imp_x,
+            {
+                "Dragon Fruit": {"decision": "new_item", "new_item": {"name": "Dragon Fruit", "unit": "kg"}, "remember": True},
+                "Sugar": {"decision": "item", "stock_item_id": ids["Sugar"], "pack_size_base_qty": "250"},
+            },
+        ),
+    }
+    counts_before = StockCount.objects.filter(business_id=business_id).count()
+    items_before = StockItem.objects.filter(business_id=business_id).count()
+    aliases_before = StockItemAlias.objects.filter(business_id=business_id).count()
+    sugar_pack_before = StockItem.objects.get(id=ids["Sugar"]).pack_size_base_qty
+    broken_alias = mock.MagicMock()
+    broken_alias.objects.update_or_create.side_effect = RuntimeError("alias write failed")
+    owner_user = DjUser.objects.get(id=business.created_by_id)
+    try:
+        with mock.patch.object(confirm_module, "StockItemAlias", broken_alias):
+            confirm_module.confirm_import(business, owner_user, imp_x["id"], body_x)
+        fail("sheet confirm: the forced alias failure should have raised")
+    except RuntimeError:
+        pass
+    if not broken_alias.objects.update_or_create.called:
+        fail("sheet confirm: the forced failure must happen after the count was created (alias write reached)")
+    if (
+        StockCount.objects.filter(business_id=business_id).count() != counts_before
+        or StockItem.objects.filter(business_id=business_id).count() != items_before
+        or StockItemAlias.objects.filter(business_id=business_id).count() != aliases_before
+        or StockItem.objects.get(id=ids["Sugar"]).pack_size_base_qty != sugar_pack_before
+        or StockCountImport.objects.get(id=imp_x["id"]).status != "ready"
+        or StockCountImport.objects.get(id=imp_x["id"]).confirmed_count_id is not None
+    ):
+        fail("sheet confirm: a failure inside the transaction must leave no count, new item, alias or pack-size change, and the import not confirmed")
+    status, body, _ = request("POST", f"{base}{imp_x['id']}/confirm/", {**body_x, "idempotency_key": "k-boom"}, token=owner_access)
+    if status != 201:
+        fail(f"sheet confirm: after the forced failure the same key can be confirmed normally, got {status} {body}")
+    print("OK - all-or-nothing: a failure after the new item, count and pack size leaves nothing behind; the same key then confirms normally.")
+
     # --- the admin business delete takes these images too ---
     live = list(StoredImage.objects.filter(business_id=business_id, removed_at__isnull=True))
     if not live:
