@@ -427,6 +427,13 @@ export default function Count() {
               disabled={!allDone}
               loading={saving}
             />
+            {isFirstCount && can(permissions, 'counts.import') ? (
+              <Button
+                label={strings.importCount.entryStarting}
+                variant="secondary"
+                onPress={() => router.push('/import-count?returnTo=count')}
+              />
+            ) : null}
           </>
         )}
       </Screen>

@@ -67,7 +67,7 @@ const SCREEN_MANIFEST = {
     'alerts', 'alert-detail', 'team', 'team-detail', 'settings', 'settings-business',
     'settings-brand', 'settings-stock', 'settings-sell', 'settings-bases', 'base-used-in',
     'settings-alerts', 'count', 'counts',
-    'counts-detail',
+    'counts-detail', 'import-count',
     'sheet-profile', 'sheet-record-purchase', 'sheet-record-purchase-edit', 'sheet-record-wastage',
     'dialog-delete-purchase', 'dialog-delete-wastage', 'sheet-more-menu', 'sheet-prepare-reminder',
     'sheet-edit-stock-item', 'sheet-edit-sell-item', 'sheet-edit-base', 'sheet-add-team-member',
@@ -1104,6 +1104,7 @@ async function main() {
       { name: 'count', url: `${APP_URL}/count` },
       { name: 'counts', url: `${APP_URL}/counts` },
       { name: 'counts-detail', url: `${APP_URL}${countDetailPath}` },
+      { name: 'import-count', url: `${APP_URL}/import-count?returnTo=counts` },
     ];
     const helperRoutes = [
       { name: 'home-helper', url: `${APP_URL}/home` },
