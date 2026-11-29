@@ -621,3 +621,4 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
 | rate_creep_pct | 10 | 0–100 |
 | gap_alert_pct (stock-gap flag threshold) | 10 | 0–100 |
 | expiry_warn_days (expiry_soon alert lead time) | 2 | 1–30 |
+- Step SC-8: `app/import-count-done.tsx` -> `src/countImport/ConfirmFlow.tsx` (date/type, confirm, saving, failed, success); `confirmStore.ts` (idempotency key, row errors); `review.ts` `toConfirmLines`; `screens/finishOnboarding.ts`; `app/counts/index.tsx` (history chips), `app/counts/[id].tsx` (source, photo, not counted); `invoices/usePhotoUrl.tsx` `PhotoModal`; script `scripts/import_count_confirm_try.mjs`.
