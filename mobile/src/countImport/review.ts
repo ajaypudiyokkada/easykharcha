@@ -1,0 +1,95 @@
+import type { Evaluation, LineChoice, ReviewLine, ReviewState } from '../api/countReview';
+
+export const UNIT_CHOICES = ['kg', 'g', 'L', 'ml', 'piece', 'pack', 'packet', 'dozen', 'tray'];
+export const NEW_ITEM_UNITS = ['g', 'kg', 'ml', 'L', 'piece', 'pack', 'dozen'];
+// Only units the server accepts for a stock item (its `Unit` choices).
+export const NEW_ITEM_MORE_UNITS = ['tray', 'bottle', 'box', 'bag'];
+
+export const emptyState = (): ReviewState => ({ choices: {}, listedTwice: {} });
+
+/** What the evaluate endpoint is sent: one entry per line the owner has touched. A line with typed
+ * edits but no decision yet is sent only when the server already treats it as matched (an edit
+ * must not accept a suggestion by itself); the typed text stays on the client until then. */
+export function toPayload(state: ReviewState, lines: ReviewLine[]) {
+  const byId = new Map(lines.map((line) => [line.line_id, line]));
+  const out: Record<string, unknown>[] = [];
+  for (const [lineId, choice] of Object.entries(state.choices)) {
+    const line = byId.get(lineId);
+    if (!line) continue;
+    let { decision, stockItemId } = choice;
+    if (!decision) {
+      if (line.match.status === 'matched' && line.match.stock_item_id !== null) {
+        decision = 'item';
+        stockItemId = line.match.stock_item_id;
+      } else {
+        continue;
+      }
+    }
+    const entry: Record<string, unknown> = { line_id: lineId, decision };
+    if (decision === 'item') entry.stock_item_id = stockItemId;
+    if (decision === 'new_item') entry.new_item = choice.newItem;
+    if (decision !== 'skip') {
+      const quantity = choice.quantity?.trim();
+      if (quantity && Number.isFinite(Number(quantity)) && Number(quantity) >= 0) {
+        entry.quantity = quantity;
+      }
+      if (choice.unit) entry.unit = choice.unit;
+      const pack = choice.packSize?.trim();
+      if (pack && Number(pack) > 0) entry.pack_size_base_qty = pack;
+    }
+    out.push(entry);
+  }
+  return out;
+}
+
+export type Attention = 'choose' | 'fix' | 'name' | 'confirm' | 'twice' | null;
+
+/** Does this line still block Continue? The server's states decide; this only reads them. */
+export function attentionFor(
+  line: ReviewLine,
+  choice: LineChoice | undefined,
+  listedTwice: ReviewState['listedTwice'],
+): Attention {
+  if (line.decision === 'skip' || line.decision === 'uncounted') return null;
+  if (line.decision === null) return 'choose';
+  if (line.unit_state !== 'ok') return 'fix';
+  if (line.flags.includes('new_item_name_exists')) return 'name';
+  if (line.flags.includes('unusual_quantity') && !choice?.confirmUnusual) return 'confirm';
+  if (
+    line.flags.includes('listed_twice') &&
+    (line.resolved_stock_item_id === null || !listedTwice[String(line.resolved_stock_item_id)])
+  ) {
+    return 'twice';
+  }
+  return null;
+}
+
+export function reviewTotals(evaluation: Evaluation, state: ReviewState) {
+  let attention = 0;
+  let counted = 0;
+  for (const line of evaluation.lines) {
+    if (attentionFor(line, state.choices[line.line_id], state.listedTwice) !== null) attention += 1;
+    if (line.decision === 'item' || line.decision === 'new_item') counted += 1;
+  }
+  return { attention, counted };
+}
+
+export type LineGroup = 'check' | 'new' | 'matched' | 'skipped';
+
+/** Which filter chip a line belongs under. */
+export function groupOf(
+  line: ReviewLine,
+  choice: LineChoice | undefined,
+  listedTwice: ReviewState['listedTwice'],
+): LineGroup {
+  if (line.decision === 'skip' || line.decision === 'uncounted') return 'skipped';
+  if (line.decision === 'new_item') return 'new';
+  if (line.decision === null) return line.match.status === 'new_item' ? 'new' : 'check';
+  return attentionFor(line, choice, listedTwice) !== null ? 'check' : 'matched';
+}
+
+export function baseUnitOf(unit: string): string {
+  if (unit === 'kg' || unit === 'g' || unit === 'tonne') return 'g';
+  if (unit === 'L' || unit === 'ml') return 'ml';
+  return unit;
+}

@@ -195,6 +195,14 @@ RATE_LIMITS = {
     "admin_login_per_ip": (10, 900),
 }
 
+# Step 7b: local test runs only. Raises the per-IP signup/login limits so repeated browser/smoke runs
+# on one dev IP don't hit 429. Needs DEBUG on AND DEV_RELAX_THROTTLES=True in the local backend/.env;
+# with DEBUG off the flag is ignored. Not set in any production or example env file.
+DEV_RELAX_THROTTLES = DEBUG and env.bool("DEV_RELAX_THROTTLES", default=False)
+if DEV_RELAX_THROTTLES:
+    RATE_LIMITS["signup_per_ip"] = (1000, 3600)
+    RATE_LIMITS["login_per_ip"] = (1000, 900)
+
 # Step 7: one BusinessSettings row per business, seeded with these at creation. Chosen for a small
 # Indian F&B/retail business: a late-morning cutoff for logging yesterday's count, a food-cost
 # target in the commonly-cited 28-35% range, and alert thresholds loose enough not to cry wolf on

@@ -72,6 +72,7 @@ const SCREEN_MANIFEST = {
     'dialog-delete-purchase', 'dialog-delete-wastage', 'sheet-more-menu', 'sheet-prepare-reminder',
     'sheet-edit-stock-item', 'sheet-edit-sell-item', 'sheet-edit-base', 'sheet-add-team-member',
     'sheet-reset-pin', 'dialog-remove-member', 'sheet-record-sales', 'dialog-delete-sales',
+    'review-count', 'sheet-count-pick', 'sheet-count-add-new',
   ],
   helper: ['home-helper', 'wastage-helper', 'sheet-profile-helper', 'sheet-record-wastage-helper'],
   headchef: ['home-headchef'],
@@ -778,6 +779,68 @@ async function apiRequest(path, { method = 'GET', token, body } = {}) {
   return { status: res.status, body: text ? JSON.parse(text) : null };
 }
 
+let countReviewPromise = null;
+
+/** Step SC-7: reads one canned count sheet (AI_FAKE) for the Owner's business so the review screen
+ * and its two sheets have something real to show; created once, cached for every width. */
+function ensureCountReview(accessToken) {
+  if (!countReviewPromise) {
+    countReviewPromise = (async () => {
+      const me = await apiRequest('/me/', { token: accessToken });
+      const businessId = me.body.businesses[0].id;
+      await apiRequest(`/businesses/${businessId}/stock-items/bulk/`, {
+        method: 'POST',
+        token: accessToken,
+        body: {
+          skip_existing: true,
+          items: [
+            { name: 'Chicken Tikka', unit: 'kg' },
+            { name: 'Sprite (Canned)', unit: 'piece' },
+            { name: 'Tea Powder', unit: 'g' },
+            { name: 'Sugar', unit: 'kg' },
+            { name: 'Salt', unit: 'kg' },
+          ],
+        },
+      });
+      const form = new FormData();
+      form.append('fixture', 'match_sheet');
+      form.append('file', new Blob([make1pxPng()], { type: 'image/png' }), 'sheet.png');
+      const res = await fetch(`${API_BASE}/businesses/${businessId}/stock-count-imports/`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok || data.status !== 'ready') {
+        throw new Error(`count review setup failed: ${res.status} ${JSON.stringify(data)}`);
+      }
+      return { businessId, importId: data.id };
+    })();
+  }
+  return countReviewPromise;
+}
+
+function make1pxPng() {
+  return Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+}
+
+async function openCountReview(page, accessToken) {
+  const { businessId, importId } = await ensureCountReview(accessToken);
+  await page.evaluate(
+    (b, i) => {
+      localStorage.setItem(`easykharcha.count_import.${b}`, String(i));
+      localStorage.removeItem(`easykharcha.count_review.${i}`);
+    },
+    businessId,
+    importId,
+  );
+  await page.goto(`${APP_URL}/import-count?returnTo=counts`, { waitUntil: 'domcontentloaded' });
+  await waitForText(page, 'Check your sheet');
+}
+
 /** So the counts-review "Remind" button (and its reminder sheet — the thing Step 11 fixes) has
  * something real to open, and so the wastage delete dialog has a real row to delete: pushes
  * closing_count_hour to 0 (same trick smoke.py uses) so the closing count about to be submitted is
@@ -1300,6 +1363,34 @@ async function main() {
           await waitForText(page, 'Sales');
           await clickAndSettle(await findVisible(page, '[aria-label="Delete entry"]'));
           await waitForText(page, 'Delete sales entry?');
+        },
+      },
+      // Step SC-7: the stock-count review screen and its pick / add-new sheets
+      {
+        name: 'review-count',
+        url: `${APP_URL}/home`,
+        widths: WIDTHS,
+        open: async (page) => openCountReview(page, ownerTokens.access),
+      },
+      {
+        name: 'sheet-count-pick',
+        url: `${APP_URL}/home`,
+        widths: WIDTHS,
+        open: async (page) => {
+          await openCountReview(page, ownerTokens.access);
+          // This owner's stock gives no "check this match" line (so no "Change" button); unmatched
+          // lines carry "Pick an item" and open the same sheet.
+          await clickButton(page, 'Pick an item');
+          await waitForText(page, 'Which of your stock items is this?');
+        },
+      },
+      {
+        name: 'sheet-count-add-new',
+        url: `${APP_URL}/home`,
+        open: async (page) => {
+          await openCountReview(page, ownerTokens.access);
+          await clickButton(page, 'Add as new item');
+          await waitForText(page, 'It is created when you save the count.');
         },
       },
     ];
