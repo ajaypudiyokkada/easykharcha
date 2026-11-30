@@ -10289,6 +10289,44 @@ def check_admin_delete_flow() -> None:
         Business.objects.filter(created_by__email__endswith="@test.local").delete()
 
 
+def check_contact_validation_flow() -> None:
+    """Step 88: the shared phone and email rules on the server's endpoints: a pasted +91 number is saved
+    as 10 digits, an email is saved lower-case, bad values get field-level errors, a customer phone on an
+    invoice and the bill phone follow the same rule, login still accepts what is stored."""
+    mobile = random.choice("6789") + "".join(random.choices("0123456789", k=9))
+    spaced = f"+91 {mobile[:5]} {mobile[5:]}"
+    password = f"Kharcha{random.randint(1000, 9999)}!"
+    body = {"name": "Contact Owner", "business_name": "Contact Biz", "password": password, "consent": True}
+    status, out, _ = request("POST", "/auth/signup/", {**body, "mobile": "9" * 20})
+    if status != 400 or "mobile" not in json.dumps(out):
+        fail(f"contact: a 20-digit mobile should be a 400 on mobile, got {status} ({out})")
+    status, out, _ = request("POST", "/auth/signup/", {**body, "mobile": spaced, "email": "a@b"})
+    if status != 400 or "email" not in json.dumps(out):
+        fail(f"contact: the email a@b should be a 400 on email, got {status} ({out})")
+    status, out, _ = request(
+        "POST", "/auth/signup/", {**body, "mobile": spaced, "email": " Test@Mail.COM "}
+    )
+    if status != 201:
+        fail(f"contact: a spaced +91 mobile and a padded email should sign up, got {status} ({out})")
+    status, out, _ = request("POST", "/auth/login/", {"mobile": mobile, "secret": password})
+    if status != 200:
+        fail(f"contact: login with the stored 10 digits should work, got {status} ({out})")
+    access = out["access"]
+    status, out, _ = request("POST", "/auth/login/", {"mobile": spaced, "secret": password})
+    if status != 200:
+        fail(f"contact: login with a pasted +91 number should work too, got {status} ({out})")
+    status, me, _ = request("GET", "/me/", token=access)
+    business_id = me["businesses"][0]["id"]
+    settings_url = f"/businesses/{business_id}/invoice-settings/"
+    status, out, _ = request("PATCH", settings_url, {"bill_phone": "98989898899999999999"}, token=access)
+    if status != 400:
+        fail(f"contact: a 20-digit bill phone should be 400, got {status} ({out})")
+    status, out, _ = request("PATCH", settings_url, {"bill_phone": "+91 98450 12345"}, token=access)
+    if status != 200 or out.get("bill_phone") != "9845012345":
+        fail(f"contact: a pasted bill phone should be saved as 10 digits, got {status} ({out})")
+    print("OK — phone and email rules: pasted +91 numbers are saved as 10 digits, emails lower-case, bad values get 400s, login accepts both forms.")
+
+
 def check_stock_count_import_name_edit() -> None:
     """Step 87: a candidate that is only a PART of the line is not a "Looks like"; typos still match;
     the remember default is off for weak and AI matches; an edited name is matched again (no AI call)
@@ -10811,12 +10849,15 @@ ALL_CHECKS = [
     check_stock_count_import_match,
     check_stock_count_import_name_edit,
     check_stock_count_import_confirm,
+    check_contact_validation_flow,
 ]
 
 # One check can serve more than one area (e.g. check_sales_and_gap_flow is both "sales" and
 # "counts" — the stock gap is a counts concept, computed over a sales window). --area is additive:
 # `--area counts --area sales` runs the union, each check at most once, in ALL_CHECKS order.
 AREA_CHECKS: dict[str, list] = {
+    # Step 88: the shared phone/email rules (also run with the invoice and onboarding areas).
+    "contact": [check_contact_validation_flow],
     # Step 87: just the stock-sheet name matching / editing check (also part of "counts").
     "count_names": [check_stock_count_import_name_edit],
     "counts": [

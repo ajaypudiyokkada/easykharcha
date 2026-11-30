@@ -2,7 +2,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
-from accounts.models import User, mobile_validator
+from accounts.contact import EmailAddressField, MobileField, clean_mobile
+from accounts.models import User
 
 
 def validate_password_rules(password: str, mobile: str, name: str) -> None:
@@ -23,9 +24,9 @@ class SignupSerializer(serializers.Serializer):
     # Step F2: collected once, here, and used as the new Business's name — the onboarding wizard
     # never asks for it again (see accounts/views.py's SignupView and businesses/creation.py).
     business_name = serializers.CharField(max_length=120)
-    mobile = serializers.CharField(max_length=10, validators=[mobile_validator])
+    mobile = MobileField()
     password = serializers.CharField(write_only=True, trim_whitespace=False)
-    email = serializers.EmailField(required=False, allow_blank=True, default="")
+    email = EmailAddressField(default="")
     consent = serializers.BooleanField()
     utm_source = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     utm_medium = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
@@ -47,8 +48,13 @@ class SignupSerializer(serializers.Serializer):
 
 
 class LoginSerializer(serializers.Serializer):
-    mobile = serializers.CharField(max_length=10)
+    # Lenient on purpose: a pasted "+91 98450 12345" works, and anything stored in another shape
+    # still goes through as typed (nobody is locked out by the stricter sign-up rule).
+    mobile = serializers.CharField(max_length=30)
     secret = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_mobile(self, value: str) -> str:
+        return clean_mobile(value) or value.strip()
 
 
 class LogoutSerializer(serializers.Serializer):

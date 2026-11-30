@@ -4,8 +4,10 @@ import { Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { signup } from '../src/api/auth';
 import { ApiError } from '../src/api/client';
+import { cleanEmail, cleanMobile } from '../src/forms/contact';
 import { links } from '../src/config';
 import { strings } from '../src/strings';
+import { EmailField } from '../src/ui/EmailField';
 import {
   BackToWebsiteLink,
   BottomActionBar,
@@ -23,7 +25,6 @@ import { AUTH_CARD_WIDTH, MIN_TOUCH_TARGET } from '../src/ui/constants';
 import { colours, fonts, spacing, type } from '../src/theme/tokens';
 
 const s = strings.signup;
-const MOBILE_PATTERN = /^[6-9][0-9]{9}$/;
 
 function paramString(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
@@ -33,6 +34,7 @@ type FieldErrors = {
   name?: string;
   businessName?: string;
   mobile?: string;
+  email?: string;
   password?: string;
   consent?: string;
 };
@@ -64,7 +66,8 @@ export default function Signup() {
     const errors: FieldErrors = {};
     if (!name.trim()) errors.name = s.errors.nameRequired;
     if (!businessName.trim()) errors.businessName = s.errors.businessNameRequired;
-    if (!MOBILE_PATTERN.test(mobile)) errors.mobile = s.errors.mobileInvalid;
+    if (cleanMobile(mobile) === null) errors.mobile = strings.validation.mobile;
+    if (email.trim() && cleanEmail(email) === null) errors.email = strings.validation.email;
     if (password.length < 8) errors.password = s.errors.passwordTooShort;
     if (!consent) errors.consent = s.errors.consentRequired;
     return errors;
@@ -85,7 +88,7 @@ export default function Signup() {
         business_name: businessName.trim(),
         mobile,
         password,
-        email: email.trim(),
+        email: cleanEmail(email) ?? '',
         consent,
         utm_source: paramString(params.utm_source),
         utm_medium: paramString(params.utm_medium),
@@ -154,7 +157,7 @@ export default function Signup() {
         <MobileField
           label={s.mobileLabel}
           value={mobile}
-          onChangeText={(text) => setMobile(text.replace(/[^0-9]/g, ''))}
+          onChangeText={setMobile}
           placeholder={s.mobilePlaceholder}
           hint={fieldErrors.mobile ? undefined : s.mobileHint}
           error={fieldErrors.mobile}
@@ -177,13 +180,12 @@ export default function Signup() {
         error={fieldErrors.password}
       />
 
-      <TextField
+      <EmailField
         label={s.emailLabel}
         value={email}
         onChangeText={setEmail}
         placeholder={s.emailPlaceholder}
-        keyboardType="email-address"
-        autoComplete="email"
+        error={fieldErrors.email}
       />
 
       <View style={styles.field}>

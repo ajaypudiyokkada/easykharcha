@@ -11,16 +11,15 @@ web first. Development is on Windows with PowerShell — every command and scrip
 - **Scripts, not one-off commands.** Put any check, data, or verification script in a file and run it
   with a named command — `npm run check`, `python scripts/smoke.py`, a `manage.py` subcommand. Never
   `node -e`, never a PowerShell here-string, never an inline throwaway script.
-- **Light checking only.** No test suites. The only checks are: lint, type check, formatting, Django's
-  own `check` and `makemigrations --check`, the smoke script (backend API, `--area` filterable) and
-  flow script (browser end-to-end, `--only` one scenario) that prove the frontend and backend work
-  together, the pwa-check script that proves the offline/service-worker behaviour, and the responsive
-  script (`--screen` one screen) that checks every screen at seven widths. Keep it fast. Tier 1 every
-  step: `npm run check` + `verify` for the changed area (e.g. `npm run verify -- --area counts`).
-  Tier 2 when screens change: `verify:ui` with ONE scenario and ONE screen (e.g. `npm run verify:ui
-  -- --area counts --flow today-card --screen count-stock`). Never run `verify:full`, full flow, or
-  full responsive during a step; the user runs `verify:full` before deploys. Never run a suite twice
-  unless it failed. If a step runs past 45 minutes, stop and report.
+- **Testing and cost policy (standing default).** Basic checks only: `npm run check` (all parts),
+  ruff, and `makemigrations --check`. That is all. Do NOT run browser passes, screenshots,
+  `responsive_check`, `npm run verify` areas, full smoke suites or flow scripts, and do not start or
+  restart dev servers. The user tests the UX himself. Exception: only when a prompt from AP explicitly
+  asks for a browser pass or a verify area. Keep tokens low: grep or targeted line-range reads, no
+  whole-file reads, no long command output, do not re-run a check that passed, fix a failing basic
+  check once then report. STATUS.md entries are 3 lines max, no screenshot folders. Every final report
+  ends with a "What AP should test" list (6 to 8 one-line items). If a step runs past 45 minutes, stop
+  and report. Scripts still live in files (never one-off inline commands).
 - **Don't add scope.** Build exactly what the current step asks for, nothing it doesn't mention. Flag
   gaps and open questions instead of guessing past them.
 - **Git workflow.** See the "Git workflow" section below — every step goes through GitHub now, never
@@ -80,9 +79,9 @@ branch named `step-<NN>-<short-name>` (e.g. `step-16-reports`). Commit locally a
 end of a step, push the branch and merge it into `main` (via `gh pr create` + `gh pr merge` where
 `gh` is available, otherwise a plain `git merge --no-ff` + `git push origin main`) once checks pass —
 Claude does this now, not the user; still never force-push or rewrite `main`'s history. Resolve merge
-conflicts directly (binary screenshot conflicts: pick either side, then regenerate via `npm run flow`
-afterward; doc conflicts: keep both sides' content, merged sensibly). After merging, re-run
-`npm run check`, `npm run smoke` and `npm run flow` once against the merged result before moving on.
+conflicts directly (binary screenshot conflicts: pick either side; doc conflicts: keep both sides'
+content, merged sensibly). After merging, re-run `npm run check` once. Stage files by explicit path only:
+never `git add -A` or `git add .` in this repo (untracked private files live here).
 Commit messages: one short summary line, then a few lines of why.
 
 ## How to work in this repo (read before anything else)
@@ -93,4 +92,4 @@ Commit messages: one short summary line, then a few lines of why.
   files. Use docs/design/DESIGN_NOTES.md instead of the HTML.
 - After each step, update docs/MAP.md and docs/STATUS.md in 10 lines or
   fewer each. Keep them short; they are read on every step.
-- Run checks once at the end of a step, not after every file edit.
+- Run the basic checks once at the end of a step, not after every file edit.

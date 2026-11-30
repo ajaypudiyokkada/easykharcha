@@ -67,13 +67,14 @@ const SCREEN_MANIFEST = {
     'alerts', 'alert-detail', 'team', 'team-detail', 'settings', 'settings-business',
     'settings-brand', 'settings-stock', 'settings-sell', 'settings-bases', 'base-used-in',
     'settings-alerts', 'count', 'counts',
-    'counts-detail', 'import-count',
+    'counts-detail', 'import-count', 'invoice-create',
     'sheet-profile', 'sheet-record-purchase', 'sheet-record-purchase-edit', 'sheet-record-wastage',
     'dialog-delete-purchase', 'dialog-delete-wastage', 'sheet-more-menu', 'sheet-prepare-reminder',
     'sheet-edit-stock-item', 'sheet-edit-sell-item', 'sheet-edit-base', 'sheet-add-team-member',
     'sheet-reset-pin', 'dialog-remove-member', 'sheet-record-sales', 'dialog-delete-sales',
     'review-count', 'sheet-count-pick', 'sheet-count-add-new',
     'count-details', 'count-confirm', 'count-success', 'count-detail-imported',
+    'sheet-add-item',
   ],
   helper: ['home-helper', 'wastage-helper', 'sheet-profile-helper', 'sheet-record-wastage-helper'],
   headchef: ['home-headchef'],
@@ -1279,6 +1280,8 @@ async function main() {
       { name: 'counts', url: `${APP_URL}/counts` },
       { name: 'counts-detail', url: `${APP_URL}${countDetailPath}` },
       { name: 'import-count', url: `${APP_URL}/import-count?returnTo=counts` },
+      // Step 88: Create invoice (phone and name fields, the items list)
+      { name: 'invoice-create', url: `${APP_URL}/invoices/new` },
     ];
     const helperRoutes = [
       { name: 'home-helper', url: `${APP_URL}/home` },
@@ -1528,6 +1531,18 @@ async function main() {
         url: `${APP_URL}/home`,
         widths: WIDTHS,
         open: async (page) => openCountConfirm(page, ownerTokens.access, 'detail'),
+      },
+      // Step 88: the Add item sheet on Create invoice (categories collapsed, search, the footer)
+      {
+        name: 'sheet-add-item',
+        url: `${APP_URL}/invoices/new`,
+        widths: WIDTHS,
+        open: async (page) => {
+          await waitForText(page, 'Add item');
+          await clickButton(page, 'Add item');
+          await waitForText(page, 'Search items');
+          await waitForText(page, 'Done');
+        },
       },
     ];
     const allOwnerNames = [...ownerRoutes.map((r) => r.name), ...ownerSheets.map((s) => s.name)];

@@ -45,3 +45,7 @@ import_data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Private helper scripts (never committed)
+scripts/reset_password.py
+scripts/list_businesses.py

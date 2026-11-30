@@ -8,6 +8,7 @@ import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { formatDate } from '../../src/format';
+import { AddItemSheet } from '../../src/invoices/AddItemSheet';
 import { DateField } from '../../src/invoices/DateField';
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
 import { InvoiceBody } from '../../src/invoices/InvoiceBody';
@@ -45,9 +46,9 @@ import {
   Icon,
   NoAccess,
   Screen,
-  Sheet,
   Small,
   TextField,
+  MobileField,
 } from '../../src/ui';
 import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
 
@@ -103,7 +104,15 @@ export default function CreateInvoice() {
   const [failed, setFailed] = useState(false);
   const [addVisible, setAddVisible] = useState(false);
   const [cancelVisible, setCancelVisible] = useState(false);
+  // The line just removed from the list, kept for a few seconds so "Undo" can put it back.
+  const [removed, setRemoved] = useState<{ line: InvoiceLineDraft; index: number } | null>(null);
   const savingRef = useRef(false);
+
+  useEffect(() => {
+    if (!removed) return;
+    const timer = setTimeout(() => setRemoved(null), 5000);
+    return () => clearTimeout(timer);
+  }, [removed]);
 
   // Restore a saved draft, or start a fresh one (and so a fresh idempotency key).
   useEffect(() => {
@@ -228,6 +237,36 @@ export default function CreateInvoice() {
     });
     setErrors(NO_ERRORS);
     setFailed(false);
+  }
+
+  function removeWithUndo(index: number) {
+    const line = draft?.lines[index];
+    if (!line) return;
+    setRemoved({ line, index });
+    removeLine(index);
+  }
+
+  function undoRemove() {
+    if (!removed) return;
+    const { line, index } = removed;
+    setDraft((current) => {
+      if (!current || current.lines.some((l) => l.sellItemId === line.sellItemId)) return current;
+      const lines = [...current.lines];
+      lines.splice(Math.min(index, lines.length), 0, line);
+      return { ...current, lines };
+    });
+    setRemoved(null);
+  }
+
+  /** Modify from the Add item sheet: the line's quantity becomes exactly this. */
+  function setItemQuantity(item: SellItem, quantity: number) {
+    const index = lines.findIndex((l) => l.sellItemId === item.id);
+    if (index >= 0) updateLine(index, { quantity: String(quantity) });
+  }
+
+  function removeItem(item: SellItem) {
+    const index = lines.findIndex((l) => l.sellItemId === item.id);
+    if (index >= 0) removeLine(index);
   }
 
   function removeLine(index: number) {
@@ -503,7 +542,7 @@ export default function CreateInvoice() {
         />
         {dateIsOld ? <OldDateBanner onChange={() => undefined} /> : null}
 
-        <TextField
+        <MobileField
           label={s.phoneLabel}
           hint={s.phoneHint}
           value={draft.phone}
@@ -511,15 +550,14 @@ export default function CreateInvoice() {
             update({ phone: value });
             setErrors((e) => ({ ...e, phone: undefined }));
           }}
-          keyboardType="phone-pad"
-          maxLength={20}
+          prefix={false}
           error={errors.phone}
         />
         <TextField
           label={s.nameLabel}
           value={draft.name}
           onChangeText={(value) => update({ name: value })}
-          maxLength={120}
+          maxLength={80}
         />
 
         <Heading level={3}>{s.itemsTitle}</Heading>
@@ -543,10 +581,16 @@ export default function CreateInvoice() {
               onRate={(value) => updateLine(index, { rate: value })}
               onQuantity={(value) => updateLine(index, { quantity: value })}
               onStep={(delta) => step(index, delta)}
-              onRemove={() => removeLine(index)}
+              onRemove={() => removeWithUndo(index)}
             />
           ))
         )}
+        {removed ? (
+          <View style={styles.undoBar}>
+            <Small style={styles.lineName}>{s.removedMessage}</Small>
+            <Button label={s.undo} variant="link" onPress={undoRemove} />
+          </View>
+        ) : null}
         <Button label={s.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
 
         {lines.length > 0 ? (
@@ -574,15 +618,17 @@ export default function CreateInvoice() {
         <Button label={s.cancel} variant="secondary" onPress={() => setCancelVisible(true)} />
       </View>
 
-      <Sheet visible={addVisible} onClose={() => setAddVisible(false)} title={s.addSheet.title}>
-        <AddItemList
-          items={visibleItems}
-          loaded={sellItems !== null}
-          lines={lines}
-          onAdd={addItem}
-          onDone={() => setAddVisible(false)}
-        />
-      </Sheet>
+      <AddItemSheet
+        visible={addVisible}
+        onClose={() => setAddVisible(false)}
+        items={visibleItems}
+        loaded={sellItems !== null}
+        lines={lines}
+        totalPaise={totals.total}
+        onAdd={addItem}
+        onSetQuantity={setItemQuantity}
+        onRemove={removeItem}
+      />
 
       <ConfirmDialog
         visible={cancelVisible}
@@ -710,176 +756,67 @@ function LineCard({
   onRemove: () => void;
 }) {
   return (
-    <View style={styles.card}>
-      <View style={styles.lineHead}>
-        <View style={styles.flex}>
-          <Body style={styles.lineName}>{line.name}</Body>
-          {errors?.quantity ? (
-            <Small style={styles.errorText}>{errors.quantity}</Small>
-          ) : (
-            <Small style={styles.muted}>{s.itemYouSell}</Small>
-          )}
-        </View>
-      </View>
-      <View style={styles.stepperRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={s.decrease}
-          onPress={() => onStep(-1)}
-          style={styles.stepBtn}
-        >
-          <Icon name="minus" size={20} colour={colours.primary} />
-        </Pressable>
-        <View style={styles.qtyWrap}>
-          <TextField
-            label={s.quantityLabel}
+    <View style={styles.compact}>
+      <Body style={styles.lineName} numberOfLines={1}>
+        {line.name}
+      </Body>
+      <View style={styles.compactBlock}>
+        <Small style={styles.compactLabel}>{s.quantityLabel}</Small>
+        <View style={styles.compactControls}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={s.decrease}
+            onPress={() => onStep(-1)}
+            style={styles.compactStep}
+          >
+            <Icon name="minus" size={18} colour={colours.primary} />
+          </Pressable>
+          <TextInput
+            accessibilityLabel={`${s.quantityLabel} ${line.name}`}
             value={line.quantity}
             onChangeText={(text) => onQuantity(text.replace(/[^0-9]/g, ''))}
             keyboardType="number-pad"
             maxLength={6}
-            accessibilityLabel={`${s.quantityLabel} ${line.name}`}
+            style={[styles.compactQty, errors?.quantity ? styles.compactInputError : null]}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={s.increase}
+            onPress={() => onStep(1)}
+            style={styles.compactStep}
+          >
+            <Icon name="plus" size={18} colour={colours.primary} />
+          </Pressable>
+        </View>
+        {errors?.quantity ? <Small style={styles.errorText}>{errors.quantity}</Small> : null}
+      </View>
+      <View style={styles.compactBlock}>
+        <Small style={styles.compactLabel}>{s.rateLabel}</Small>
+        <View style={[styles.compactRate, errors?.rate ? styles.compactInputError : null]}>
+          <Small style={styles.muted}>₹</Small>
+          <TextInput
+            accessibilityLabel={`${s.rateLabel} ${line.name}`}
+            value={line.rate}
+            onChangeText={(text) => onRate(text.replace(/[^0-9.]/g, ''))}
+            keyboardType="decimal-pad"
+            maxLength={11}
+            style={styles.compactRateInput}
           />
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={s.increase}
-          onPress={() => onStep(1)}
-          style={styles.stepBtn}
-        >
-          <Icon name="plus" size={20} colour={colours.primary} />
-        </Pressable>
+        {errors?.rate ? <Small style={styles.errorText}>{errors.rate}</Small> : null}
       </View>
-      <TextField
-        label={s.rateLabel}
-        value={line.rate}
-        onChangeText={(text) => onRate(text.replace(/[^0-9.]/g, ''))}
-        keyboardType="decimal-pad"
-        maxLength={11}
-        error={errors?.rate}
-        accessibilityLabel={`${s.rateLabel} ${line.name}`}
-      />
-      <View style={styles.totalRow}>
+      <View style={styles.compactBottom}>
         <Small style={styles.muted}>{s.lineAmount}</Small>
-        <Body style={styles.lineName}>{formatPaise(amount)}</Body>
-      </View>
-      <Pressable accessibilityRole="button" onPress={onRemove} style={styles.removeBtn}>
-        <Icon name="delete" size={18} colour={colours.danger} />
-        <Small style={styles.removeText}>{s.removeItem}</Small>
-      </Pressable>
-    </View>
-  );
-}
-
-function AddItemList({
-  items,
-  loaded,
-  lines,
-  onAdd,
-  onDone,
-}: {
-  items: SellItem[];
-  loaded: boolean;
-  lines: InvoiceLineDraft[];
-  onAdd: (item: SellItem, quantity: number) => void;
-  onDone: () => void;
-}) {
-  const [query, setQuery] = useState('');
-  const shown = items.filter((i) => i.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const onBill = new Map(lines.map((l) => [l.sellItemId, parseScaled(l.quantity, 0) ?? 0]));
-  const doneLabel = lines.length > 0 ? s.addSheet.doneCount(lines.length) : s.addSheet.done;
-
-  if (loaded && items.length === 0) {
-    return (
-      <View style={styles.sheetStack}>
-        <Body>{s.addSheet.noItems}</Body>
-        <Button label={s.addSheet.done} variant="primary" onPress={onDone} />
-      </View>
-    );
-  }
-  return (
-    <View style={styles.sheetStack}>
-      <Body style={styles.muted}>{s.addSheet.lead}</Body>
-      <TextField label={s.addSheet.search} value={query} onChangeText={setQuery} />
-      {shown.length === 0 && loaded ? (
-        <Small style={styles.muted}>{s.addSheet.noMatch}</Small>
-      ) : null}
-      {shown.map((item) => (
-        <AddItemRow key={item.id} item={item} onBill={onBill.get(item.id)} onAdd={onAdd} />
-      ))}
-      <Button label={doneLabel} variant="primary" onPress={onDone} />
-    </View>
-  );
-}
-
-/** One item in the Add item sheet: name and price on top, then a fixed-height line with the
- * quantity stepper (default 1, whole numbers like the bill itself) and an Add button, so the layout
- * never shifts when "On bill: N" appears. */
-function AddItemRow({
-  item,
-  onBill,
-  onAdd,
-}: {
-  item: SellItem;
-  onBill: number | undefined;
-  onAdd: (item: SellItem, quantity: number) => void;
-}) {
-  const [quantity, setQuantity] = useState('1');
-  const parsed = parseScaled(quantity, 0);
-  const valid = parsed !== null && parsed >= 1;
-
-  function change(delta: number) {
-    setQuantity(String(Math.max(1, (parsed ?? 1) + delta)));
-  }
-
-  return (
-    <View style={styles.itemRow}>
-      <View style={styles.itemTop}>
-        <View style={styles.flex}>
-          <Body style={styles.lineName}>{item.name}</Body>
-          <Small style={styles.muted}>
-            {onBill ? s.addSheet.onBill(onBill) : s.addSheet.notOnBill}
-          </Small>
-        </View>
-        <Body style={styles.lineName}>{formatPaise(parseScaled(item.selling_price, 2) ?? 0)}</Body>
-      </View>
-      <View style={styles.itemControls}>
+        <Body style={[styles.lineName, styles.flex]}>{formatPaise(amount)}</Body>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={s.decrease}
-          onPress={() => change(-1)}
-          style={styles.miniStep}
+          accessibilityLabel={s.removeItem}
+          onPress={onRemove}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          style={styles.compactRemove}
         >
-          <Icon name="minus" size={18} colour={colours.primary} />
-        </Pressable>
-        <TextInput
-          accessibilityLabel={s.addSheet.quantity(item.name)}
-          value={quantity}
-          onChangeText={(text) => setQuantity(text.replace(/[^0-9]/g, ''))}
-          keyboardType="number-pad"
-          maxLength={6}
-          style={styles.miniQty}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={s.increase}
-          onPress={() => change(1)}
-          style={styles.miniStep}
-        >
-          <Icon name="plus" size={18} colour={colours.primary} />
-        </Pressable>
-        <View style={styles.flex} />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${s.addSheet.add} ${item.name}`}
-          accessibilityState={{ disabled: !valid }}
-          disabled={!valid}
-          onPress={() => {
-            onAdd(item, parsed ?? 1);
-            setQuantity('1');
-          }}
-          style={[styles.addBtn, !valid ? styles.addBtnDisabled : null]}
-        >
-          <Body style={styles.addBtnText}>{s.addSheet.add}</Body>
+          <Icon name="delete" size={18} colour={colours.danger} />
+          <Small style={styles.removeText}>{s.removeItem}</Small>
         </Pressable>
       </View>
     </View>
@@ -964,7 +901,79 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sectionTitle: { fontFamily: fonts.bodyExtraBold },
-  lineHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  // Item card, ~208px: 12 pad + 22 name + 8 + 13 label + 40 stepper + 8 + 13 label + 40 rate + 8 +
+  // 24 bottom row + 12 pad (+ 4 border).
+  compact: {
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    gap: spacing.sm,
+    backgroundColor: colours.card,
+  },
+  compactBlock: { gap: 0 },
+  compactLabel: { color: colours.muted, fontSize: type.xs, lineHeight: 13 },
+  compactControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  compactStep: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.pill,
+    backgroundColor: colours.mint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactQty: {
+    width: 64,
+    height: 40,
+    textAlign: 'center',
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    color: colours.text,
+    fontFamily: fonts.bodyExtraBold,
+    fontSize: type.md,
+    backgroundColor: colours.card,
+    padding: 0,
+  },
+  compactRate: {
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    backgroundColor: colours.card,
+  },
+  compactRateInput: {
+    flex: 1,
+    minWidth: 0,
+    height: 36,
+    color: colours.text,
+    fontFamily: fonts.bodyExtraBold,
+    fontSize: type.md,
+    padding: 0,
+  },
+  compactInputError: { borderColor: colours.danger },
+  compactBottom: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, height: 24 },
+  compactRemove: {
+    height: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingLeft: spacing.sm,
+  },
+  undoBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: radii.md,
+    backgroundColor: colours.mint,
+  },
   lineName: { fontFamily: fonts.bodyExtraBold },
   errorText: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
   stepperRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
@@ -1004,48 +1013,6 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   sheetMessage: { marginBottom: spacing.lg },
-  sheetStack: { gap: spacing.sm },
-  itemRow: {
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderWidth: 2,
-    borderColor: colours.mint,
-    borderRadius: radii.md,
-    backgroundColor: colours.card,
-  },
-  itemTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
-  itemControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 },
-  miniStep: {
-    width: 44,
-    height: 44,
-    borderRadius: radii.pill,
-    backgroundColor: colours.mint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniQty: {
-    width: 64,
-    height: 44,
-    textAlign: 'center',
-    borderWidth: 2,
-    borderColor: colours.mint,
-    borderRadius: radii.md,
-    color: colours.text,
-    fontFamily: fonts.bodyExtraBold,
-    fontSize: type.md,
-    backgroundColor: colours.card,
-  },
-  addBtn: {
-    minWidth: 88,
-    height: 44,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radii.pill,
-    backgroundColor: colours.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addBtnDisabled: { opacity: 0.4 },
-  addBtnText: { color: colours.card, fontFamily: fonts.bodyExtraBold },
   successIcon: {
     width: 56,
     height: 56,

@@ -1,5 +1,10 @@
 /** All user-facing text in one place — screens import from here, nothing is inline. */
 export const strings = {
+  // The ONE wording for a wrong phone or email, everywhere (forms/contact.ts is the rule).
+  validation: {
+    mobile: 'Enter a valid 10-digit mobile number',
+    email: 'Enter a valid email address',
+  },
   app: {
     offlineBanner: "You're offline. Changes can't be saved right now.",
     updateBanner: 'A new version is ready. Refresh.',
@@ -114,7 +119,7 @@ export const strings = {
     errors: {
       nameRequired: 'Enter your name.',
       businessNameRequired: 'Enter your business name.',
-      mobileInvalid: 'Enter a 10-digit mobile number starting 6-9.',
+      mobileInvalid: 'Enter a valid 10-digit mobile number',
       passwordTooShort: 'Use at least 8 characters.',
       consentRequired: 'Please agree before creating an account.',
       duplicateMobile: 'This number already has an account.',
@@ -464,6 +469,8 @@ export const strings = {
     quantityLabel: 'Quantity',
     lineAmount: 'Line amount',
     removeItem: 'Remove item',
+    removedMessage: 'Removed.',
+    undo: 'Undo',
     increase: 'More',
     decrease: 'Less',
     subtotal: 'Subtotal',
@@ -490,12 +497,23 @@ export const strings = {
       done: 'Done',
       doneCount: (n: number) => `Done (${n} item${n === 1 ? '' : 's'})`,
       quantity: (name: string) => `Quantity for ${name}`,
+      addToInvoice: 'Add to Invoice',
+      qtyOnBill: (n: number) => `Qty ${n} on the bill`,
+      modify: 'Modify',
+      remove: 'Remove',
+      update: 'Update',
+      cancel: 'Cancel',
+      keepTyping: 'Keep typing to narrow down',
+      other: 'Other',
+      categoryHeader: (name: string, count: number, added: number) =>
+        added > 0 ? `${name} (${count}) · ${added} added` : `${name} (${count})`,
+      footerTotal: (n: number, total: string) => `${n} ${n === 1 ? 'item' : 'items'} · ${total}`,
     },
     errors: {
       noItems: 'Add at least one item before you continue.',
       quantity: 'Quantity must be at least 1.',
       rate: 'Rate must be more than 0.',
-      phone: 'Enter a valid 10-digit Indian mobile number.',
+      phone: 'Enter a valid 10-digit mobile number',
       futureDate: 'Sale date cannot be in the future.',
       dateInvalid: 'Enter the date like 2026-11-20.',
       loadItems: "We couldn't load your items. Check your internet and try again.",
@@ -622,7 +640,7 @@ export const strings = {
         label: 'Customer phone number',
         send: 'Send',
         cancel: 'Cancel',
-        invalid: 'Enter a valid 10-digit Indian mobile number.',
+        invalid: 'Enter a valid 10-digit mobile number',
       },
     },
     settings: {
@@ -1637,7 +1655,7 @@ export const strings = {
       remove: 'Remove',
       errors: {
         nameRequired: 'Enter their name.',
-        mobileInvalid: 'Enter a 10-digit mobile number starting 6-9.',
+        mobileInvalid: 'Enter a valid 10-digit mobile number',
         roleRequired: 'Choose a role.',
         secretRequired: 'Enter a PIN or temporary password.',
         network: "Can't reach EasyKharcha. Check your internet and try again.",
@@ -2180,7 +2198,7 @@ export const strings = {
     savedToast: 'Team member added',
     errors: {
       nameRequired: 'Enter a name.',
-      mobileInvalid: 'Enter a valid 10-digit mobile number.',
+      mobileInvalid: 'Enter a valid 10-digit mobile number',
       roleRequired: 'Choose a role.',
       secretRequired: 'Enter a PIN or password.',
       network: "Can't reach EasyKharcha. Check your internet and try again.",

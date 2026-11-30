@@ -1,9 +1,9 @@
-import re
 from datetime import timedelta
 from decimal import Decimal
 
 from rest_framework import serializers
 
+from accounts.contact import MOBILE_MESSAGE, clean_mobile
 from sales.service import business_today
 
 from .models import Invoice, InvoiceLine
@@ -11,21 +11,14 @@ from .models import Invoice, InvoiceLine
 ZERO = Decimal("0")
 MIN_QUANTITY = Decimal("0.001")
 OLD_DATE_DAYS = 7
-_MOBILE = re.compile(r"^[6-9][0-9]{9}$")
 
 
 def normalise_indian_mobile(raw: str) -> str:
     """'98765 43210', '+91 98765-43210', '919876543210' and '09876543210' all become
-    '+919876543210'. Anything else is rejected."""
-    digits = re.sub(r"[\s\-()]", "", raw)
-    if digits.startswith("+91"):
-        digits = digits[3:]
-    elif len(digits) == 12 and digits.startswith("91"):
-        digits = digits[2:]
-    elif len(digits) == 11 and digits.startswith("0"):
-        digits = digits[1:]
-    if not _MOBILE.match(digits):
-        raise serializers.ValidationError("Enter a 10-digit Indian mobile number.")
+    '+919876543210'. Anything else is rejected. The rule itself is accounts/contact.py's."""
+    digits = clean_mobile(raw)
+    if digits is None:
+        raise serializers.ValidationError(MOBILE_MESSAGE)
     return f"+91{digits}"
 
 
@@ -46,8 +39,8 @@ class InvoiceLineInputSerializer(serializers.Serializer):
 
 class InvoiceCreateSerializer(serializers.Serializer):
     sale_date = serializers.DateField()
-    customer_name = serializers.CharField(max_length=120, required=False, allow_blank=True)
-    customer_phone = serializers.CharField(required=False, allow_blank=True, max_length=20)
+    customer_name = serializers.CharField(max_length=80, required=False, allow_blank=True)
+    customer_phone = serializers.CharField(required=False, allow_blank=True, max_length=40)
     idempotency_key = serializers.CharField(max_length=64, required=False, allow_blank=True)
     # Optional client-side totals, only ever checked against the server's own (never trusted).
     subtotal = serializers.DecimalField(
@@ -176,10 +169,20 @@ class InvoiceSerializer(serializers.ModelSerializer):
 
 
 class InvoiceSettingsSerializer(serializers.Serializer):
+    def validate_bill_phone(self, value):
+        value = value.strip()
+        # A phone already saved keeps working untouched; only a CHANGED value goes through the rule.
+        if not value or value == self.context.get("current_bill_phone"):
+            return value
+        digits = clean_mobile(value)
+        if digits is None:
+            raise serializers.ValidationError(MOBILE_MESSAGE)
+        return digits
+
     invoice_tax_enabled = serializers.BooleanField()
     invoice_tax_rate = serializers.DecimalField(
         max_digits=5, decimal_places=2, min_value=ZERO, max_value=Decimal("100")
     )
     bill_address = serializers.CharField(max_length=240, allow_blank=True)
-    bill_phone = serializers.CharField(max_length=20, allow_blank=True)
+    bill_phone = serializers.CharField(max_length=40, allow_blank=True)
     bill_gstin = serializers.CharField(max_length=20, allow_blank=True)

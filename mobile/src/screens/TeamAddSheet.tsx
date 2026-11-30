@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '../api/client';
+import { cleanMobile } from '../forms/contact';
 import type { TeamMember } from '../api/team';
 import { useAuth } from '../auth/AuthContext';
 import { roleLabel } from '../labels';
@@ -9,11 +10,11 @@ import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Banner, PasswordField, Sheet } from '../ui';
 import { Button } from '../ui/Button';
+import { MobileField } from '../ui/MobileField';
 import { TextField } from '../ui/TextField';
 import { Small } from '../ui/Text';
 
 const s = strings.teamAddSheet;
-const MOBILE_PATTERN = /^[6-9][0-9]{9}$/;
 const ROLES = ['manager', 'head_chef', 'helper'] as const;
 type Role = (typeof ROLES)[number];
 
@@ -53,7 +54,7 @@ export function TeamAddSheet({ visible, onClose, onSaved }: Props) {
   async function handleSave() {
     const nextErrors: typeof errors = {};
     if (!name.trim()) nextErrors.name = s.errors.nameRequired;
-    if (!MOBILE_PATTERN.test(mobile)) nextErrors.mobile = s.errors.mobileInvalid;
+    if (cleanMobile(mobile) === null) nextErrors.mobile = strings.validation.mobile;
     if (!role) nextErrors.role = s.errors.roleRequired;
     if (!secret.trim()) nextErrors.secret = s.errors.secretRequired;
     setErrors(nextErrors);
@@ -94,14 +95,12 @@ export function TeamAddSheet({ visible, onClose, onSaved }: Props) {
           error={errors.name}
         />
 
-        <TextField
+        <MobileField
           label={s.mobileLabel}
           value={mobile}
-          onChangeText={(value) => setMobile(value.replace(/[^0-9]/g, ''))}
+          onChangeText={setMobile}
           placeholder={s.mobilePlaceholder}
-          keyboardType="phone-pad"
-          autoComplete="tel"
-          maxLength={10}
+          prefix={false}
           error={errors.mobile}
         />
 

@@ -118,7 +118,11 @@ class InvoiceSettingsView(APIView):
     def patch(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
         require_permission(business, request.user, "settings.manage")
-        serializer = InvoiceSettingsSerializer(data=request.data, partial=True)
+        serializer = InvoiceSettingsSerializer(
+            data=request.data,
+            partial=True,
+            context={"current_bill_phone": business.settings.bill_phone},
+        )
         serializer.is_valid(raise_exception=True)
         row = business.settings
         changed = list(serializer.validated_data)

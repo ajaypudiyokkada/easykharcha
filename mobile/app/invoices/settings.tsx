@@ -1,10 +1,11 @@
 import { Redirect, useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import type { InvoiceSettings } from '../../src/api/invoices';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
+import { cleanMobile } from '../../src/forms/contact';
 import { parseScaled } from '../../src/invoices/money';
 import { strings } from '../../src/strings';
 import { colours, radii, spacing } from '../../src/theme/tokens';
@@ -14,6 +15,7 @@ import {
   Button,
   Heading,
   Icon,
+  MobileField,
   NoAccess,
   Screen,
   Small,
@@ -46,6 +48,8 @@ export default function InvoiceSettingsScreen() {
   const [taxRate, setTaxRate] = useState('');
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
+  // The phone already saved is never re-checked; only a value the owner changes is.
+  const savedPhone = useRef('');
   const [gstin, setGstin] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
@@ -60,6 +64,7 @@ export default function InvoiceSettingsScreen() {
         setTaxRate(Number(row.invoice_tax_rate) === 0 ? '' : String(Number(row.invoice_tax_rate)));
         setAddress(row.bill_address);
         setPhone(row.bill_phone);
+        savedPhone.current = row.bill_phone;
         setGstin(row.bill_gstin);
       })
       .catch(() => setLoadFailed(true))
@@ -97,7 +102,9 @@ export default function InvoiceSettingsScreen() {
       else if (parseRate(taxRate) === null) next.rate = s.errors.rateInvalid;
     }
     if (address.length > 240) next.address = s.errors.addressLong;
-    if (phone.length > 20) next.phone = s.errors.phoneLong;
+    if (phone.trim() !== savedPhone.current && phone.trim() !== '' && cleanMobile(phone) === null) {
+      next.phone = strings.validation.mobile;
+    }
     if (gstin.length > 20) next.gstin = s.errors.gstinLong;
     return next;
   }
@@ -119,7 +126,8 @@ export default function InvoiceSettingsScreen() {
             // The rate is only sent while tax is on; turning tax off keeps the stored rate as it was.
             ...(taxEnabled ? { invoice_tax_rate: String((parseRate(taxRate) ?? 0) / 100) } : {}),
             bill_address: address.trim(),
-            bill_phone: phone.trim(),
+            bill_phone:
+              phone.trim() === savedPhone.current ? phone.trim() : (cleanMobile(phone) ?? ''),
             bill_gstin: gstin.trim(),
           },
         },
@@ -188,14 +196,14 @@ export default function InvoiceSettingsScreen() {
           }}
           error={errors.address}
         />
-        <TextField
+        <MobileField
           label={s.phone}
           value={phone}
           onChangeText={(text) => {
             setPhone(text);
             setSaved(false);
           }}
-          keyboardType="phone-pad"
+          prefix={false}
           error={errors.phone}
         />
         <TextField

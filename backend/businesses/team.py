@@ -7,7 +7,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 
-from accounts.models import User, mobile_validator
+from accounts.contact import MobileField
+from accounts.models import User
 from accounts.serializers import validate_password_rules
 from accounts.validators import validate_pin
 from audit.log import log_action
@@ -70,7 +71,7 @@ def _validate_secret(secret: str, mobile: str, name: str, uses_pin: bool) -> Non
 
 
 class _MobileRoleSerializer(serializers.Serializer):
-    mobile = serializers.CharField(max_length=10, validators=[mobile_validator])
+    mobile = MobileField()
     role = serializers.ChoiceField(
         choices=[AccessRole.MANAGER, AccessRole.HEAD_CHEF, AccessRole.HELPER]
     )
