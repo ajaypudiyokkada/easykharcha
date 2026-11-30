@@ -4,6 +4,8 @@ from rest_framework import serializers
 
 from accounts.contact import EmailAddressField, MobileField, clean_mobile
 from accounts.models import User
+from businesses.gst import GSTIN_MESSAGE, clean_gstin
+from businesses.types import active_type_keys
 
 
 def validate_password_rules(password: str, mobile: str, name: str) -> None:
@@ -28,6 +30,17 @@ class SignupSerializer(serializers.Serializer):
     password = serializers.CharField(write_only=True, trim_whitespace=False)
     email = EmailAddressField(default="")
     consent = serializers.BooleanField()
+    # Step 89: optional business type and GST details at signup (all can be set later).
+    business_type = serializers.CharField(
+        max_length=32, required=False, allow_blank=True, default=""
+    )
+    gst_enabled = serializers.BooleanField(required=False, default=False)
+    gst_registered_name = serializers.CharField(
+        max_length=120, required=False, allow_blank=True, default=""
+    )
+    gstin = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
+    gst_composition = serializers.BooleanField(required=False, default=False)
+    gst_specified_premises = serializers.BooleanField(required=False, default=False)
     utm_source = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     utm_medium = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     utm_campaign = serializers.CharField(
@@ -42,8 +55,23 @@ class SignupSerializer(serializers.Serializer):
             raise serializers.ValidationError("Consent is required.")
         return value
 
+    def validate_business_type(self, value: str) -> str:
+        if value and value not in active_type_keys():
+            raise serializers.ValidationError("Choose one of the business types shown.")
+        return value
+
     def validate(self, attrs: dict) -> dict:
         validate_password_rules(attrs["password"], attrs["mobile"], attrs.get("name", ""))
+        if attrs.get("gst_enabled"):
+            errors = {}
+            gstin = clean_gstin(attrs.get("gstin"))
+            if gstin is None:
+                errors["gstin"] = GSTIN_MESSAGE
+            if not attrs.get("gst_registered_name", "").strip():
+                errors["gst_registered_name"] = "Enter the registered business name"
+            if errors:
+                raise serializers.ValidationError(errors)
+            attrs["gstin"] = gstin
         return attrs
 
 

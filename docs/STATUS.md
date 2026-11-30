@@ -1107,3 +1107,8 @@ both say so in the UI.
 
 - Create invoice "Items to bill": compact ~90px cards (name + amount, then -/qty/+ x rate, trash; "Removed. Undo" for 5 s). Import-invoice review untouched. Popular group skipped.
 - CLAUDE.md: new "Testing and cost policy" (basic checks only, no browser/verify runs unless AP asks); two private scripts git-ignored; stage by explicit path only.
+
+## Step 89 — Admin-controlled business types and GST rates, optional GST at signup
+
+- New admin-editable tables `BusinessTypeOption` (public `GET business-types/`, active only for new signups; existing types kept as inactive rows) and `GstRule` (food 5%, specified premises 18%, stay 0/5/18% by nightly rate); `businesses/gst.py` has the GSTIN check (format, state, checksum; parity-checked) and `resolve_gst_rate` (not called yet). GST profile on BusinessSettings reuses `bill_gstin` as the GSTIN; signup and Bill settings have the optional GST block.
+- Run `python manage.py migrate` (0012, 0013) before using the app. Flat `invoice_tax_*` is unchanged; when `gst_enabled` is on, Step 13 should use the GST rate and ignore the flat rate.

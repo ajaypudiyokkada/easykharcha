@@ -11,7 +11,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from PIL import Image
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -20,6 +20,7 @@ from audit.log import jsonable, log_action
 from .access import owner_access_or_403
 from .creation import create_business
 from .exceptions import BusinessLimitReached, InvalidLogoFile, ItemsDecisionNeeded
+from .gst import template_for
 from .models import (
     ONBOARDING_STEPS,
     SKIPPABLE_ONBOARDING_STEPS,
@@ -197,11 +198,24 @@ class OnboardingStepView(APIView):
         return Response(OnboardingStepSerializer(progress).data)
 
 
+class BusinessTypeListView(APIView):
+    """Public (signup runs before login): the business types offered to new signups."""
+
+    permission_classes = [AllowAny]
+    authentication_classes: list = []
+
+    def get(self, request):
+        from .models import BusinessTypeOption
+
+        rows = BusinessTypeOption.objects.filter(active=True)
+        return Response([{"key": r.key, "label": r.label, "has_stay": r.has_stay} for r in rows])
+
+
 class StarterPackView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, business_type):
-        pack = _load_starter_packs().get(business_type)
+        pack = _load_starter_packs().get(template_for(business_type))
         if pack is None:
             raise Http404()
         return Response(pack)

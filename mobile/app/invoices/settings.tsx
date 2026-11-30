@@ -6,6 +6,8 @@ import type { InvoiceSettings } from '../../src/api/invoices';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { cleanMobile } from '../../src/forms/contact';
+import { cleanGstin, sanitizeGstinInput } from '../../src/forms/gst';
+import { GstFields } from '../../src/gst/GstFields';
 import { parseScaled } from '../../src/invoices/money';
 import { strings } from '../../src/strings';
 import { colours, radii, spacing } from '../../src/theme/tokens';
@@ -27,7 +29,13 @@ import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
 const s = strings.invoice.settings;
 const FORM_PATH = '/invoices/new';
 
-type FieldErrors = { rate?: string; address?: string; phone?: string; gstin?: string };
+type FieldErrors = {
+  rate?: string;
+  address?: string;
+  phone?: string;
+  gstin?: string;
+  gstName?: string;
+};
 
 /** A tax rate from 0 to 100 with at most 2 decimals, in hundredths of a percent; null if it isn't one. */
 function parseRate(text: string): number | null {
@@ -51,6 +59,12 @@ export default function InvoiceSettingsScreen() {
   // The phone already saved is never re-checked; only a value the owner changes is.
   const savedPhone = useRef('');
   const [gstin, setGstin] = useState('');
+  // Step 89: the GST profile (the GSTIN itself is the bill GSTIN above).
+  const [gstEnabled, setGstEnabled] = useState(false);
+  const [gstName, setGstName] = useState('');
+  const [gstComposition, setGstComposition] = useState(false);
+  const [gstSpecified, setGstSpecified] = useState(false);
+  const savedGstin = useRef('');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -66,6 +80,11 @@ export default function InvoiceSettingsScreen() {
         setPhone(row.bill_phone);
         savedPhone.current = row.bill_phone;
         setGstin(row.bill_gstin);
+        savedGstin.current = row.bill_gstin;
+        setGstEnabled(row.gst_enabled);
+        setGstName(row.gst_registered_name);
+        setGstComposition(row.gst_composition);
+        setGstSpecified(row.gst_specified_premises);
       })
       .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
@@ -105,7 +124,11 @@ export default function InvoiceSettingsScreen() {
     if (phone.trim() !== savedPhone.current && phone.trim() !== '' && cleanMobile(phone) === null) {
       next.phone = strings.validation.mobile;
     }
-    if (gstin.length > 20) next.gstin = s.errors.gstinLong;
+    const changedGstin = gstin.trim() !== savedGstin.current && gstin.trim() !== '';
+    if ((changedGstin || gstEnabled) && cleanGstin(gstin) === null) {
+      next.gstin = strings.gst.gstinInvalid;
+    }
+    if (gstEnabled && !gstName.trim()) next.gstName = strings.gst.nameRequired;
     return next;
   }
 
@@ -128,7 +151,12 @@ export default function InvoiceSettingsScreen() {
             bill_address: address.trim(),
             bill_phone:
               phone.trim() === savedPhone.current ? phone.trim() : (cleanMobile(phone) ?? ''),
-            bill_gstin: gstin.trim(),
+            bill_gstin:
+              gstin.trim() === savedGstin.current ? gstin.trim() : (cleanGstin(gstin) ?? ''),
+            gst_enabled: gstEnabled,
+            gst_registered_name: gstName.trim(),
+            gst_composition: gstComposition,
+            gst_specified_premises: gstSpecified,
           },
         },
       );
@@ -210,10 +238,31 @@ export default function InvoiceSettingsScreen() {
           label={s.gstin}
           value={gstin}
           onChangeText={(text) => {
-            setGstin(text);
+            setGstin(sanitizeGstinInput(text));
             setSaved(false);
           }}
+          hint={errors.gstin ? undefined : strings.gst.gstinHint}
           error={errors.gstin}
+          maxLength={15}
+        />
+        <GstFields
+          value={{
+            enabled: gstEnabled,
+            name: gstName,
+            gstin,
+            composition: gstComposition,
+            specified: gstSpecified,
+          }}
+          onChange={(patch) => {
+            if (patch.enabled !== undefined) setGstEnabled(patch.enabled);
+            if (patch.name !== undefined) setGstName(patch.name);
+            if (patch.composition !== undefined) setGstComposition(patch.composition);
+            if (patch.specified !== undefined) setGstSpecified(patch.specified);
+            setSaved(false);
+          }}
+          errors={{ name: errors.gstName }}
+          hasStay={['home_stay', 'homestay'].includes(business?.business_type ?? '')}
+          showGstin={false}
         />
         <Body style={styles.muted}>{s.note}</Body>
 

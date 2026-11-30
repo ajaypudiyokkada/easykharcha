@@ -67,7 +67,20 @@ class SignupView(APIView):
             )
             # Step F2: the business is created right here, with only its name — the onboarding
             # wizard's first step fills in type/location later and never asks for the name again.
-            create_business(user=user, name=data["business_name"])
+            business = create_business(
+                user=user,
+                name=data["business_name"],
+                business_type=data.get("business_type", ""),
+            )
+            if data.get("gst_enabled"):
+                row = business.settings
+                row.gst_enabled = True
+                row.gst_registered_name = data["gst_registered_name"].strip()
+                row.bill_gstin = data["gstin"]
+                row.gst_state_code = data["gstin"][:2]
+                row.gst_composition = data["gst_composition"]
+                row.gst_specified_premises = data["gst_specified_premises"]
+                row.save()
         return Response(UserSerializer(user).data, status=201)
 
 

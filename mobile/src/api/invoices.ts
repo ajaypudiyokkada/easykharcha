@@ -58,4 +58,9 @@ export type InvoiceSettings = {
   bill_address: string;
   bill_phone: string;
   bill_gstin: string;
+  gst_enabled: boolean;
+  gst_registered_name: string;
+  gst_state_code: string;
+  gst_composition: boolean;
+  gst_specified_premises: boolean;
 };
