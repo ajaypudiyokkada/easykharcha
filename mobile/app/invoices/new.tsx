@@ -48,6 +48,7 @@ import {
   Sheet,
   Small,
   TextField,
+  MobileField,
 } from '../../src/ui';
 import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
 
@@ -503,7 +504,7 @@ export default function CreateInvoice() {
         />
         {dateIsOld ? <OldDateBanner onChange={() => undefined} /> : null}
 
-        <TextField
+        <MobileField
           label={s.phoneLabel}
           hint={s.phoneHint}
           value={draft.phone}
@@ -511,15 +512,14 @@ export default function CreateInvoice() {
             update({ phone: value });
             setErrors((e) => ({ ...e, phone: undefined }));
           }}
-          keyboardType="phone-pad"
-          maxLength={20}
+          prefix={false}
           error={errors.phone}
         />
         <TextField
           label={s.nameLabel}
           value={draft.name}
           onChangeText={(value) => update({ name: value })}
-          maxLength={120}
+          maxLength={80}
         />
 
         <Heading level={3}>{s.itemsTitle}</Heading>

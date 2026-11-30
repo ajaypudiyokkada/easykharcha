@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '../../src/api/client';
+import { cleanMobile } from '../../src/forms/contact';
 import { useAuth } from '../../src/auth/AuthContext';
 import { getOnboardingBusiness, wizardStepDisplay } from '../../src/business/routing';
 import { roleDescription, roleLabel } from '../../src/labels';
@@ -17,13 +18,13 @@ import {
   StepHeader,
   TextField,
 } from '../../src/ui';
+import { MobileField } from '../../src/ui/MobileField';
 import { useMinWidth } from '../../src/hooks/useMinWidth';
 import { BREAKPOINT_DESKTOP, MIN_TOUCH_TARGET, WIZARD_CONTENT_WIDTH } from '../../src/ui/constants';
 import { colours, fonts, radii, spacing, type } from '../../src/theme/tokens';
 
 const s = strings.setup;
 const s5 = strings.setup.step5;
-const MOBILE_PATTERN = /^[6-9][0-9]{9}$/;
 const ROLES = ['manager', 'head_chef', 'helper'] as const;
 type Role = (typeof ROLES)[number];
 
@@ -82,7 +83,7 @@ export default function SetupStepFive() {
   function handleAddOrUpdatePerson() {
     const errors: Partial<Record<keyof PersonDraft, string>> = {};
     if (!draft.name.trim()) errors.name = s5.errors.nameRequired;
-    if (!MOBILE_PATTERN.test(draft.mobile)) errors.mobile = s5.errors.mobileInvalid;
+    if (cleanMobile(draft.mobile) === null) errors.mobile = strings.validation.mobile;
     if (!draft.role) errors.role = s5.errors.roleRequired;
     if (!draft.secret.trim()) errors.secret = s5.errors.secretRequired;
     setDraftErrors(errors);
@@ -264,16 +265,12 @@ export default function SetupStepFive() {
           error={draftErrors.name}
         />
 
-        <TextField
+        <MobileField
           label={s5.mobileLabel}
           value={draft.mobile}
-          onChangeText={(mobile) =>
-            setDraft((current) => ({ ...current, mobile: mobile.replace(/[^0-9]/g, '') }))
-          }
+          onChangeText={(mobile) => setDraft((current) => ({ ...current, mobile }))}
           placeholder={s5.mobilePlaceholder}
-          keyboardType="phone-pad"
-          autoComplete="tel"
-          maxLength={10}
+          prefix={false}
           error={draftErrors.mobile}
         />
 

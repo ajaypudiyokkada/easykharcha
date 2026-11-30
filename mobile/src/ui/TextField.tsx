@@ -25,6 +25,8 @@ export type TextFieldProps = {
   keyboardType?: KeyboardTypeOptions;
   autoComplete?: TextInputProps['autoComplete'];
   maxLength?: number;
+  /** Called when the field loses focus (used to validate on blur, not on every keystroke). */
+  onBlur?: () => void;
   autoFocus?: boolean;
   editable?: boolean;
   /** e.g. the fixed "+91" prefix `MobileField` renders. */
@@ -55,6 +57,7 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
     keyboardType,
     autoComplete,
     maxLength,
+    onBlur,
     autoFocus,
     editable = true,
     left,
@@ -97,7 +100,10 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
           autoFocus={autoFocus}
           editable={editable}
           onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onBlur={() => {
+            setFocused(false);
+            onBlur?.();
+          }}
           style={styles.input}
           accessibilityLabel={accessibilityLabel ?? label}
           // Cross-platform aria-* prop aliases (RN 0.71+): map to the real DOM attribute on web, and

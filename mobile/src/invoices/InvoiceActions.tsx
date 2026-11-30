@@ -5,7 +5,7 @@ import type { Invoice, InvoiceSettings } from '../api/invoices';
 import { useAuth } from '../auth/AuthContext';
 import { strings } from '../strings';
 import { colours, spacing } from '../theme/tokens';
-import { Banner, Body, Button, Sheet, TextField } from '../ui';
+import { Banner, Body, Button, MobileField, Sheet } from '../ui';
 import { buildBillText, buildReceiptLines, type BillBusiness } from './billText';
 import { printReceipt } from './print';
 import { normaliseIndianMobile } from './validate';
@@ -98,15 +98,15 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
       >
         <View style={styles.stack}>
           <Body style={styles.muted}>{s.phoneSheet.lead}</Body>
-          <TextField
+          <MobileField
             label={s.phoneSheet.label}
             value={phone}
             onChangeText={(text) => {
               setPhone(text);
               setPhoneError(undefined);
             }}
-            keyboardType="phone-pad"
-            maxLength={20}
+            prefix={false}
+            optional={false}
             error={phoneError}
             autoFocus
           />

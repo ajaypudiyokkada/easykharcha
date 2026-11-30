@@ -1,10 +1,10 @@
 /** Client-side mirror of the server's invoice rules (backend/invoices/serializers.py + service.py),
  * so most mistakes show up before the review screen. The server stays the authority. */
 
+import { cleanMobile } from '../forms/contact';
 import { parseScaled } from './money';
 import type { InvoiceLineDraft } from './draft';
 
-const MOBILE = /^[6-9][0-9]{9}$/;
 const OLD_DATE_DAYS = 7;
 
 /** '98765 43210', '+91 98765-43210', '919876543210', '09876543210' -> '+919876543210'; null if bad.
@@ -12,11 +12,8 @@ const OLD_DATE_DAYS = 7;
 export function normaliseIndianMobile(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  let digits = trimmed.replace(/[\s\-()]/g, '');
-  if (digits.startsWith('+91')) digits = digits.slice(3);
-  else if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
-  else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-  return MOBILE.test(digits) ? `+91${digits}` : null;
+  const digits = cleanMobile(trimmed);
+  return digits === null ? null : `+91${digits}`;
 }
 
 /** "+919845012345" -> "+91 98450 12345". */
