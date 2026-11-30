@@ -469,6 +469,8 @@ export const strings = {
     quantityLabel: 'Quantity',
     lineAmount: 'Line amount',
     removeItem: 'Remove item',
+    removedMessage: 'Removed.',
+    undo: 'Undo',
     increase: 'More',
     decrease: 'Less',
     subtotal: 'Subtotal',

@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ApiError } from '../../src/api/client';
 import type { Invoice, InvoiceSettings } from '../../src/api/invoices';
@@ -104,7 +104,15 @@ export default function CreateInvoice() {
   const [failed, setFailed] = useState(false);
   const [addVisible, setAddVisible] = useState(false);
   const [cancelVisible, setCancelVisible] = useState(false);
+  // The line just removed from the list, kept for a few seconds so "Undo" can put it back.
+  const [removed, setRemoved] = useState<{ line: InvoiceLineDraft; index: number } | null>(null);
   const savingRef = useRef(false);
+
+  useEffect(() => {
+    if (!removed) return;
+    const timer = setTimeout(() => setRemoved(null), 5000);
+    return () => clearTimeout(timer);
+  }, [removed]);
 
   // Restore a saved draft, or start a fresh one (and so a fresh idempotency key).
   useEffect(() => {
@@ -229,6 +237,25 @@ export default function CreateInvoice() {
     });
     setErrors(NO_ERRORS);
     setFailed(false);
+  }
+
+  function removeWithUndo(index: number) {
+    const line = draft?.lines[index];
+    if (!line) return;
+    setRemoved({ line, index });
+    removeLine(index);
+  }
+
+  function undoRemove() {
+    if (!removed) return;
+    const { line, index } = removed;
+    setDraft((current) => {
+      if (!current || current.lines.some((l) => l.sellItemId === line.sellItemId)) return current;
+      const lines = [...current.lines];
+      lines.splice(Math.min(index, lines.length), 0, line);
+      return { ...current, lines };
+    });
+    setRemoved(null);
   }
 
   /** Modify from the Add item sheet: the line's quantity becomes exactly this. */
@@ -554,10 +581,16 @@ export default function CreateInvoice() {
               onRate={(value) => updateLine(index, { rate: value })}
               onQuantity={(value) => updateLine(index, { quantity: value })}
               onStep={(delta) => step(index, delta)}
-              onRemove={() => removeLine(index)}
+              onRemove={() => removeWithUndo(index)}
             />
           ))
         )}
+        {removed ? (
+          <View style={styles.undoBar}>
+            <Small style={styles.lineName}>{s.removedMessage}</Small>
+            <Button label={s.undo} variant="link" onPress={undoRemove} />
+          </View>
+        ) : null}
         <Button label={s.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
 
         {lines.length > 0 ? (
@@ -722,63 +755,62 @@ function LineCard({
   onStep: (delta: number) => void;
   onRemove: () => void;
 }) {
+  const problem = errors?.quantity ?? errors?.rate;
   return (
-    <View style={styles.card}>
-      <View style={styles.lineHead}>
-        <View style={styles.flex}>
-          <Body style={styles.lineName}>{line.name}</Body>
-          {errors?.quantity ? (
-            <Small style={styles.errorText}>{errors.quantity}</Small>
-          ) : (
-            <Small style={styles.muted}>{s.itemYouSell}</Small>
-          )}
-        </View>
+    <View style={[styles.compact, problem ? styles.compactError : null]}>
+      <View style={styles.compactTop}>
+        <Body style={[styles.lineName, styles.flex]} numberOfLines={1}>
+          {line.name}
+        </Body>
+        <Body style={styles.lineName}>{formatPaise(amount)}</Body>
       </View>
-      <View style={styles.stepperRow}>
+      <View style={styles.compactControls}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={s.decrease}
           onPress={() => onStep(-1)}
-          style={styles.stepBtn}
+          style={styles.compactStep}
         >
-          <Icon name="minus" size={20} colour={colours.primary} />
+          <Icon name="minus" size={18} colour={colours.primary} />
         </Pressable>
-        <View style={styles.qtyWrap}>
-          <TextField
-            label={s.quantityLabel}
-            value={line.quantity}
-            onChangeText={(text) => onQuantity(text.replace(/[^0-9]/g, ''))}
-            keyboardType="number-pad"
-            maxLength={6}
-            accessibilityLabel={`${s.quantityLabel} ${line.name}`}
-          />
-        </View>
+        <TextInput
+          accessibilityLabel={`${s.quantityLabel} ${line.name}`}
+          value={line.quantity}
+          onChangeText={(text) => onQuantity(text.replace(/[^0-9]/g, ''))}
+          keyboardType="number-pad"
+          maxLength={6}
+          style={[styles.compactQty, errors?.quantity ? styles.compactInputError : null]}
+        />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={s.increase}
           onPress={() => onStep(1)}
-          style={styles.stepBtn}
+          style={styles.compactStep}
         >
-          <Icon name="plus" size={20} colour={colours.primary} />
+          <Icon name="plus" size={18} colour={colours.primary} />
+        </Pressable>
+        <Small style={styles.muted}>×</Small>
+        <View style={[styles.compactRate, errors?.rate ? styles.compactInputError : null]}>
+          <Small style={styles.muted}>₹</Small>
+          <TextInput
+            accessibilityLabel={`${s.rateLabel} ${line.name}`}
+            value={line.rate}
+            onChangeText={(text) => onRate(text.replace(/[^0-9.]/g, ''))}
+            keyboardType="decimal-pad"
+            maxLength={11}
+            style={styles.compactRateInput}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={s.removeItem}
+          onPress={onRemove}
+          style={styles.compactStep}
+        >
+          <Icon name="delete" size={18} colour={colours.danger} />
         </Pressable>
       </View>
-      <TextField
-        label={s.rateLabel}
-        value={line.rate}
-        onChangeText={(text) => onRate(text.replace(/[^0-9.]/g, ''))}
-        keyboardType="decimal-pad"
-        maxLength={11}
-        error={errors?.rate}
-        accessibilityLabel={`${s.rateLabel} ${line.name}`}
-      />
-      <View style={styles.totalRow}>
-        <Small style={styles.muted}>{s.lineAmount}</Small>
-        <Body style={styles.lineName}>{formatPaise(amount)}</Body>
-      </View>
-      <Pressable accessibilityRole="button" onPress={onRemove} style={styles.removeBtn}>
-        <Icon name="delete" size={18} colour={colours.danger} />
-        <Small style={styles.removeText}>{s.removeItem}</Small>
-      </Pressable>
+      {problem ? <Small style={styles.errorText}>{problem}</Small> : null}
     </View>
   );
 }
@@ -861,7 +893,72 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sectionTitle: { fontFamily: fonts.bodyExtraBold },
-  lineHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  compact: {
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    gap: spacing.xs,
+    backgroundColor: colours.card,
+  },
+  compactError: { borderColor: colours.danger },
+  compactTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  compactControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  compactStep: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.pill,
+    backgroundColor: colours.mint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactQty: {
+    width: 44,
+    height: 40,
+    textAlign: 'center',
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    color: colours.text,
+    fontFamily: fonts.bodyExtraBold,
+    fontSize: type.md,
+    backgroundColor: colours.card,
+    padding: 0,
+  },
+  compactRate: {
+    flex: 1,
+    minWidth: 56,
+    maxWidth: 90,
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.xs,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    backgroundColor: colours.card,
+  },
+  compactRateInput: {
+    flex: 1,
+    minWidth: 0,
+    height: 36,
+    color: colours.text,
+    fontFamily: fonts.bodyExtraBold,
+    fontSize: type.md,
+    padding: 0,
+  },
+  compactInputError: { borderColor: colours.danger },
+  undoBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: radii.md,
+    backgroundColor: colours.mint,
+  },
   lineName: { fontFamily: fonts.bodyExtraBold },
   errorText: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
   stepperRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
