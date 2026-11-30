@@ -35,9 +35,9 @@ import puppeteer from 'puppeteer-core';
 
 import { ensureLandingServer } from './lib/landing_server.mjs';
 
-const APP_URL = 'http://localhost:8081';
+const APP_URL = process.env.APP_URL ?? 'http://localhost:8081';
 const LANDING_URL = 'http://localhost:8082';
-const API_BASE = 'http://127.0.0.1:8000/api/v1';
+const API_BASE = process.env.API_URL ?? 'http://127.0.0.1:8000/api/v1';
 const TIMEOUT = 15_000;
 const SCREEN_DIR = 'docs/screens/step8d';
 const WIDTHS = [320, 360, 390, 768, 1024, 1280, 1920];
@@ -67,7 +67,7 @@ const SCREEN_MANIFEST = {
     'alerts', 'alert-detail', 'team', 'team-detail', 'settings', 'settings-business',
     'settings-brand', 'settings-stock', 'settings-sell', 'settings-bases', 'base-used-in',
     'settings-alerts', 'count', 'counts',
-    'counts-detail', 'import-count', 'invoice-create',
+    'counts-detail', 'import-count', 'invoice-create', 'invoices-list', 'invoice-settings',
     'sheet-profile', 'sheet-record-purchase', 'sheet-record-purchase-edit', 'sheet-record-wastage',
     'dialog-delete-purchase', 'dialog-delete-wastage', 'sheet-more-menu', 'sheet-prepare-reminder',
     'sheet-edit-stock-item', 'sheet-edit-sell-item', 'sheet-edit-base', 'sheet-add-team-member',
@@ -1282,6 +1282,8 @@ async function main() {
       { name: 'import-count', url: `${APP_URL}/import-count?returnTo=counts` },
       // Step 88: Create invoice (phone and name fields, the items list)
       { name: 'invoice-create', url: `${APP_URL}/invoices/new` },
+      { name: 'invoices-list', url: `${APP_URL}/invoices` },
+      { name: 'invoice-settings', url: `${APP_URL}/invoices/settings` },
     ];
     const helperRoutes = [
       { name: 'home-helper', url: `${APP_URL}/home` },

@@ -1122,3 +1122,8 @@ both say so in the UI.
 
 - Create invoice shows Taxable value / CGST / SGST / Invoice total (tax invoice, from `gst_food_rate` via `invoices/gstMath.ts`, parity-checked by `check:gst-math`) or the composition wording (Bill of Supply); errors GST_SETUP_INCOMPLETE (button to Bill settings) and GST_RATE_MISSING. Detail, success and Recent list show the GST number, seller, tax summary, SAC, document chip and "Cancelled"; WhatsApp text and 58mm print have a GST layout (`billText.ts`, pinned in `check_bill_text`).
 - Bill settings shows "GST is on" (flat tax hidden) when `gst_mode` is not off. GST-off bills and imported invoices are unchanged.
+
+## Step 92 — GST release test round
+
+- Ran on a COPY of the dev database (migrations 0012, 0013, invoices 0008 applied; 353 retired-type businesses and 772 pre-GST invoices kept working). New: `scripts/gst_release_try.mjs` (390px browser pass), `scripts/gst_money_check.py` (independent CGST/SGST cross-check), `gst_release_helper.py`; `flow.mjs`/`responsive_check.mjs` accept `APP_URL`/`API_URL`; responsive manifest gains `invoices-list` and `invoice-settings`.
+- Result: all smoke areas pass except `stock` (low-stock estimate with an unconfirmed recipe: pre-existing SQLite Decimal sum issue, unrelated to GST); browser pass, money check and responsive pass.

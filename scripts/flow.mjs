@@ -38,11 +38,11 @@ import puppeteer from 'puppeteer-core';
 
 import { ensureLandingServer } from './lib/landing_server.mjs';
 
-const APP_URL = 'http://localhost:8081';
+const APP_URL = process.env.APP_URL ?? 'http://localhost:8081';
 // Must match mobile/src/config.ts's EXPO_PUBLIC_LANDING_URL default — the app itself decides where
 // "/" sends a signed-out visitor, this just has to be listening wherever that actually points.
 const LANDING_URL = 'http://localhost:8082';
-const API_BASE = 'http://127.0.0.1:8000/api/v1';
+const API_BASE = process.env.API_URL ?? 'http://127.0.0.1:8000/api/v1';
 const TIMEOUT = 15_000;
 const SCREEN_DIR = 'docs/screens/step8c';
 const STEP9_SCREEN_DIR = 'docs/screens/step9';
