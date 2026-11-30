@@ -55,8 +55,16 @@ export type SectorCopy = {
 
 const SECTOR_COPY = rawSectorCopy as unknown as Record<BusinessTypeValue, SectorCopy>;
 
+// Business types added in the admin reuse an existing type's wording (their ingredient template).
+const TEMPLATE_ALIAS: Record<string, BusinessTypeValue> = {
+  restaurant: 'restaurant_cafe',
+  cafe: 'restaurant_cafe',
+  home_stay: 'homestay',
+};
+
 export function sectorCopyFor(businessType: string): SectorCopy {
-  return SECTOR_COPY[businessType as BusinessTypeValue] ?? SECTOR_COPY.other;
+  const key = TEMPLATE_ALIAS[businessType] ?? businessType;
+  return SECTOR_COPY[key as BusinessTypeValue] ?? SECTOR_COPY.other;
 }
 
 /** The setup wizard's "ingredients should cost about X%" hint — the only sector-varying string

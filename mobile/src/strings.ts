@@ -1,5 +1,21 @@
 /** All user-facing text in one place — screens import from here, nothing is inline. */
 export const strings = {
+  // Step 89: the optional GST profile (signup and Bill settings).
+  gst: {
+    toggle: 'Include GST for invoicing',
+    toggleHelp: 'You can also set this later in Bill settings.',
+    nameLabel: 'Registered business name',
+    nameRequired: 'Enter the registered business name',
+    gstinLabel: 'GSTIN',
+    gstinHint: 'We check the format only.',
+    gstinInvalid: 'Enter a valid GSTIN',
+    composition: 'My business is under the GST composition scheme',
+    compositionHelp:
+      'Composition businesses cannot charge GST on bills. Your bills will be Bills of Supply.',
+    specified: 'Any room in my property was charged above 7,500 a night last year',
+    confirmRates: 'Please confirm GST rates with your accountant.',
+    typeLabel: 'Business type',
+  },
   // The ONE wording for a wrong phone or email, everywhere (forms/contact.ts is the rule).
   validation: {
     mobile: 'Enter a valid 10-digit mobile number',

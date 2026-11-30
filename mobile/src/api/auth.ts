@@ -20,6 +20,12 @@ export type SignupPayload = {
   password: string;
   email?: string;
   consent: boolean;
+  business_type?: string;
+  gst_enabled?: boolean;
+  gst_registered_name?: string;
+  gstin?: string;
+  gst_composition?: boolean;
+  gst_specified_premises?: boolean;
   utm_source?: string;
   utm_medium?: string;
   utm_campaign?: string;

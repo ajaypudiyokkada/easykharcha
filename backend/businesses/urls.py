@@ -5,6 +5,7 @@ from .team import TeamListCreateView, TeamMemberDetailView, TeamResetSecretView
 from .views import (
     BusinessCreateView,
     BusinessLogoView,
+    BusinessTypeListView,
     BusinessUpdateView,
     OnboardingCompleteView,
     OnboardingListView,
@@ -13,6 +14,7 @@ from .views import (
 )
 
 urlpatterns = [
+    path("business-types/", BusinessTypeListView.as_view(), name="business-types"),
     path("businesses/", BusinessCreateView.as_view(), name="business-create"),
     path("businesses/<int:business_id>/", BusinessUpdateView.as_view(), name="business-update"),
     path("businesses/<int:business_id>/logo/", BusinessLogoView.as_view(), name="business-logo"),

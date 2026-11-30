@@ -4,6 +4,7 @@ from decimal import Decimal
 from rest_framework import serializers
 
 from accounts.contact import MOBILE_MESSAGE, clean_mobile
+from businesses.gst import GSTIN_MESSAGE, clean_gstin, state_code_of
 from sales.service import business_today
 
 from .models import Invoice, InvoiceLine
@@ -168,7 +169,58 @@ class InvoiceSerializer(serializers.ModelSerializer):
         return obj.sale_date < business_today(obj.business) - timedelta(days=OLD_DATE_DAYS)
 
 
+GST_FIELDS = (
+    "gst_enabled",
+    "gst_registered_name",
+    "gst_composition",
+    "gst_specified_premises",
+    "gst_state_code",
+)
+
+
 class InvoiceSettingsSerializer(serializers.Serializer):
+    def validate_bill_gstin(self, value):
+        value = value.strip().upper()
+        # A GSTIN already saved (older free text) is left alone until it is changed.
+        current = getattr(self.context.get("current"), "bill_gstin", None)
+        if not value or value == current:
+            return value
+        cleaned = clean_gstin(value)
+        if cleaned is None:
+            raise serializers.ValidationError(GSTIN_MESSAGE)
+        return cleaned
+
+    def validate(self, attrs):
+        current = self.context.get("current")
+
+        def merged(name):
+            if name in attrs:
+                return attrs[name]
+            return getattr(current, name, "" if name != "gst_enabled" else False)
+
+        if "bill_gstin" in attrs:
+            attrs["gst_state_code"] = (
+                state_code_of(attrs["bill_gstin"])
+                if attrs["bill_gstin"] and clean_gstin(attrs["bill_gstin"])
+                else ""
+            )
+        if merged("gst_enabled"):
+            errors = {}
+            if clean_gstin(merged("bill_gstin")) is None:
+                errors["bill_gstin"] = GSTIN_MESSAGE
+            if not str(merged("gst_registered_name") or "").strip():
+                errors["gst_registered_name"] = "Enter the registered business name"
+            if errors:
+                raise serializers.ValidationError(errors)
+            attrs["gst_state_code"] = state_code_of(clean_gstin(merged("bill_gstin")))
+        return attrs
+
+    gst_enabled = serializers.BooleanField()
+    gst_registered_name = serializers.CharField(max_length=120, allow_blank=True)
+    gst_composition = serializers.BooleanField()
+    gst_specified_premises = serializers.BooleanField()
+    gst_state_code = serializers.CharField(read_only=True)
+
     def validate_bill_phone(self, value):
         value = value.strip()
         # A phone already saved keeps working untouched; only a CHANGED value goes through the rule.

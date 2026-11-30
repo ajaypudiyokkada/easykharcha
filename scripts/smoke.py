@@ -10289,6 +10289,49 @@ def check_admin_delete_flow() -> None:
         Business.objects.filter(created_by__email__endswith="@test.local").delete()
 
 
+def check_gst_rules() -> None:
+    """Step 89: the GSTIN validator and the GST rate resolver (reads the seeded GstRule table; no API)."""
+    from datetime import date
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    backend_dir = os.path.join(os.path.dirname(__file__), "..", "backend")
+    sys.path.insert(0, os.path.abspath(backend_dir))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    import django
+
+    django.setup()
+    from businesses.gst import clean_gstin, gstin_check_char, resolve_gst_rate
+
+    base = "29ABCDE1234F1Z"
+    good = base + gstin_check_char(base)
+    if clean_gstin(good) != good:
+        fail(f"gst: a GSTIN built with the checksum should be valid ({good})")
+    if clean_gstin(good.lower()) != good:
+        fail("gst: a lower-case GSTIN should be accepted and upper-cased")
+    wrong = good[:-1] + ("A" if good[-1] != "A" else "B")
+    if clean_gstin(wrong) is not None:
+        fail("gst: a bad checksum should be refused")
+    if clean_gstin("00" + good[2:]) is not None:
+        fail("gst: state code 00 should be refused")
+    on = date(2026, 11, 30)
+
+    def shop(kind, specified=False):
+        return SimpleNamespace(business_type=kind, settings=SimpleNamespace(gst_specified_premises=specified))
+
+    food = resolve_gst_rate(shop("cafe"), "food", on_date=on)
+    if food["rate_percent"] != Decimal("5.00") or food["sac_code"] != "996331" or food["cgst"] != Decimal("2.50"):
+        fail(f"gst: food should be 5% (SAC 996331, CGST 2.5), got {food}")
+    premises = resolve_gst_rate(shop("restaurant", True), "food", on_date=on)
+    if premises["rate_percent"] != Decimal("18.00"):
+        fail(f"gst: food at a specified premises should be 18%, got {premises}")
+    for rate, want in [(900, "0.00"), (1000, "0.00"), (3000, "5.00"), (7499, "5.00"), (7500, "18.00"), (8000, "18.00")]:
+        got = resolve_gst_rate(shop("home_stay"), "stay", rate, on)
+        if got["rate_percent"] != Decimal(want) or got["sac_code"] != "996311":
+            fail(f"gst: a stay at {rate} a night should be {want}%, got {got}")
+    print("OK — GSTIN checks (checksum, state, case) and the GST rates (food 5%, premises 18%, stay 0/5/18%) are right.")
+
+
 def check_contact_validation_flow() -> None:
     """Step 88: the shared phone and email rules on the server's endpoints: a pasted +91 number is saved
     as 10 digits, an email is saved lower-case, bad values get field-level errors, a customer phone on an
@@ -10850,6 +10893,7 @@ ALL_CHECKS = [
     check_stock_count_import_name_edit,
     check_stock_count_import_confirm,
     check_contact_validation_flow,
+    check_gst_rules,
 ]
 
 # One check can serve more than one area (e.g. check_sales_and_gap_flow is both "sales" and
@@ -10858,6 +10902,7 @@ ALL_CHECKS = [
 AREA_CHECKS: dict[str, list] = {
     # Step 88: the shared phone/email rules (also run with the invoice and onboarding areas).
     "contact": [check_contact_validation_flow],
+    "gst": [check_gst_rules],
     # Step 87: just the stock-sheet name matching / editing check (also part of "counts").
     "count_names": [check_stock_count_import_name_edit],
     "counts": [

@@ -4,7 +4,11 @@ import { Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { signup } from '../src/api/auth';
 import { ApiError } from '../src/api/client';
+import { fetchBusinessTypes, type BusinessTypeChoice } from '../src/api/businessTypes';
 import { cleanEmail, cleanMobile } from '../src/forms/contact';
+import { cleanGstin } from '../src/forms/gst';
+import { EMPTY_GST, GstFields, type GstValues } from '../src/gst/GstFields';
+import { Chip } from '../src/countImport/AddNewItemSheet';
 import { links } from '../src/config';
 import { strings } from '../src/strings';
 import { EmailField } from '../src/ui/EmailField';
@@ -35,6 +39,8 @@ type FieldErrors = {
   businessName?: string;
   mobile?: string;
   email?: string;
+  gstName?: string;
+  gstin?: string;
   password?: string;
   consent?: string;
 };
@@ -61,6 +67,15 @@ export default function Signup() {
   const [showLoginLink, setShowLoginLink] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitCount, setSubmitCount] = useState(0);
+  const [types, setTypes] = useState<BusinessTypeChoice[]>([]);
+  const [businessType, setBusinessType] = useState('');
+  const [gst, setGst] = useState<GstValues>(EMPTY_GST);
+
+  React.useEffect(() => {
+    fetchBusinessTypes()
+      .then(setTypes)
+      .catch(() => setTypes([]));
+  }, []);
 
   function validate(): FieldErrors {
     const errors: FieldErrors = {};
@@ -69,6 +84,10 @@ export default function Signup() {
     if (cleanMobile(mobile) === null) errors.mobile = strings.validation.mobile;
     if (email.trim() && cleanEmail(email) === null) errors.email = strings.validation.email;
     if (password.length < 8) errors.password = s.errors.passwordTooShort;
+    if (gst.enabled) {
+      if (!gst.name.trim()) errors.gstName = strings.gst.nameRequired;
+      if (cleanGstin(gst.gstin) === null) errors.gstin = strings.gst.gstinInvalid;
+    }
     if (!consent) errors.consent = s.errors.consentRequired;
     return errors;
   }
@@ -90,6 +109,16 @@ export default function Signup() {
         password,
         email: cleanEmail(email) ?? '',
         consent,
+        ...(businessType ? { business_type: businessType } : {}),
+        ...(gst.enabled
+          ? {
+              gst_enabled: true,
+              gst_registered_name: gst.name.trim(),
+              gstin: cleanGstin(gst.gstin) ?? '',
+              gst_composition: gst.composition,
+              gst_specified_premises: gst.specified,
+            }
+          : {}),
         utm_source: paramString(params.utm_source),
         utm_medium: paramString(params.utm_medium),
         utm_campaign: paramString(params.utm_campaign),
@@ -188,6 +217,29 @@ export default function Signup() {
         error={fieldErrors.email}
       />
 
+      {types.length > 0 ? (
+        <View style={styles.field}>
+          <Small>{strings.gst.typeLabel}</Small>
+          <View style={styles.typeRow}>
+            {types.map((option) => (
+              <Chip
+                key={option.key}
+                label={option.label}
+                active={businessType === option.key}
+                onPress={() => setBusinessType(businessType === option.key ? '' : option.key)}
+              />
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      <GstFields
+        value={gst}
+        onChange={(patch) => setGst((current) => ({ ...current, ...patch }))}
+        errors={{ name: fieldErrors.gstName, gstin: fieldErrors.gstin }}
+        hasStay={types.find((option) => option.key === businessType)?.has_stay ?? false}
+      />
+
       <View style={styles.field}>
         <Checkbox checked={consent} onChange={setConsent} title={s.consentLabel} />
         {fieldErrors.consent ? (
@@ -239,6 +291,11 @@ function LegalLink({ label, url }: { label: string; url: string }) {
 }
 
 const styles = StyleSheet.create({
+  typeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
   wordmark: {
     marginBottom: spacing.sm,
   },

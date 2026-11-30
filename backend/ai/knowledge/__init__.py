@@ -50,6 +50,12 @@ EMPTY_LIBRARY: dict = {
 def load_library(sector: str) -> dict:
     path = _KNOWLEDGE_DIR / f"{sector}.json"
     if not path.exists():
+        # A business type added in the admin uses another type's list (its ingredient_template).
+        from businesses.gst import template_for
+
+        template = template_for(sector)
+        path = _KNOWLEDGE_DIR / f"{template}.json"
+    if not path.exists():
         return {**EMPTY_LIBRARY, "sector": sector}
     data = json.loads(path.read_text(encoding="utf-8"))
     return {**EMPTY_LIBRARY, **data}

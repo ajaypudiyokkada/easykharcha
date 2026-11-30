@@ -24,13 +24,67 @@ class BusinessType(models.TextChoices):
     OTHER = "other", "Other"
 
 
+class BusinessTypeOption(models.Model):
+    """Step 89: the business types offered at signup, editable in the Django admin (no release needed).
+    `active` = shown to new signups; inactive rows exist so existing businesses keep working."""
+
+    key = models.SlugField(max_length=32, unique=True)
+    label = models.CharField(max_length=80)
+    active = models.BooleanField(default=True)
+    sort_order = models.PositiveSmallIntegerField(default=100)
+    # Which ingredient / sector list the type uses (a key the app already knows).
+    ingredient_template = models.CharField(max_length=32, default="restaurant_cafe")
+    has_stay = models.BooleanField(default=False)
+    notes = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+
+    def __str__(self) -> str:
+        return self.label
+
+
+class GstTaxClass(models.TextChoices):
+    FOOD = "food", "Food / restaurant service"
+    STAY = "stay", "Accommodation"
+
+
+class GstRule(models.Model):
+    """Step 89: the GST rate table, editable in the Django admin so a rate change needs no release.
+    Read by businesses/gst.py's resolve_gst_rate. Always confirm rates with an accountant."""
+
+    business_type = models.CharField(
+        max_length=32, blank=True, default="", help_text="Blank = applies to every business type."
+    )
+    tax_class = models.CharField(max_length=10, choices=GstTaxClass.choices)
+    # Stay slabs, per night. Bounds are optional; each has an inclusive/exclusive switch.
+    min_unit_rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    min_inclusive = models.BooleanField(default=True)
+    max_unit_rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    max_inclusive = models.BooleanField(default=False)
+    rate_percent = models.DecimalField(max_digits=5, decimal_places=2)
+    itc_allowed = models.BooleanField(default=False, help_text="Information only.")
+    sac_code = models.CharField(max_length=10, blank=True, default="")
+    # Food only: used only when the business is flagged as a specified premises.
+    requires_specified_premises = models.BooleanField(default=False)
+    effective_from = models.DateField()
+    effective_to = models.DateField(null=True, blank=True)
+    note = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["tax_class", "business_type", "min_unit_rate", "-effective_from"]
+
+    def __str__(self) -> str:
+        return f"{self.tax_class} {self.rate_percent}% ({self.business_type or 'all types'})"
+
+
 class Business(models.Model):
     name = models.CharField(max_length=120)
     # Blank until the onboarding wizard's first step fills them in — Step F2 creates the Business
     # itself at signup, with only its name known yet.
-    business_type = models.CharField(
-        max_length=32, choices=BusinessType.choices, blank=True, default=""
-    )
+    # A key of BusinessTypeOption (the admin-controlled list). No `choices` here: existing businesses
+    # keep whatever type they have even when it is no longer offered at signup.
+    business_type = models.CharField(max_length=32, blank=True, default="")
     city = models.CharField(max_length=120, blank=True, default="")
     pincode = models.CharField(max_length=6, blank=True)
     state = models.CharField(max_length=64, blank=True)
@@ -158,6 +212,12 @@ class BusinessSettings(models.Model):
     invoice_tax_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     bill_address = models.CharField(max_length=240, blank=True, default="")
     bill_phone = models.CharField(max_length=20, blank=True, default="")
+    # Step 89: the GST profile. `bill_gstin` above IS the business's GSTIN (reused, not duplicated).
+    gst_enabled = models.BooleanField(default=False)
+    gst_registered_name = models.CharField(max_length=120, blank=True, default="")
+    gst_state_code = models.CharField(max_length=2, blank=True, default="")
+    gst_composition = models.BooleanField(default=False)
+    gst_specified_premises = models.BooleanField(default=False)
     bill_gstin = models.CharField(max_length=20, blank=True, default="")
 
     def __str__(self) -> str:

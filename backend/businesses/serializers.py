@@ -8,13 +8,13 @@ from .colour import white_text_contrast
 from .models import (
     SKIPPABLE_ONBOARDING_STEPS,
     Business,
-    BusinessType,
     OnboardingPath,
     OnboardingProgress,
     OnboardingStepStatus,
     hex_colour_validator,
 )
 from .permissions import permissions_for
+from .types import active_type_keys
 
 
 def validate_brand_colour(value: str) -> str:
@@ -73,9 +73,17 @@ def validate_pincode_location(attrs: dict, instance: Business | None) -> dict:
     return attrs
 
 
+def _check_offered_type(value: str, current: str = "") -> str:
+    """Only types offered at signup (BusinessTypeOption.active) can be chosen; a business keeps the
+    type it already has even when it is no longer offered."""
+    if value == current or value in active_type_keys():
+        return value
+    raise serializers.ValidationError("Choose one of the business types shown.")
+
+
 class BusinessCreateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=120)
-    business_type = serializers.ChoiceField(choices=BusinessType.choices)
+    business_type = serializers.CharField(max_length=32)
     city = serializers.CharField(max_length=120)
     pincode = serializers.CharField(max_length=6, required=False, allow_blank=True, default="")
     state = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
@@ -83,13 +91,20 @@ class BusinessCreateSerializer(serializers.Serializer):
     # Write-only: bypasses the pincode/city/state cross-check below, never a model field.
     manual_location = serializers.BooleanField(required=False, write_only=True, default=False)
 
+    def validate_business_type(self, value: str) -> str:
+        return _check_offered_type(value)
+
     def validate(self, attrs: dict) -> dict:
         return validate_pincode_location(attrs, None)
 
 
 class BusinessUpdateSerializer(serializers.Serializer):
+    def validate_business_type(self, value: str) -> str:
+        current = getattr(self.instance, "business_type", "") if self.instance else ""
+        return _check_offered_type(value, current)
+
     name = serializers.CharField(max_length=120, required=False)
-    business_type = serializers.ChoiceField(choices=BusinessType.choices, required=False)
+    business_type = serializers.CharField(max_length=32, required=False)
     city = serializers.CharField(max_length=120, required=False)
     pincode = serializers.CharField(max_length=6, required=False, allow_blank=True)
     state = serializers.CharField(max_length=64, required=False, allow_blank=True)

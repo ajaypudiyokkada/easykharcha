@@ -11,7 +11,7 @@ from sales.models import Sale
 from stock.models import SellItem, StockItem
 from wastage.models import WastageEntry
 
-from .models import Access, Business
+from .models import Access, Business, BusinessTypeOption, GstRule
 
 ACTION_CHECKBOX_NAME = admin.helpers.ACTION_CHECKBOX_NAME
 
@@ -114,3 +114,27 @@ class AccessAdmin(admin.ModelAdmin):
     list_filter = ("role",)
     search_fields = ("user__mobile", "user__name", "business__name")
     readonly_fields = ("created_at",)
+
+
+@admin.register(BusinessTypeOption)
+class BusinessTypeOptionAdmin(admin.ModelAdmin):
+    list_display = ("label", "key", "active", "sort_order", "ingredient_template", "has_stay")
+    list_editable = ("active", "sort_order")
+    ordering = ("sort_order", "id")
+
+
+@admin.register(GstRule)
+class GstRuleAdmin(admin.ModelAdmin):
+    list_display = (
+        "tax_class",
+        "business_type",
+        "min_unit_rate",
+        "max_unit_rate",
+        "rate_percent",
+        "itc_allowed",
+        "requires_specified_premises",
+        "sac_code",
+        "effective_from",
+        "effective_to",
+    )
+    list_filter = ("tax_class", "business_type")

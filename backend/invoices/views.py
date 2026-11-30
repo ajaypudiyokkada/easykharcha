@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from audit.log import jsonable, log_action
+from businesses.access import owner_access_or_403
 from businesses.models import Business
 from businesses.permissions import require_permission
 
@@ -23,7 +24,7 @@ from .models import (
     StoredImageKind,
 )
 from .payment import mark_paid, mark_unpaid
-from .serializers import InvoiceSerializer, InvoiceSettingsSerializer
+from .serializers import GST_FIELDS, InvoiceSerializer, InvoiceSettingsSerializer
 from .service import create_invoice, void_invoice
 
 PAGE_SIZE = 50
@@ -121,9 +122,15 @@ class InvoiceSettingsView(APIView):
         serializer = InvoiceSettingsSerializer(
             data=request.data,
             partial=True,
-            context={"current_bill_phone": business.settings.bill_phone},
+            context={
+                "current_bill_phone": business.settings.bill_phone,
+                "current": business.settings,
+            },
         )
         serializer.is_valid(raise_exception=True)
+        # GST details are the Owner's to change.
+        if any(f in request.data for f in ("bill_gstin", *GST_FIELDS)):
+            owner_access_or_403(business, request.user)
         row = business.settings
         changed = list(serializer.validated_data)
         before = {f: jsonable(getattr(row, f)) for f in changed}
