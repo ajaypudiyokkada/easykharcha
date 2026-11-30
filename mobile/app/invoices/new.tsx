@@ -755,41 +755,43 @@ function LineCard({
   onStep: (delta: number) => void;
   onRemove: () => void;
 }) {
-  const problem = errors?.quantity ?? errors?.rate;
   return (
-    <View style={[styles.compact, problem ? styles.compactError : null]}>
-      <View style={styles.compactTop}>
-        <Body style={[styles.lineName, styles.flex]} numberOfLines={1}>
-          {line.name}
-        </Body>
-        <Body style={styles.lineName}>{formatPaise(amount)}</Body>
+    <View style={styles.compact}>
+      <Body style={styles.lineName} numberOfLines={1}>
+        {line.name}
+      </Body>
+      <View style={styles.compactBlock}>
+        <Small style={styles.compactLabel}>{s.quantityLabel}</Small>
+        <View style={styles.compactControls}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={s.decrease}
+            onPress={() => onStep(-1)}
+            style={styles.compactStep}
+          >
+            <Icon name="minus" size={18} colour={colours.primary} />
+          </Pressable>
+          <TextInput
+            accessibilityLabel={`${s.quantityLabel} ${line.name}`}
+            value={line.quantity}
+            onChangeText={(text) => onQuantity(text.replace(/[^0-9]/g, ''))}
+            keyboardType="number-pad"
+            maxLength={6}
+            style={[styles.compactQty, errors?.quantity ? styles.compactInputError : null]}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={s.increase}
+            onPress={() => onStep(1)}
+            style={styles.compactStep}
+          >
+            <Icon name="plus" size={18} colour={colours.primary} />
+          </Pressable>
+        </View>
+        {errors?.quantity ? <Small style={styles.errorText}>{errors.quantity}</Small> : null}
       </View>
-      <View style={styles.compactControls}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={s.decrease}
-          onPress={() => onStep(-1)}
-          style={styles.compactStep}
-        >
-          <Icon name="minus" size={18} colour={colours.primary} />
-        </Pressable>
-        <TextInput
-          accessibilityLabel={`${s.quantityLabel} ${line.name}`}
-          value={line.quantity}
-          onChangeText={(text) => onQuantity(text.replace(/[^0-9]/g, ''))}
-          keyboardType="number-pad"
-          maxLength={6}
-          style={[styles.compactQty, errors?.quantity ? styles.compactInputError : null]}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={s.increase}
-          onPress={() => onStep(1)}
-          style={styles.compactStep}
-        >
-          <Icon name="plus" size={18} colour={colours.primary} />
-        </Pressable>
-        <Small style={styles.muted}>×</Small>
+      <View style={styles.compactBlock}>
+        <Small style={styles.compactLabel}>{s.rateLabel}</Small>
         <View style={[styles.compactRate, errors?.rate ? styles.compactInputError : null]}>
           <Small style={styles.muted}>₹</Small>
           <TextInput
@@ -801,16 +803,22 @@ function LineCard({
             style={styles.compactRateInput}
           />
         </View>
+        {errors?.rate ? <Small style={styles.errorText}>{errors.rate}</Small> : null}
+      </View>
+      <View style={styles.compactBottom}>
+        <Small style={styles.muted}>{s.lineAmount}</Small>
+        <Body style={[styles.lineName, styles.flex]}>{formatPaise(amount)}</Body>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={s.removeItem}
           onPress={onRemove}
-          style={styles.compactStep}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          style={styles.compactRemove}
         >
           <Icon name="delete" size={18} colour={colours.danger} />
+          <Small style={styles.removeText}>{s.removeItem}</Small>
         </Pressable>
       </View>
-      {problem ? <Small style={styles.errorText}>{problem}</Small> : null}
     </View>
   );
 }
@@ -893,18 +901,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sectionTitle: { fontFamily: fonts.bodyExtraBold },
+  // Item card, ~208px: 12 pad + 22 name + 8 + 13 label + 40 stepper + 8 + 13 label + 40 rate + 8 +
+  // 24 bottom row + 12 pad (+ 4 border).
   compact: {
     borderWidth: 2,
     borderColor: colours.mint,
     borderRadius: radii.md,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    gap: spacing.xs,
+    padding: spacing.md,
+    gap: spacing.sm,
     backgroundColor: colours.card,
   },
-  compactError: { borderColor: colours.danger },
-  compactTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  compactControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  compactBlock: { gap: 0 },
+  compactLabel: { color: colours.muted, fontSize: type.xs, lineHeight: 13 },
+  compactControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   compactStep: {
     width: 40,
     height: 40,
@@ -914,7 +923,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   compactQty: {
-    width: 44,
+    width: 64,
     height: 40,
     textAlign: 'center',
     borderWidth: 2,
@@ -927,13 +936,11 @@ const styles = StyleSheet.create({
     padding: 0,
   },
   compactRate: {
-    flex: 1,
-    minWidth: 56,
-    maxWidth: 90,
     height: 40,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.xs,
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
     borderWidth: 2,
     borderColor: colours.mint,
     borderRadius: radii.md,
@@ -949,6 +956,14 @@ const styles = StyleSheet.create({
     padding: 0,
   },
   compactInputError: { borderColor: colours.danger },
+  compactBottom: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, height: 24 },
+  compactRemove: {
+    height: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingLeft: spacing.sm,
+  },
   undoBar: {
     flexDirection: 'row',
     alignItems: 'center',
