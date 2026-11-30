@@ -30,7 +30,7 @@ function load(name) {
   const module = { exports: {} };
   cache.set(name, module);
   const localRequire = (id) =>
-    id.startsWith("./") ? load(id.slice(2)) : require(id);
+    id.startsWith("./") ? load(id.slice(2)) : id.startsWith("../") ? load(id) : require(id);
   vm.runInThisContext(
     `(function (exports, require, module) { ${outputText}\n})`,
   )(module.exports, localRequire, module);
@@ -183,6 +183,32 @@ if (!buildReceiptLines(full, invoice).some((r) => r === "Payment: Paid by UPI"))
 
 if (/tax invoice/i.test(buildBillText(full, invoice)))
   failures.push('the bill must never say "tax invoice"');
+
+// Step 91: a GST document reads seller, title, number/date, items, taxable, CGST, SGST, total, SAC.
+const gstInvoice = {
+  ...invoice,
+  document_type: "tax_invoice",
+  gst_number: "INV/26-27/000001",
+  seller_name: "Gst Biz Pvt Ltd",
+  seller_gstin: "29ABCDE1234F1ZW",
+  seller_address: "1 Main Road",
+  subtotal: "1000.00",
+  tax_amount: "50.00",
+  total: "1050.00",
+  tax_summary: [{ rate: "5.00", taxable: "1000.00", cgst: "25.00", sgst: "25.00" }],
+  lines: invoice.lines.map((l) => ({ ...l, sac_code: "996331" })),
+};
+const gstText = buildBillText(full, gstInvoice);
+const order = ["Gst Biz Pvt Ltd", "GSTIN:", "1 Main Road", "TAX INVOICE", "INV/26-27/000001", "Taxable value", "CGST 2.5%", "SGST 2.5%", "Total:", "SAC 996331"];
+let at = -1;
+for (const part of order) {
+  const next = gstText.indexOf(part, at + 1);
+  if (next < 0 || next < at) failures.push(`GST text is missing or misordered: ${part}`);
+  else at = next;
+}
+const bos = buildBillText(full, { ...gstInvoice, document_type: "bill_of_supply", tax_summary: [], legal_note: "" });
+if (!bos.includes("BILL OF SUPPLY") || !bos.includes("Composition taxable person"))
+  failures.push("a bill of supply needs its title and the composition wording");
 
 if (failures.length) {
   console.error("check_bill_text FAILED:\n" + failures.join("\n\n"));

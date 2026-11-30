@@ -4,6 +4,7 @@
  * the invoice itself charged tax (its own stored amount, never today's setting).
  * `scripts/check_bill_text.mjs` pins the exact output. */
 
+import { strings } from '../strings';
 import { formatPaise, parseScaled } from './money';
 
 export type BillBusiness = {
@@ -23,7 +24,21 @@ export type BillInvoice = {
   total: string;
   payment_status: 'paid' | 'unpaid';
   payment_mode: string;
-  lines: { name: string; quantity: string | null; rate: string | null; amount: string | null }[];
+  lines: {
+    name: string;
+    quantity: string | null;
+    rate: string | null;
+    amount: string | null;
+    sac_code?: string;
+  }[];
+  /** Step 90: the GST snapshot; absent on a customer bill. */
+  document_type?: 'customer_bill' | 'tax_invoice' | 'bill_of_supply';
+  gst_number?: string;
+  seller_name?: string;
+  seller_gstin?: string;
+  seller_address?: string;
+  tax_summary?: { rate: string; taxable: string; cgst: string; sgst: string }[];
+  legal_note?: string;
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -68,7 +83,63 @@ function headerLines(business: BillBusiness): string[] {
   return lines.filter(Boolean);
 }
 
+const g = strings.gstInvoice;
+
+function isGst(invoice: BillInvoice): boolean {
+  return invoice.document_type === 'tax_invoice' || invoice.document_type === 'bill_of_supply';
+}
+
+/** A GST document's header: the seller's registered name, GSTIN, address and phone. */
+function gstHeader(business: BillBusiness, invoice: BillInvoice): string[] {
+  const lines = [(invoice.seller_name || business.name).trim()];
+  if (invoice.seller_gstin) lines.push(g.gstin(invoice.seller_gstin));
+  if (invoice.seller_address?.trim()) lines.push(invoice.seller_address.trim());
+  if (business.phone.trim()) lines.push(business.phone.trim());
+  return lines.filter(Boolean);
+}
+
+function gstTitle(invoice: BillInvoice): string {
+  return invoice.document_type === 'bill_of_supply' ? g.billOfSupplyUpper : g.taxInvoiceUpper;
+}
+
+/** The SAC code once ("SAC 996331") when every line shares one. */
+function sacOnce(invoice: BillInvoice): string | null {
+  const codes = [...new Set(invoice.lines.map((l) => l.sac_code).filter(Boolean))];
+  return codes.length === 1 ? g.sac(codes[0] as string) : null;
+}
+
+/** The WhatsApp text of a GST document, in the order a tax invoice reads: seller, title, number and
+ * date, items, taxable value, CGST, SGST, total, SAC, and the composition wording on a bill of supply. */
+function buildGstBillLines(business: BillBusiness, invoice: BillInvoice): string[] {
+  const lines = [
+    ...gstHeader(business, invoice),
+    gstTitle(invoice),
+    `Number: ${invoice.gst_number}`,
+    `Date: ${billDate(invoice.sale_date)}`,
+  ];
+  for (const line of invoice.lines) {
+    lines.push(line.name);
+    lines.push(`${quantity(line.quantity)} × ${money(line.rate)} = ${money(line.amount)}`);
+  }
+  for (const group of invoice.tax_summary ?? []) {
+    const rate = String(Number(group.rate) / 2);
+    lines.push(`${g.taxableValue}: ${money(group.taxable)}`);
+    lines.push(`${g.cgst(rate)}: ${money(group.cgst)}`);
+    lines.push(`${g.sgst(rate)}: ${money(group.sgst)}`);
+  }
+  lines.push(`Total: ${money(invoice.total)}`);
+  const sac = sacOnce(invoice);
+  if (sac) lines.push(sac);
+  if (invoice.document_type === 'bill_of_supply') {
+    lines.push(invoice.legal_note || g.compositionNote);
+  }
+  lines.push(paymentLine(invoice));
+  lines.push('Thank you.');
+  return lines;
+}
+
 export function buildBillLines(business: BillBusiness, invoice: BillInvoice): string[] {
+  if (isGst(invoice)) return buildGstBillLines(business, invoice);
   const lines = [
     ...headerLines(business),
     `Invoice: ${invoice.number}`,
@@ -125,6 +196,7 @@ export function buildReceiptLines(
   invoice: BillInvoice,
   width = 32,
 ): string[] {
+  if (isGst(invoice)) return buildGstReceiptLines(business, invoice, width);
   const rule = '-'.repeat(width);
   const lines: string[] = [];
   const header = headerLines(business);
@@ -149,6 +221,47 @@ export function buildReceiptLines(
   }
   lines.push(leftRight('TOTAL', money(invoice.total), width));
   lines.push(rule);
+  for (const row of wrap(paymentLine(invoice), width)) lines.push(row);
+  lines.push(center('Thank you.', width));
+  return lines;
+}
+
+/** The 58mm print of a GST document: the same content and order as the WhatsApp text. */
+function buildGstReceiptLines(
+  business: BillBusiness,
+  invoice: BillInvoice,
+  width: number,
+): string[] {
+  const rule = '-'.repeat(width);
+  const lines: string[] = [];
+  for (const text of gstHeader(business, invoice)) {
+    for (const row of wrap(text, width)) lines.push(center(row, width));
+  }
+  lines.push(rule);
+  lines.push(center(gstTitle(invoice), width));
+  lines.push(`Number: ${invoice.gst_number}`);
+  lines.push(`Date: ${billDate(invoice.sale_date)}`);
+  lines.push(rule);
+  for (const line of invoice.lines) {
+    for (const row of wrap(line.name, width)) lines.push(row);
+    lines.push(
+      leftRight(`${quantity(line.quantity)} × ${money(line.rate)}`, money(line.amount), width),
+    );
+  }
+  lines.push(rule);
+  for (const group of invoice.tax_summary ?? []) {
+    const rate = String(Number(group.rate) / 2);
+    lines.push(leftRight(g.taxableValue, money(group.taxable), width));
+    lines.push(leftRight(g.cgst(rate), money(group.cgst), width));
+    lines.push(leftRight(g.sgst(rate), money(group.sgst), width));
+  }
+  lines.push(leftRight('TOTAL', money(invoice.total), width));
+  lines.push(rule);
+  const sac = sacOnce(invoice);
+  if (sac) lines.push(sac);
+  if (invoice.document_type === 'bill_of_supply') {
+    for (const row of wrap(invoice.legal_note || g.compositionNote, width)) lines.push(row);
+  }
   for (const row of wrap(paymentLine(invoice), width)) lines.push(row);
   lines.push(center('Thank you.', width));
   return lines;

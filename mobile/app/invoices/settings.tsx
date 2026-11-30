@@ -10,7 +10,7 @@ import { cleanGstin, sanitizeGstinInput } from '../../src/forms/gst';
 import { GstFields } from '../../src/gst/GstFields';
 import { parseScaled } from '../../src/invoices/money';
 import { strings } from '../../src/strings';
-import { colours, radii, spacing } from '../../src/theme/tokens';
+import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
   Banner,
   Body,
@@ -65,6 +65,7 @@ export default function InvoiceSettingsScreen() {
   const [gstComposition, setGstComposition] = useState(false);
   const [gstSpecified, setGstSpecified] = useState(false);
   const savedGstin = useRef('');
+  const [gstMode, setGstMode] = useState<'off' | 'tax_invoice' | 'bill_of_supply'>('off');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -82,6 +83,7 @@ export default function InvoiceSettingsScreen() {
         setGstin(row.bill_gstin);
         savedGstin.current = row.bill_gstin;
         setGstEnabled(row.gst_enabled);
+        setGstMode(row.gst_mode ?? 'off');
         setGstName(row.gst_registered_name);
         setGstComposition(row.gst_composition);
         setGstSpecified(row.gst_specified_premises);
@@ -189,31 +191,44 @@ export default function InvoiceSettingsScreen() {
         {saveFailed ? <Banner kind="error">{s.saveFailed}</Banner> : null}
         {saved ? <Banner kind="success">{s.saved}</Banner> : null}
 
-        <Toggle
-          value={taxEnabled}
-          onChange={(value) => {
-            setTaxEnabled(value);
-            setSaved(false);
-          }}
-          title={s.taxToggle}
-          helpText={s.taxToggleHelp}
-        />
-        {taxEnabled ? (
+        {gstMode !== 'off' ? (
+          <View style={styles.gstOn}>
+            <Body style={styles.gstOnTitle}>{strings.gstInvoice.gstOn}</Body>
+            <Small style={styles.muted}>
+              {strings.gstInvoice.gstOnSeller(gstName, savedGstin.current)}
+            </Small>
+            <Small style={styles.muted}>{strings.gstInvoice.gstOnBody}</Small>
+            <Small style={styles.muted}>{strings.gstInvoice.gstDetailsLink}</Small>
+          </View>
+        ) : (
           <>
-            <TextField
-              label={s.taxRate}
-              value={taxRate}
-              onChangeText={(text) => {
-                setTaxRate(text.replace(/[^0-9.]/g, ''));
+            <Toggle
+              value={taxEnabled}
+              onChange={(value) => {
+                setTaxEnabled(value);
                 setSaved(false);
               }}
-              keyboardType="decimal-pad"
-              maxLength={6}
-              error={errors.rate}
+              title={s.taxToggle}
+              helpText={s.taxToggleHelp}
             />
-            <Small style={styles.muted}>{s.taxNote}</Small>
+            {taxEnabled ? (
+              <>
+                <TextField
+                  label={s.taxRate}
+                  value={taxRate}
+                  onChangeText={(text) => {
+                    setTaxRate(text.replace(/[^0-9.]/g, ''));
+                    setSaved(false);
+                  }}
+                  keyboardType="decimal-pad"
+                  maxLength={6}
+                  error={errors.rate}
+                />
+                <Small style={styles.muted}>{s.taxNote}</Small>
+              </>
+            ) : null}
           </>
-        ) : null}
+        )}
 
         <TextField
           label={s.address}
@@ -274,6 +289,8 @@ export default function InvoiceSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  gstOn: { gap: spacing.xs },
+  gstOnTitle: { fontFamily: fonts.bodyExtraBold },
   loading: {
     flex: 1,
     alignItems: 'center',
