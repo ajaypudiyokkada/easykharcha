@@ -72,6 +72,31 @@ class StoredImage(models.Model):
         return f"{self.kind} {self.id} (business {self.business_id})"
 
 
+class DocumentType(models.TextChoices):
+    CUSTOMER_BILL = "customer_bill", "Customer bill"
+    TAX_INVOICE = "tax_invoice", "Tax invoice"
+    BILL_OF_SUPPLY = "bill_of_supply", "Bill of supply"
+
+
+class GstInvoiceSequence(models.Model):
+    """Step 90: the GST-compliant number series: one row per business, document type and financial year
+    (1 April to 31 March). Locked with select_for_update in the same transaction as the invoice, so
+    numbers are consecutive with no gaps and a voided invoice's number is never handed out again."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="gst_sequences")
+    document_type = models.CharField(max_length=14, choices=DocumentType.choices)
+    financial_year = models.CharField(max_length=5)  # "26-27"
+    last_number = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "document_type", "financial_year"],
+                name="unique_gst_sequence",
+            )
+        ]
+
+
 class InvoiceSequence(models.Model):
     """One row per business holding the last number handed out. Locked with select_for_update inside
     the same transaction that saves the invoice (invoices/service.py), so a failed save rolls the
@@ -149,6 +174,19 @@ class Invoice(models.Model):
     )
     discount_total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     tax_lines = models.JSONField(default=list, blank=True)
+    # Step 90: what kind of document this is, its GST-compliant number (<= 16 characters, separate
+    # from the internal `number`) and a snapshot of the seller and the tax, so a later rate or profile
+    # change never alters an old invoice.
+    document_type = models.CharField(
+        max_length=14, choices=DocumentType.choices, default=DocumentType.CUSTOMER_BILL
+    )
+    gst_number = models.CharField(max_length=16, blank=True, default="")
+    seller_name = models.CharField(max_length=120, blank=True, default="")
+    seller_gstin = models.CharField(max_length=20, blank=True, default="")
+    seller_state_code = models.CharField(max_length=2, blank=True, default="")
+    seller_address = models.CharField(max_length=240, blank=True, default="")
+    tax_summary = models.JSONField(default=list, blank=True)
+    legal_note = models.CharField(max_length=200, blank=True, default="")
     round_off = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     # True when the owner left some bill lines out ("skip").
     partly_recorded = models.BooleanField(default=False)
@@ -163,6 +201,11 @@ class Invoice(models.Model):
             # NULLs never collide, so invoices saved without a key are unaffected.
             models.UniqueConstraint(
                 fields=["business", "idempotency_key"], name="unique_invoice_idempotency_key"
+            ),
+            models.UniqueConstraint(
+                fields=["business", "document_type", "gst_number"],
+                condition=~models.Q(gst_number=""),
+                name="unique_invoice_gst_number",
             ),
         ]
 
@@ -197,6 +240,9 @@ class InvoiceLine(models.Model):
         Sale, on_delete=models.PROTECT, null=True, blank=True, related_name="invoice_line"
     )
     position = models.PositiveSmallIntegerField(default=0)
+    # Step 90: the GST rate and SAC code this line was billed at (null on a customer bill).
+    gst_rate = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    sac_code = models.CharField(max_length=10, blank=True, default="")
 
     class Meta:
         ordering = ("position", "id")

@@ -9,8 +9,10 @@ from rest_framework.views import APIView
 
 from audit.log import jsonable, log_action
 from businesses.access import owner_access_or_403
+from businesses.gst import resolve_gst_rate
 from businesses.models import Business
 from businesses.permissions import require_permission
+from sales.service import business_today
 
 from .exceptions import InvoiceValidationError, ProofNotAvailable, ProofRemoved
 from .images import absolute_path, store_image
@@ -25,7 +27,7 @@ from .models import (
 )
 from .payment import mark_paid, mark_unpaid
 from .serializers import GST_FIELDS, InvoiceSerializer, InvoiceSettingsSerializer
-from .service import create_invoice, void_invoice
+from .service import COMPOSITION_NOTE, create_invoice, void_invoice
 
 PAGE_SIZE = 50
 SETTINGS_FIELDS = tuple(InvoiceSettingsSerializer().fields)
@@ -148,7 +150,9 @@ class InvoiceSettingsView(APIView):
 
     @staticmethod
     def _data(row) -> dict:
-        return InvoiceSettingsSerializer({f: getattr(row, f) for f in SETTINGS_FIELDS}).data
+        data = dict(InvoiceSettingsSerializer({f: getattr(row, f) for f in SETTINGS_FIELDS}).data)
+        data.update(gst_preview(row))
+        return data
 
 
 class PaymentProofUploadView(APIView):
@@ -257,3 +261,29 @@ class InvoiceBillPhotoView(APIView):
         response["Cache-Control"] = "private, no-store"
         response["X-Content-Type-Options"] = "nosniff"
         return response
+
+
+def gst_preview(row) -> dict:
+    """What a client needs to preview totals: which kind of document a new bill will be, today's
+    resolved food rate, the composition wording and the seller's legal details. The server stays the
+    judge of the final numbers."""
+    business = row.business
+    if not row.gst_enabled:
+        mode, rate = "off", None
+    elif row.gst_composition:
+        mode, rate = "bill_of_supply", None
+    else:
+        mode = "tax_invoice"
+        resolved = resolve_gst_rate(business, "food", None, business_today(business))
+        rate = resolved["rate_percent"]
+    return {
+        "gst_mode": mode,
+        "gst_food_rate": str(rate) if rate is not None else None,
+        "composition_note": COMPOSITION_NOTE if mode == "bill_of_supply" else "",
+        "seller": {
+            "name": row.gst_registered_name,
+            "gstin": row.bill_gstin,
+            "state_code": row.gst_state_code,
+            "address": row.bill_address,
+        },
+    }

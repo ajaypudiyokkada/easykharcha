@@ -72,6 +72,8 @@ class InvoiceLineSerializer(serializers.ModelSerializer):
             "rate",
             "amount",
             "recorded_amount",
+            "gst_rate",
+            "sac_code",
             "sale",
         )
 
@@ -121,6 +123,14 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "discount_total",
             "tax_lines",
             "round_off",
+            "document_type",
+            "gst_number",
+            "seller_name",
+            "seller_gstin",
+            "seller_state_code",
+            "seller_address",
+            "tax_summary",
+            "legal_note",
             "bill_photo_available",
             "bill_photo_removed",
             "lines",
