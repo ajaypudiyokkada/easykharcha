@@ -9,12 +9,20 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from audit.log import log_action
+from businesses.gst import resolve_gst_rate
 from businesses.models import Business
 from sales.models import Sale, SaleSource
 from sales.service import MAX_LINES, business_today, record_sales, row_errors_from
 
-from .exceptions import InvoiceValidationError
-from .models import Invoice, InvoiceLine, InvoiceSequence, InvoiceStatus
+from .exceptions import GstRateMissing, GstSetupIncomplete, InvoiceValidationError
+from .models import (
+    DocumentType,
+    GstInvoiceSequence,
+    Invoice,
+    InvoiceLine,
+    InvoiceSequence,
+    InvoiceStatus,
+)
 from .payment import log_paid, paid_fields, parse_payment
 from .serializers import InvoiceCreateSerializer, InvoiceLineInputSerializer
 
@@ -85,6 +93,37 @@ def _clean_lines(business: Business, raw_lines) -> tuple[list[dict], list[dict],
     return cleaned, row_errors, {}
 
 
+COMPOSITION_NOTE = "Composition taxable person, not eligible to collect tax on supplies"
+GST_NUMBER_MAX = 16
+_GST_PREFIX = {DocumentType.TAX_INVOICE: "INV", DocumentType.BILL_OF_SUPPLY: "BOS"}
+
+
+def financial_year(day) -> str:
+    """ "26-27" for any date from 1 April 2026 to 31 March 2027."""
+    start = day.year if day.month >= 4 else day.year - 1
+    return f"{start % 100:02d}-{(start + 1) % 100:02d}"
+
+
+def _next_gst_number(business: Business, document_type: str, day) -> str:
+    """INV/26-27/000001 or BOS/26-27/000001: consecutive per business, document type and financial
+    year; taken inside the invoice's own transaction so a failed save burns no number."""
+    year = financial_year(day)
+    GstInvoiceSequence.objects.get_or_create(
+        business=business, document_type=document_type, financial_year=year
+    )
+    row = GstInvoiceSequence.objects.select_for_update().get(
+        business=business, document_type=document_type, financial_year=year
+    )
+    row.last_number += 1
+    row.save(update_fields=["last_number"])
+    number = f"{_GST_PREFIX[document_type]}/{year}/{row.last_number:06d}"
+    if len(number) > GST_NUMBER_MAX:
+        raise ValueError(
+            f"GST invoice number {number!r} is longer than {GST_NUMBER_MAX} characters"
+        )
+    return number
+
+
 def _next_sequence_no(business: Business) -> int:
     InvoiceSequence.objects.get_or_create(business=business)
     row = InvoiceSequence.objects.select_for_update().get(business=business)
@@ -126,8 +165,39 @@ def create_invoice(*, business: Business, user, data) -> tuple[Invoice, bool]:
 
     settings_row = business.settings
     subtotal = sum((line["amount"] for line in lines), start=ZERO)
-    tax_rate = settings_row.invoice_tax_rate if settings_row.invoice_tax_enabled else ZERO
-    tax_amount = _money(subtotal * tax_rate / Decimal("100"))
+    document_type = DocumentType.CUSTOMER_BILL
+    gst_rate = None
+    tax_summary: list = []
+    if settings_row.gst_enabled:
+        if not settings_row.bill_gstin.strip() or not settings_row.gst_registered_name.strip():
+            raise GstSetupIncomplete()
+        if settings_row.gst_composition:
+            document_type = DocumentType.BILL_OF_SUPPLY
+        else:
+            document_type = DocumentType.TAX_INVOICE
+            gst_rate = resolve_gst_rate(
+                business, "food", None, sale_date or business_today(business)
+            )
+            if gst_rate["rate_percent"] is None:
+                raise GstRateMissing()
+    if document_type == DocumentType.TAX_INVOICE:
+        # Every line is food at one rate, so there is one tax group. CGST and SGST are each half.
+        tax_rate = gst_rate["rate_percent"]
+        half = _money(subtotal * tax_rate / Decimal("2") / Decimal("100"))
+        tax_amount = half * 2
+        tax_summary = [
+            {
+                "rate": str(tax_rate),
+                "taxable": str(subtotal),
+                "cgst": str(half),
+                "sgst": str(half),
+            }
+        ]
+    elif document_type == DocumentType.BILL_OF_SUPPLY:
+        tax_rate, tax_amount = ZERO, ZERO
+    else:
+        tax_rate = settings_row.invoice_tax_rate if settings_row.invoice_tax_enabled else ZERO
+        tax_amount = _money(subtotal * tax_rate / Decimal("100"))
     total = subtotal + tax_amount
 
     if lines and not row_errors:
@@ -142,6 +212,28 @@ def create_invoice(*, business: Business, user, data) -> tuple[Invoice, bool]:
     try:
         with transaction.atomic():
             sequence_no = _next_sequence_no(business)
+            numbering_day = sale_date or business_today(business)
+            gst_number = (
+                _next_gst_number(business, document_type, numbering_day)
+                if document_type != DocumentType.CUSTOMER_BILL
+                else ""
+            )
+            gst_fields = (
+                {
+                    "document_type": document_type,
+                    "gst_number": gst_number,
+                    "seller_name": settings_row.gst_registered_name,
+                    "seller_gstin": settings_row.bill_gstin,
+                    "seller_state_code": settings_row.gst_state_code,
+                    "seller_address": settings_row.bill_address,
+                    "tax_summary": tax_summary,
+                    "legal_note": COMPOSITION_NOTE
+                    if document_type == DocumentType.BILL_OF_SUPPLY
+                    else "",
+                }
+                if document_type != DocumentType.CUSTOMER_BILL
+                else {}
+            )
             # Claims the proof inside this transaction: if it was used meanwhile, everything
             # (including the number) rolls back.
             paid = paid_fields(business, user, payment) if payment else {}
@@ -158,6 +250,7 @@ def create_invoice(*, business: Business, user, data) -> tuple[Invoice, bool]:
                 total=total,
                 idempotency_key=key,
                 created_by=user,
+                **gst_fields,
                 **paid,
             )
             # Sale.amount is the line amount BEFORE tax: tax is never counted as sales.
@@ -180,6 +273,10 @@ def create_invoice(*, business: Business, user, data) -> tuple[Invoice, bool]:
                         recorded_amount=line["amount"],
                         sale=sale,
                         position=position,
+                        gst_rate=tax_rate if document_type == DocumentType.TAX_INVOICE else None,
+                        sac_code=gst_rate["sac_code"]
+                        if document_type == DocumentType.TAX_INVOICE
+                        else "",
                     )
                     for position, (line, sale) in enumerate(zip(lines, sales, strict=True))
                 ]
@@ -201,6 +298,8 @@ def create_invoice(*, business: Business, user, data) -> tuple[Invoice, bool]:
         business=business,
         invoice_id=invoice.id,
         number=invoice.number,
+        document_type=invoice.document_type,
+        gst_number=invoice.gst_number,
         sale_date=str(sale_date),
         line_count=len(lines),
         subtotal=str(subtotal),
@@ -240,6 +339,8 @@ def void_invoice(*, invoice: Invoice, user, reason: str) -> Invoice:
         business=locked.business,
         invoice_id=locked.id,
         number=locked.number,
+        document_type=locked.document_type,
+        gst_number=locked.gst_number,
         reason=reason,
         sale_ids=sale_ids,
     )

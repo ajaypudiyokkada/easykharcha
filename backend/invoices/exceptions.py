@@ -35,3 +35,15 @@ class ProofRemoved(APIException):
     status_code = 404
     default_detail = "This proof photo was removed after the storage period."
     default_code = "PROOF_REMOVED"
+
+
+class GstRateMissing(APIException):
+    status_code = 400
+    default_detail = "No GST rate is set up for this date. Ask the owner or support to add one."
+    default_code = "GST_RATE_MISSING"
+
+
+class GstSetupIncomplete(APIException):
+    status_code = 400
+    default_detail = "Add your GSTIN and registered business name in Bill settings first."
+    default_code = "GST_SETUP_INCOMPLETE"

@@ -1112,3 +1112,8 @@ both say so in the UI.
 
 - New admin-editable tables `BusinessTypeOption` (public `GET business-types/`, active only for new signups; existing types kept as inactive rows) and `GstRule` (food 5%, specified premises 18%, stay 0/5/18% by nightly rate); `businesses/gst.py` has the GSTIN check (format, state, checksum; parity-checked) and `resolve_gst_rate` (not called yet). GST profile on BusinessSettings reuses `bill_gstin` as the GSTIN; signup and Bill settings have the optional GST block.
 - Run `python manage.py migrate` (0012, 0013) before using the app. Flat `invoice_tax_*` is unchanged; when `gst_enabled` is on, Step 13 should use the GST rate and ignore the flat rate.
+
+## Step 90 — GST on created invoices (backend only)
+
+- Created invoices have three modes from the GST profile: off (flat tax, customer bill, unchanged), tax_invoice (GST from `GstRule`, flat tax ignored, CGST/SGST halves per rate group) and bill_of_supply (composition: no tax, composition wording). Errors `GST_RATE_MISSING` and `GST_SETUP_INCOMPLETE`; imported invoices untouched.
+- GST number INV/26-27/000001 or BOS/26-27/000001 (<= 16 characters) per business, type and financial year (`GstInvoiceSequence`, locked in the invoice transaction); seller, tax summary and per-line rate/SAC snapshotted; invoice-settings GET adds `gst_mode`, `gst_food_rate`, `composition_note`, `seller`. Migration invoices 0008 (run `migrate`); smoke `--area gst` (in-process, migrated DB).

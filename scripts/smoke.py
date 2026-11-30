@@ -10289,6 +10289,142 @@ def check_admin_delete_flow() -> None:
         Business.objects.filter(created_by__email__endswith="@test.local").delete()
 
 
+def check_gst_invoices() -> None:
+    """Step 90: GST on created invoices, in-process (no server): the three document modes, the tax maths,
+    the GST-compliant numbering per document type and financial year, the snapshots, the two refusals,
+    replay and void. Needs the migrated database the settings point at."""
+    from datetime import date
+    from decimal import Decimal
+
+    backend_dir = os.path.join(os.path.dirname(__file__), "..", "backend")
+    sys.path.insert(0, os.path.abspath(backend_dir))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    import django
+
+    django.setup()
+    from accounts.models import User
+    from businesses.creation import create_business
+    from businesses.gst import gstin_check_char
+    from invoices.exceptions import GstRateMissing, GstSetupIncomplete
+    from businesses.models import GstRule
+    from invoices.models import GstInvoiceSequence
+    from invoices.service import create_invoice, void_invoice
+    from stock.models import SellItem
+
+    suffix = "".join(random.choices("0123456789", k=9))
+    user = User.objects.create_user(mobile="9" + suffix, name="Gst Owner", password="Kharcha1234!")
+    business = create_business(user=user, name="Gst Biz", business_type="cafe")
+    item = SellItem.objects.create(business=business, created_by=user, name="Tea", selling_price=Decimal("1000"))
+    item2 = SellItem.objects.create(business=business, created_by=user, name="Cake", selling_price=Decimal("500"))
+    row = business.settings
+    base = "29ABCDE1234F1Z"
+    gstin = base + gstin_check_char(base)
+
+    def make(day, lines, key=None):
+        data = {"sale_date": day, "lines": lines}
+        if key:
+            data["idempotency_key"] = key
+        return create_invoice(business=business, user=user, data=data)
+
+    one = [{"sell_item": item.id, "quantity": "1", "rate": "1000"}]
+
+    # GST off: exactly the customer bill of today.
+    row.invoice_tax_enabled, row.invoice_tax_rate = True, Decimal("5")
+    row.save()
+    bill, _ = make("2026-04-01", one)
+    if bill.document_type != "customer_bill" or bill.gst_number or bill.total != Decimal("1050.00"):
+        fail(f"gst: with GST off the flat-tax customer bill should be unchanged ({bill.document_type}, {bill.total})")
+
+    # Setup incomplete.
+    row.gst_enabled = True
+    row.save()
+    try:
+        make("2026-04-01", one)
+        fail("gst: GST on without a GSTIN should be refused with GST_SETUP_INCOMPLETE")
+    except GstSetupIncomplete:
+        pass
+
+    row.bill_gstin, row.gst_registered_name, row.gst_state_code = gstin, "Gst Biz Pvt Ltd", "29"
+    row.bill_address = "1 Main Road"
+    row.save()
+
+    # Tax invoice, 1,000 at 5%: the flat-tax setting (5%) is ignored; GST comes from the rules.
+    row.invoice_tax_rate = Decimal("12")
+    row.save()
+    inv1, created = make("2026-03-31", one, "k1")
+    sums = inv1.tax_summary[0]
+    if not (
+        inv1.document_type == "tax_invoice"
+        and sums["cgst"] == "25.00" and sums["sgst"] == "25.00"
+        and inv1.total == Decimal("1050.00") and inv1.tax_amount == Decimal("50.00")
+    ):
+        fail(f"gst: 1,000 at 5% should be 25.00 + 25.00 and total 1,050.00 ({inv1.tax_summary}, {inv1.total})")
+    if inv1.gst_number != "INV/25-26/000001":
+        fail(f"gst: the first number on 31 March should be INV/25-26/000001, got {inv1.gst_number}")
+    if inv1.seller_gstin != gstin or inv1.seller_name != "Gst Biz Pvt Ltd" or inv1.seller_address != "1 Main Road":
+        fail("gst: the seller details should be snapshotted on the invoice")
+    line = inv1.lines.first()
+    if line.gst_rate != Decimal("5.00") or line.sac_code != "996331":
+        fail(f"gst: the line should carry its rate and SAC ({line.gst_rate}, {line.sac_code})")
+    # Replay returns the same document.
+    again, created_again = make("2026-03-31", one, "k1")
+    if created_again or again.id != inv1.id or again.gst_number != inv1.gst_number:
+        fail("gst: an idempotent replay should return the original document unchanged")
+    # A new financial year restarts at 000001; the next one in the same year is 000002.
+    inv2, _ = make("2026-04-01", one)
+    inv3, _ = make("2026-04-01", one)
+    if (inv2.gst_number, inv3.gst_number) != ("INV/26-27/000001", "INV/26-27/000002"):
+        fail(f"gst: 1 April should restart the series ({inv2.gst_number}, {inv3.gst_number})")
+    # Two lines at one rate are grouped into one tax group.
+    two, _ = make("2026-04-01", one + [{"sell_item": item2.id, "quantity": "3", "rate": "500"}])
+    group = two.tax_summary
+    if len(group) != 1 or group[0]["taxable"] != "2500.00" or group[0]["cgst"] != "62.50" or two.total != Decimal("2625.00"):
+        fail(f"gst: two lines at 5% should be one group of 2,500.00 with 62.50 + 62.50 ({group}, {two.total})")
+    # A voided invoice keeps its number; the next number is never a reuse.
+    voided = void_invoice(invoice=inv3, user=user, reason="test")
+    if voided.status != "void" or voided.gst_number != "INV/26-27/000002":
+        fail("gst: a voided invoice should keep its number and show as void")
+    after, _ = make("2026-04-01", one)
+    if after.gst_number != "INV/26-27/000004":
+        fail(f"gst: a voided number must never be reused, got {after.gst_number}")
+    for doc in (inv1, inv2, inv3, two, after):
+        if len(doc.gst_number) > 16 or not all(c.isalnum() or c in "-/" for c in doc.gst_number):
+            fail(f"gst: the number {doc.gst_number!r} must be 16 characters or fewer, letters, digits, - and /")
+
+    # Specified premises use the 18% rule.
+    row.gst_specified_premises = True
+    row.save()
+    premises, _ = make("2026-04-01", one)
+    if premises.tax_summary[0]["rate"] != "18.00" or premises.total != Decimal("1180.00"):
+        fail(f"gst: a specified premises should bill 18% ({premises.tax_summary}, {premises.total})")
+    row.gst_specified_premises = False
+    row.save()
+
+    # Composition: no tax, the wording, a separate BOS series.
+    row.gst_composition = True
+    row.save()
+    bos1, _ = make("2026-04-01", one)
+    bos2, _ = make("2026-04-01", one)
+    if bos1.document_type != "bill_of_supply" or bos1.total != Decimal("1000.00") or bos1.tax_amount != 0:
+        fail("gst: a composition business should add no tax")
+    if "Composition taxable person" not in bos1.legal_note:
+        fail("gst: a composition bill should carry the composition wording")
+    if (bos1.gst_number, bos2.gst_number) != ("BOS/26-27/000001", "BOS/26-27/000002"):
+        fail(f"gst: Bill of Supply has its own series ({bos1.gst_number}, {bos2.gst_number})")
+    row.gst_composition = False
+    row.save()
+
+    # No active rule for the date: refuse, never use 0%.
+    try:
+        make("2020-01-01", one)
+        fail("gst: a date with no GST rule should be refused with GST_RATE_MISSING")
+    except GstRateMissing:
+        pass
+    if GstRule.objects.count() < 5 or not GstInvoiceSequence.objects.filter(business=business).exists():
+        fail("gst: the rule table and the sequences should exist")
+    print("OK — GST invoices: off unchanged, 5% tax invoice (25.00 + 25.00), grouping, composition, numbering per series and financial year, void, replay, both refusals.")
+
+
 def check_gst_rules() -> None:
     """Step 89: the GSTIN validator and the GST rate resolver (reads the seeded GstRule table; no API)."""
     from datetime import date
@@ -10894,6 +11030,7 @@ ALL_CHECKS = [
     check_stock_count_import_confirm,
     check_contact_validation_flow,
     check_gst_rules,
+    check_gst_invoices,
 ]
 
 # One check can serve more than one area (e.g. check_sales_and_gap_flow is both "sales" and
@@ -10902,7 +11039,7 @@ ALL_CHECKS = [
 AREA_CHECKS: dict[str, list] = {
     # Step 88: the shared phone/email rules (also run with the invoice and onboarding areas).
     "contact": [check_contact_validation_flow],
-    "gst": [check_gst_rules],
+    "gst": [check_gst_rules, check_gst_invoices],
     # Step 87: just the stock-sheet name matching / editing check (also part of "counts").
     "count_names": [check_stock_count_import_name_edit],
     "counts": [
