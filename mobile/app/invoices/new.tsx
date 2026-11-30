@@ -8,6 +8,7 @@ import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { formatDate } from '../../src/format';
+import { gstSplit } from '../../src/invoices/gstMath';
 import { AddItemSheet } from '../../src/invoices/AddItemSheet';
 import { DateField } from '../../src/invoices/DateField';
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
@@ -53,6 +54,7 @@ import {
 import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
 
 const s = strings.invoice;
+const g = strings.gstInvoice;
 
 type Stage =
   | { kind: 'form' }
@@ -102,6 +104,7 @@ export default function CreateInvoice() {
   const [settings, setSettings] = useState<InvoiceSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [gstError, setGstError] = useState<'setup' | 'rate' | null>(null);
   const [addVisible, setAddVisible] = useState(false);
   const [cancelVisible, setCancelVisible] = useState(false);
   // The line just removed from the list, kept for a few seconds so "Undo" can put it back.
@@ -159,18 +162,35 @@ export default function CreateInvoice() {
       .catch(() => setSettings(null));
   }, [authedFetch, business]);
 
-  const taxEnabled = settings?.invoice_tax_enabled ?? false;
+  // Step 91: the kind of document a new bill will be. GST modes ignore the flat tax; the server is
+  // the judge of the final numbers.
+  const gstMode = settings?.gst_mode ?? 'off';
+  const gstRate = settings?.gst_food_rate ?? null;
+  const taxEnabled = gstMode === 'off' && (settings?.invoice_tax_enabled ?? false);
   const taxRateText = settings?.invoice_tax_rate ?? '0';
   const taxRateHundredths = parseScaled(taxRateText, 2) ?? 0;
   const taxRateLabel = String(Number(taxRateText));
 
   const lines = draft?.lines ?? [];
   const amounts = lines.map((line) => lineAmount(line) ?? 0);
-  const totals = useMemo(
-    () => invoiceTotals(amounts, taxEnabled, taxRateHundredths),
+  const gst = useMemo(
+    () =>
+      gstMode === 'tax_invoice' && gstRate
+        ? gstSplit(
+            amounts.reduce((sum, amount) => sum + amount, 0),
+            gstRate,
+          )
+        : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [JSON.stringify(amounts), taxEnabled, taxRateHundredths],
+    [JSON.stringify(amounts), gstMode, gstRate],
   );
+  const totals = useMemo(() => {
+    if (gst) return { subtotal: gst.taxable, tax: gst.tax, total: gst.total };
+    return invoiceTotals(amounts, taxEnabled, taxRateHundredths);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(amounts), taxEnabled, taxRateHundredths, gst]);
+  const gstRateHalf = gstRate ? String(Number(gstRate) / 2) : '';
+  const gstCompositionNote = gstMode === 'bill_of_supply' ? g.compositionNote : '';
 
   if (status === 'bootstrapping' || (status === 'signedIn' && business && !draft)) {
     return (
@@ -345,6 +365,7 @@ export default function CreateInvoice() {
     savingRef.current = true;
     setSaving(true);
     setFailed(false);
+    setGstError(null);
     let httpStatus = 0;
     try {
       const phone = normaliseIndianMobile(draft.phone) ?? '';
@@ -382,7 +403,11 @@ export default function CreateInvoice() {
       await invoiceDraftStorage.clear(businessId);
       setStage(httpStatus === 200 ? { kind: 'already', invoice } : { kind: 'success', invoice });
     } catch (err) {
-      if (err instanceof ApiError && err.status === 400 && applyServerErrors(err)) {
+      if (err instanceof ApiError && err.code === 'GST_SETUP_INCOMPLETE') {
+        setGstError('setup');
+      } else if (err instanceof ApiError && err.code === 'GST_RATE_MISSING') {
+        setGstError('rate');
+      } else if (err instanceof ApiError && err.status === 400 && applyServerErrors(err)) {
         // Placed on the form; nothing else to show.
       } else {
         setFailed(true);
@@ -461,6 +486,12 @@ export default function CreateInvoice() {
                 onPress: () => setStage({ kind: 'form' }),
               }}
             />
+            {gstMode !== 'off' ? (
+              <SummaryRow
+                label={s.reviewScreen.title}
+                value={gstMode === 'bill_of_supply' ? g.billOfSupply : g.taxInvoice}
+              />
+            ) : null}
             <SummaryRow label={s.reviewScreen.number} value={s.reviewScreen.numberLater} muted />
           </View>
 
@@ -477,9 +508,29 @@ export default function CreateInvoice() {
                 <Body style={styles.lineName}>{formatPaise(amounts[index])}</Body>
               </View>
             ))}
-            <TotalsBlock totals={totals} taxEnabled={taxEnabled} taxRateLabel={taxRateLabel} />
+            <TotalsBlock
+              totals={totals}
+              taxEnabled={taxEnabled}
+              taxRateLabel={taxRateLabel}
+              gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
+              note={gstCompositionNote}
+            />
           </View>
 
+          {gstError ? (
+            <View style={styles.failBox}>
+              <Banner kind="error">
+                {gstError === 'setup' ? g.setupIncomplete : g.rateMissing}
+              </Banner>
+              {gstError === 'setup' ? (
+                <Button
+                  label={g.goSettings}
+                  variant="secondary"
+                  onPress={() => router.push('/invoices/settings')}
+                />
+              ) : null}
+            </View>
+          ) : null}
           <Button
             label={saving ? s.reviewScreen.saving : s.reviewScreen.create}
             variant="primary"
@@ -595,7 +646,13 @@ export default function CreateInvoice() {
 
         {lines.length > 0 ? (
           <View style={styles.card}>
-            <TotalsBlock totals={totals} taxEnabled={taxEnabled} taxRateLabel={taxRateLabel} />
+            <TotalsBlock
+              totals={totals}
+              taxEnabled={taxEnabled}
+              taxRateLabel={taxRateLabel}
+              gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
+              note={gstCompositionNote}
+            />
             {taxEnabled ? <Small style={styles.muted}>{s.taxNote(taxRateLabel)}</Small> : null}
           </View>
         ) : null}
@@ -711,13 +768,33 @@ function TotalsBlock({
   totals,
   taxEnabled,
   taxRateLabel,
+  gst,
+  note,
 }: {
   totals: { subtotal: number; tax: number; total: number };
   taxEnabled: boolean;
   taxRateLabel: string;
+  gst?: { half: number; rateHalf: string } | null;
+  note?: string;
 }) {
   return (
     <View style={styles.totals}>
+      {gst ? (
+        <>
+          <View style={styles.totalRow}>
+            <Body style={styles.muted}>{g.taxableValue}</Body>
+            <Body>{formatPaise(totals.subtotal)}</Body>
+          </View>
+          <View style={styles.totalRow}>
+            <Body style={styles.muted}>{g.cgst(gst.rateHalf)}</Body>
+            <Body>{formatPaise(gst.half)}</Body>
+          </View>
+          <View style={styles.totalRow}>
+            <Body style={styles.muted}>{g.sgst(gst.rateHalf)}</Body>
+            <Body>{formatPaise(gst.half)}</Body>
+          </View>
+        </>
+      ) : null}
       {taxEnabled ? (
         <>
           <View style={styles.totalRow}>
@@ -731,9 +808,10 @@ function TotalsBlock({
         </>
       ) : null}
       <View style={styles.totalRow}>
-        <Body style={styles.lineName}>{s.total}</Body>
+        <Body style={styles.lineName}>{gst ? g.invoiceTotal : s.total}</Body>
         <Body style={styles.totalValue}>{formatPaise(totals.total)}</Body>
       </View>
+      {note ? <Small style={styles.muted}>{note}</Small> : null}
     </View>
   );
 }

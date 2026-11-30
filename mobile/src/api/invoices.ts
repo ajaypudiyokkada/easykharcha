@@ -11,6 +11,8 @@ export type InvoiceLine = {
   rate: string | null;
   amount: string | null;
   sale: number | null;
+  gst_rate?: string | null;
+  sac_code?: string;
 };
 
 export type PaymentModeKey = 'cash' | 'upi' | 'card' | 'bank_transfer';
@@ -28,6 +30,15 @@ export type Invoice = {
   tax_rate: string;
   tax_amount: string;
   total: string;
+  /** Step 90: set for GST documents; a customer bill (or an older invoice) has no snapshot. */
+  document_type?: 'customer_bill' | 'tax_invoice' | 'bill_of_supply';
+  gst_number?: string;
+  seller_name?: string;
+  seller_gstin?: string;
+  seller_state_code?: string;
+  seller_address?: string;
+  tax_summary?: { rate: string; taxable: string; cgst: string; sgst: string }[];
+  legal_note?: string;
   created_at: string;
   voided_at: string | null;
   void_reason: string;
@@ -63,4 +74,8 @@ export type InvoiceSettings = {
   gst_state_code: string;
   gst_composition: boolean;
   gst_specified_premises: boolean;
+  gst_mode?: 'off' | 'tax_invoice' | 'bill_of_supply';
+  gst_food_rate?: string | null;
+  composition_note?: string;
+  seller?: { name: string; gstin: string; state_code: string; address: string };
 };

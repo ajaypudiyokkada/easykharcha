@@ -254,8 +254,17 @@ function InvoiceRow({ invoice, onPress }: { invoice: Invoice; onPress: () => voi
         <Body style={[styles.title, styles.flex]}>
           {imported && invoice.bill_number_printed
             ? il.billRow(invoice.bill_number_printed)
-            : invoice.number}
+            : invoice.gst_number || invoice.number}
         </Body>
+        {invoice.document_type === 'tax_invoice' || invoice.document_type === 'bill_of_supply' ? (
+          <View style={[styles.pill, styles.pillActive]}>
+            <Small style={styles.pillActiveText}>
+              {invoice.document_type === 'bill_of_supply'
+                ? strings.gstInvoice.billOfSupply
+                : strings.gstInvoice.taxInvoice}
+            </Small>
+          </View>
+        ) : null}
         {imported ? (
           <View style={[styles.pill, styles.pillActive]}>
             <Small style={styles.pillActiveText}>{il.fromBill}</Small>
@@ -268,7 +277,11 @@ function InvoiceRow({ invoice, onPress }: { invoice: Invoice; onPress: () => voi
         ) : null}
         <View style={[styles.pill, voided ? styles.pillVoid : styles.pillActive]}>
           <Small style={voided ? styles.pillVoidText : styles.pillActiveText}>
-            {voided ? s.statusVoided : s.statusActive}
+            {voided && invoice.document_type !== 'customer_bill' && invoice.document_type
+              ? strings.gstInvoice.cancelled
+              : voided
+                ? s.statusVoided
+                : s.statusActive}
           </Small>
         </View>
         <View style={[styles.pill, paid ? styles.pillActive : styles.pillVoid]}>

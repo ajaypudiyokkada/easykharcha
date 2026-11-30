@@ -1,5 +1,30 @@
 /** All user-facing text in one place — screens import from here, nothing is inline. */
 export const strings = {
+  // Step 91: GST documents (tax invoice / bill of supply) on invoices, bills and Bill settings.
+  gstInvoice: {
+    taxInvoice: 'Tax invoice',
+    billOfSupply: 'Bill of Supply',
+    taxInvoiceUpper: 'TAX INVOICE',
+    billOfSupplyUpper: 'BILL OF SUPPLY',
+    taxableValue: 'Taxable value',
+    cgst: (rate: string) => `CGST ${rate}%`,
+    sgst: (rate: string) => `SGST ${rate}%`,
+    invoiceTotal: 'Invoice total',
+    compositionNote: 'Composition taxable person, not eligible to collect tax on supplies',
+    gstOn: 'GST is on',
+    gstOnBody: 'GST rates come from the GST rate rules, so the flat tax is not used.',
+    gstOnSeller: (name: string, gstin: string) => `${name} · GSTIN ${gstin}`,
+    gstDetailsLink: 'GST details are below.',
+    setupIncomplete: 'Add your GSTIN and registered name in Bill settings to create GST invoices.',
+    rateMissing: 'No GST rate is set for this date. Please contact support.',
+    goSettings: 'Go to Bill settings',
+    cancelled: 'Cancelled',
+    reference: (number: string) => `Ref ${number}`,
+    gstin: (gstin: string) => `GSTIN: ${gstin}`,
+    sac: (code: string) => `SAC ${code}`,
+    taxSummary: 'Tax summary',
+    sellerRow: 'Seller',
+  },
   // Step 89: the optional GST profile (signup and Bill settings).
   gst: {
     toggle: 'Include GST for invoicing',

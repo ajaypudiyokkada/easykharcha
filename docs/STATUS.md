@@ -1117,3 +1117,8 @@ both say so in the UI.
 
 - Created invoices have three modes from the GST profile: off (flat tax, customer bill, unchanged), tax_invoice (GST from `GstRule`, flat tax ignored, CGST/SGST halves per rate group) and bill_of_supply (composition: no tax, composition wording). Errors `GST_RATE_MISSING` and `GST_SETUP_INCOMPLETE`; imported invoices untouched.
 - GST number INV/26-27/000001 or BOS/26-27/000001 (<= 16 characters) per business, type and financial year (`GstInvoiceSequence`, locked in the invoice transaction); seller, tax summary and per-line rate/SAC snapshotted; invoice-settings GET adds `gst_mode`, `gst_food_rate`, `composition_note`, `seller`. Migration invoices 0008 (run `migrate`); smoke `--area gst` (in-process, migrated DB).
+
+## Step 91 — GST on invoices, screens
+
+- Create invoice shows Taxable value / CGST / SGST / Invoice total (tax invoice, from `gst_food_rate` via `invoices/gstMath.ts`, parity-checked by `check:gst-math`) or the composition wording (Bill of Supply); errors GST_SETUP_INCOMPLETE (button to Bill settings) and GST_RATE_MISSING. Detail, success and Recent list show the GST number, seller, tax summary, SAC, document chip and "Cancelled"; WhatsApp text and 58mm print have a GST layout (`billText.ts`, pinned in `check_bill_text`).
+- Bill settings shows "GST is on" (flat tax hidden) when `gst_mode` is not off. GST-off bills and imported invoices are unchanged.

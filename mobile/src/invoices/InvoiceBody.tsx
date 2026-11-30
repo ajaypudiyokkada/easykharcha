@@ -26,6 +26,8 @@ const paise = (value: string): number => parseScaled(value, 2) ?? 0;
  * rows show only when this invoice's own tax amount is above zero, with its own stored rate, never
  * today's setting. Used by the invoice detail, "Invoice created" and "already created" screens so
  * the three can't drift apart. */
+const gi = strings.gstInvoice;
+
 export function InvoiceBody({ invoice }: { invoice: Invoice }) {
   const taxCharged = paise(invoice.tax_amount) > 0;
   const imported = invoice.source === 'imported';
@@ -43,8 +45,26 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
       : null,
   );
   const paid = invoice.payment_status === 'paid';
+  const gstDoc =
+    invoice.document_type === 'tax_invoice' || invoice.document_type === 'bill_of_supply';
+  const voided = invoice.status === 'void';
+  const sacCodes = [...new Set(invoice.lines.map((l) => l.sac_code).filter(Boolean))];
   return (
     <View style={styles.stack}>
+      {gstDoc ? (
+        <View style={styles.payRow}>
+          <View style={[styles.pill, styles.pillPaid]}>
+            <Small style={styles.pillPaidText}>
+              {invoice.document_type === 'bill_of_supply' ? gi.billOfSupply : gi.taxInvoice}
+            </Small>
+          </View>
+          {voided ? (
+            <View style={[styles.pill, styles.pillUnpaid]}>
+              <Small style={styles.pillUnpaidText}>{gi.cancelled}</Small>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       {imported ? (
         <View style={styles.payRow}>
           <View style={[styles.pill, styles.pillPaid]}>
@@ -59,7 +79,18 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
       ) : null}
       {invoice.proof_already_used ? <Banner kind="warning">{pay.duplicate}</Banner> : null}
       <View style={styles.card}>
-        <InfoRow label={m.body.number} value={invoice.number} />
+        {gstDoc && invoice.gst_number ? (
+          <>
+            <InfoRow label={m.body.number} value={invoice.gst_number} />
+            <Small style={styles.muted}>{gi.reference(invoice.number)}</Small>
+            <InfoRow
+              label={gi.sellerRow}
+              value={`${invoice.seller_name ?? ''}${invoice.seller_gstin ? ` · ${gi.gstin(invoice.seller_gstin)}` : ''}`}
+            />
+          </>
+        ) : (
+          <InfoRow label={m.body.number} value={invoice.number} />
+        )}
         <InfoRow label={m.body.date} value={billDate(invoice.sale_date)} />
         {imported && invoice.bill_number_printed ? (
           <InfoRow label={det.billNumber} value={invoice.bill_number_printed} />
@@ -142,6 +173,28 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
                 </View>
               ) : null}
             </>
+          ) : gstDoc ? (
+            <>
+              {(invoice.tax_summary ?? []).map((group) => {
+                const half = String(Number(group.rate) / 2);
+                return (
+                  <React.Fragment key={group.rate}>
+                    <View style={styles.row}>
+                      <Body style={styles.muted}>{gi.taxableValue}</Body>
+                      <Body>{formatPaise(paise(group.taxable))}</Body>
+                    </View>
+                    <View style={styles.row}>
+                      <Body style={styles.muted}>{gi.cgst(half)}</Body>
+                      <Body>{formatPaise(paise(group.cgst))}</Body>
+                    </View>
+                    <View style={styles.row}>
+                      <Body style={styles.muted}>{gi.sgst(half)}</Body>
+                      <Body>{formatPaise(paise(group.sgst))}</Body>
+                    </View>
+                  </React.Fragment>
+                );
+              })}
+            </>
           ) : taxCharged ? (
             <>
               <View style={styles.row}>
@@ -155,9 +208,15 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
             </>
           ) : null}
           <View style={styles.row}>
-            <Body style={styles.title}>{s.total}</Body>
+            <Body style={styles.title}>{gstDoc ? gi.invoiceTotal : s.total}</Body>
             <Body style={styles.totalValue}>{formatPaise(paise(invoice.total))}</Body>
           </View>
+          {gstDoc && sacCodes.length === 1 ? (
+            <Small style={styles.muted}>{gi.sac(sacCodes[0] as string)}</Small>
+          ) : null}
+          {invoice.document_type === 'bill_of_supply' ? (
+            <Small style={styles.muted}>{invoice.legal_note || gi.compositionNote}</Small>
+          ) : null}
         </View>
       </View>
 
