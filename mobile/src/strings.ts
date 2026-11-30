@@ -495,6 +495,17 @@ export const strings = {
       done: 'Done',
       doneCount: (n: number) => `Done (${n} item${n === 1 ? '' : 's'})`,
       quantity: (name: string) => `Quantity for ${name}`,
+      addToInvoice: 'Add to Invoice',
+      qtyOnBill: (n: number) => `Qty ${n} on the bill`,
+      modify: 'Modify',
+      remove: 'Remove',
+      update: 'Update',
+      cancel: 'Cancel',
+      keepTyping: 'Keep typing to narrow down',
+      other: 'Other',
+      categoryHeader: (name: string, count: number, added: number) =>
+        added > 0 ? `${name} (${count}) · ${added} added` : `${name} (${count})`,
+      footerTotal: (n: number, total: string) => `${n} ${n === 1 ? 'item' : 'items'} · ${total}`,
     },
     errors: {
       noItems: 'Add at least one item before you continue.',

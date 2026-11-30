@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '../../src/api/client';
 import type { Invoice, InvoiceSettings } from '../../src/api/invoices';
@@ -8,6 +8,7 @@ import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { formatDate } from '../../src/format';
+import { AddItemSheet } from '../../src/invoices/AddItemSheet';
 import { DateField } from '../../src/invoices/DateField';
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
 import { InvoiceBody } from '../../src/invoices/InvoiceBody';
@@ -45,7 +46,6 @@ import {
   Icon,
   NoAccess,
   Screen,
-  Sheet,
   Small,
   TextField,
   MobileField,
@@ -229,6 +229,17 @@ export default function CreateInvoice() {
     });
     setErrors(NO_ERRORS);
     setFailed(false);
+  }
+
+  /** Modify from the Add item sheet: the line's quantity becomes exactly this. */
+  function setItemQuantity(item: SellItem, quantity: number) {
+    const index = lines.findIndex((l) => l.sellItemId === item.id);
+    if (index >= 0) updateLine(index, { quantity: String(quantity) });
+  }
+
+  function removeItem(item: SellItem) {
+    const index = lines.findIndex((l) => l.sellItemId === item.id);
+    if (index >= 0) removeLine(index);
   }
 
   function removeLine(index: number) {
@@ -574,15 +585,17 @@ export default function CreateInvoice() {
         <Button label={s.cancel} variant="secondary" onPress={() => setCancelVisible(true)} />
       </View>
 
-      <Sheet visible={addVisible} onClose={() => setAddVisible(false)} title={s.addSheet.title}>
-        <AddItemList
-          items={visibleItems}
-          loaded={sellItems !== null}
-          lines={lines}
-          onAdd={addItem}
-          onDone={() => setAddVisible(false)}
-        />
-      </Sheet>
+      <AddItemSheet
+        visible={addVisible}
+        onClose={() => setAddVisible(false)}
+        items={visibleItems}
+        loaded={sellItems !== null}
+        lines={lines}
+        totalPaise={totals.total}
+        onAdd={addItem}
+        onSetQuantity={setItemQuantity}
+        onRemove={removeItem}
+      />
 
       <ConfirmDialog
         visible={cancelVisible}
@@ -770,122 +783,6 @@ function LineCard({
   );
 }
 
-function AddItemList({
-  items,
-  loaded,
-  lines,
-  onAdd,
-  onDone,
-}: {
-  items: SellItem[];
-  loaded: boolean;
-  lines: InvoiceLineDraft[];
-  onAdd: (item: SellItem, quantity: number) => void;
-  onDone: () => void;
-}) {
-  const [query, setQuery] = useState('');
-  const shown = items.filter((i) => i.name.toLowerCase().includes(query.trim().toLowerCase()));
-  const onBill = new Map(lines.map((l) => [l.sellItemId, parseScaled(l.quantity, 0) ?? 0]));
-  const doneLabel = lines.length > 0 ? s.addSheet.doneCount(lines.length) : s.addSheet.done;
-
-  if (loaded && items.length === 0) {
-    return (
-      <View style={styles.sheetStack}>
-        <Body>{s.addSheet.noItems}</Body>
-        <Button label={s.addSheet.done} variant="primary" onPress={onDone} />
-      </View>
-    );
-  }
-  return (
-    <View style={styles.sheetStack}>
-      <Body style={styles.muted}>{s.addSheet.lead}</Body>
-      <TextField label={s.addSheet.search} value={query} onChangeText={setQuery} />
-      {shown.length === 0 && loaded ? (
-        <Small style={styles.muted}>{s.addSheet.noMatch}</Small>
-      ) : null}
-      {shown.map((item) => (
-        <AddItemRow key={item.id} item={item} onBill={onBill.get(item.id)} onAdd={onAdd} />
-      ))}
-      <Button label={doneLabel} variant="primary" onPress={onDone} />
-    </View>
-  );
-}
-
-/** One item in the Add item sheet: name and price on top, then a fixed-height line with the
- * quantity stepper (default 1, whole numbers like the bill itself) and an Add button, so the layout
- * never shifts when "On bill: N" appears. */
-function AddItemRow({
-  item,
-  onBill,
-  onAdd,
-}: {
-  item: SellItem;
-  onBill: number | undefined;
-  onAdd: (item: SellItem, quantity: number) => void;
-}) {
-  const [quantity, setQuantity] = useState('1');
-  const parsed = parseScaled(quantity, 0);
-  const valid = parsed !== null && parsed >= 1;
-
-  function change(delta: number) {
-    setQuantity(String(Math.max(1, (parsed ?? 1) + delta)));
-  }
-
-  return (
-    <View style={styles.itemRow}>
-      <View style={styles.itemTop}>
-        <View style={styles.flex}>
-          <Body style={styles.lineName}>{item.name}</Body>
-          <Small style={styles.muted}>
-            {onBill ? s.addSheet.onBill(onBill) : s.addSheet.notOnBill}
-          </Small>
-        </View>
-        <Body style={styles.lineName}>{formatPaise(parseScaled(item.selling_price, 2) ?? 0)}</Body>
-      </View>
-      <View style={styles.itemControls}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={s.decrease}
-          onPress={() => change(-1)}
-          style={styles.miniStep}
-        >
-          <Icon name="minus" size={18} colour={colours.primary} />
-        </Pressable>
-        <TextInput
-          accessibilityLabel={s.addSheet.quantity(item.name)}
-          value={quantity}
-          onChangeText={(text) => setQuantity(text.replace(/[^0-9]/g, ''))}
-          keyboardType="number-pad"
-          maxLength={6}
-          style={styles.miniQty}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={s.increase}
-          onPress={() => change(1)}
-          style={styles.miniStep}
-        >
-          <Icon name="plus" size={18} colour={colours.primary} />
-        </Pressable>
-        <View style={styles.flex} />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${s.addSheet.add} ${item.name}`}
-          accessibilityState={{ disabled: !valid }}
-          disabled={!valid}
-          onPress={() => {
-            onAdd(item, parsed ?? 1);
-            setQuantity('1');
-          }}
-          style={[styles.addBtn, !valid ? styles.addBtnDisabled : null]}
-        >
-          <Body style={styles.addBtnText}>{s.addSheet.add}</Body>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
 function ResultView({
   invoice,
   already,
@@ -1004,48 +901,6 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   sheetMessage: { marginBottom: spacing.lg },
-  sheetStack: { gap: spacing.sm },
-  itemRow: {
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderWidth: 2,
-    borderColor: colours.mint,
-    borderRadius: radii.md,
-    backgroundColor: colours.card,
-  },
-  itemTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
-  itemControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 },
-  miniStep: {
-    width: 44,
-    height: 44,
-    borderRadius: radii.pill,
-    backgroundColor: colours.mint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  miniQty: {
-    width: 64,
-    height: 44,
-    textAlign: 'center',
-    borderWidth: 2,
-    borderColor: colours.mint,
-    borderRadius: radii.md,
-    color: colours.text,
-    fontFamily: fonts.bodyExtraBold,
-    fontSize: type.md,
-    backgroundColor: colours.card,
-  },
-  addBtn: {
-    minWidth: 88,
-    height: 44,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radii.pill,
-    backgroundColor: colours.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addBtnDisabled: { opacity: 0.4 },
-  addBtnText: { color: colours.card, fontFamily: fonts.bodyExtraBold },
   successIcon: {
     width: 56,
     height: 56,
