@@ -20,6 +20,8 @@ export type InvoiceLineDraft = {
   quantity: string;
   /** Rupees, as typed (e.g. "220" or "220.50"). */
   rate: string;
+  /** New order only: an optional note for the kitchen (max 120). */
+  note?: string;
 };
 
 export type InvoiceDraft = {
