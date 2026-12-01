@@ -6,6 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../auth/AuthContext';
 import { can, isLimitedRole } from '../auth/permissions';
 import { useMinWidth } from '../hooks/useMinWidth';
+import { badgeText, dismissNotice } from '../kitchen/kitchenStore';
+import { useKitchenNav } from '../kitchen/useKitchenNav';
 import { roleLabel } from '../labels';
 import { ProfileSheet } from '../screens/ProfileSheet';
 import { strings } from '../strings';
@@ -38,7 +40,16 @@ function BusinessMark({ name, logo }: { name: string; logo: string | null }) {
 }
 
 export type NavKey =
-  'home' | 'stock' | 'buy' | 'reports' | 'sales' | 'wastage' | 'alerts' | 'team' | 'settings';
+  | 'home'
+  | 'stock'
+  | 'buy'
+  | 'reports'
+  | 'sales'
+  | 'wastage'
+  | 'alerts'
+  | 'team'
+  | 'settings'
+  | 'kitchen';
 
 type NavItem = {
   key: NavKey;
@@ -50,6 +61,8 @@ type NavItem = {
    * means "any one of these" — Team is visible to both the Owner (team.manage) and the Manager
    * (team.view), who see different things once they're there. */
   permission?: string | string[];
+  /** Open-token count shown on the item (Kitchen). */
+  badge?: number;
 };
 
 function hasNavPermission(permissions: string[], required: string | string[] | undefined): boolean {
@@ -134,7 +147,22 @@ export function AppShell({ active, children }: Props) {
 
   const business = businesses[0];
   const permissions = business?.permissions ?? [];
-  const { primary, more } = navItems(strings.nav, isLimitedRole(permissions));
+  const limited = isLimitedRole(permissions);
+  const kitchen = useKitchenNav();
+  const { primary: basePrimary, more: baseMore } = navItems(strings.nav, limited);
+  // Kitchen (only with kitchen.use and the add-on on). The two-item bar of a Head chef or Helper has
+  // room, so it goes there; the full bar already has four tabs plus More, so it goes first in More
+  // (the More tab carries the badge) and, on a wide screen, simply in the side menu.
+  const kitchenItem: NavItem = {
+    key: 'kitchen',
+    label: strings.nav.kitchen,
+    icon: 'kitchen',
+    href: '/kitchen',
+    badge: kitchen.count,
+  };
+  const primary = kitchen.show && limited ? [...basePrimary, kitchenItem] : basePrimary;
+  const more = kitchen.show && !limited ? [kitchenItem, ...baseMore] : baseMore;
+  const moreBadge = kitchen.show && !limited ? kitchen.count : 0;
   const visiblePrimary = primary.filter((item) => hasNavPermission(permissions, item.permission));
   const visibleMore = more.filter((item) => hasNavPermission(permissions, item.permission));
 
@@ -142,6 +170,22 @@ export function AppShell({ active, children }: Props) {
     setMoreOpen(false);
     router.push(href as Parameters<typeof router.push>[0]);
   }
+
+  const notice =
+    kitchen.show && kitchen.noticeAt !== null && active !== 'kitchen' ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={strings.kitchen.noticeLabel}
+        onPress={() => {
+          dismissNotice();
+          go('/kitchen');
+        }}
+        style={[styles.notice, { top: insets.top + spacing.sm }]}
+      >
+        <Icon name="kitchen" size={20} colour={colours.card} />
+        <Body style={styles.noticeText}>{strings.kitchen.noticeLabel}</Body>
+      </Pressable>
+    ) : null;
 
   if (isWide) {
     return (
@@ -181,6 +225,7 @@ export function AppShell({ active, children }: Props) {
           ))}
         </View>
         <View style={styles.wideContent}>{children}</View>
+        {notice}
         <ProfileSheet visible={profileOpen} onClose={() => setProfileOpen(false)} />
       </View>
     );
@@ -213,6 +258,7 @@ export function AppShell({ active, children }: Props) {
         ) : null}
       </View>
       <View style={styles.content}>{children}</View>
+      {notice}
       <View style={[styles.bottomNav, { paddingBottom: spacing.sm + insets.bottom }]}>
         {visiblePrimary.map((item) => (
           <BottomNavItem key={item.key} item={item} active={active === item.key} onPress={go} />
@@ -224,7 +270,10 @@ export function AppShell({ active, children }: Props) {
             onPress={() => setMoreOpen(true)}
             style={styles.navItem}
           >
-            <Icon name="more" size={22} colour={moreOpen ? colours.primary : colours.muted} />
+            <View>
+              <Icon name="more" size={22} colour={moreOpen ? colours.primary : colours.muted} />
+              {moreBadge > 0 ? <Badge count={moreBadge} /> : null}
+            </View>
             <Small style={moreOpen ? styles.navLabelActive : styles.navLabel}>
               {strings.nav.more}
             </Small>
@@ -244,6 +293,7 @@ export function AppShell({ active, children }: Props) {
                 <Icon name={item.icon} size={20} colour={colours.primary} />
               </View>
               <Body style={styles.moreLabel}>{item.label}</Body>
+              {item.badge ? <Badge count={item.badge} inline /> : null}
               <Icon name="chevronRight" size={20} colour={colours.muted} />
             </Pressable>
           ))}
@@ -270,7 +320,10 @@ function BottomNavItem({
       onPress={() => onPress(item.href)}
       style={styles.navItem}
     >
-      <Icon name={item.icon} size={22} colour={active ? colours.primary : colours.muted} />
+      <View>
+        <Icon name={item.icon} size={22} colour={active ? colours.primary : colours.muted} />
+        {item.badge ? <Badge count={item.badge} /> : null}
+      </View>
       <Small style={active ? styles.navLabelActive : styles.navLabel}>{item.label}</Small>
     </Pressable>
   );
@@ -293,7 +346,19 @@ function SideNavItem({
     >
       <Icon name={item.icon} size={22} colour={active ? colours.primary : colours.text} />
       <Body style={active ? styles.sideLabelActive : styles.sideLabel}>{item.label}</Body>
+      {item.badge ? <Badge count={item.badge} inline /> : null}
     </Pressable>
+  );
+}
+
+function Badge({ count, inline }: { count: number; inline?: boolean }) {
+  return (
+    <View
+      accessibilityLabel={strings.kitchen.openCount(count)}
+      style={[styles.badge, inline ? styles.badgeInline : null]}
+    >
+      <Small style={styles.badgeText}>{badgeText(count)}</Small>
+    </View>
   );
 }
 
@@ -301,6 +366,39 @@ const SIDE_WIDTH = 240;
 const BOTTOM_NAV_HEIGHT = 64;
 
 const styles = StyleSheet.create({
+  badge: {
+    position: 'absolute',
+    top: -6,
+    right: -12,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    backgroundColor: colours.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeInline: { position: 'relative', top: 0, right: 0 },
+  badgeText: {
+    color: colours.card,
+    fontFamily: fonts.bodyExtraBold,
+    fontSize: type.xs,
+    lineHeight: 14,
+  },
+  notice: {
+    position: 'absolute',
+    left: spacing.lg,
+    right: spacing.lg,
+    zIndex: 50,
+    minHeight: MIN_TOUCH_TARGET,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colours.primary,
+  },
+  noticeText: { color: colours.card, fontFamily: fonts.bodyExtraBold, flex: 1 },
   root: {
     flex: 1,
   },

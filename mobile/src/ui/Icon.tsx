@@ -5,6 +5,7 @@ import {
   BarChart3,
   Camera,
   Check,
+  ChefHat,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -69,6 +70,7 @@ const REGISTRY = {
   document: FileText,
   scan: Sparkles,
   invoice: ReceiptText,
+  kitchen: ChefHat,
 } as const;
 
 export type IconName = keyof typeof REGISTRY;

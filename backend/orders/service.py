@@ -1,7 +1,7 @@
 """Orders and Kitchen Tokens: token numbering and the small token services (no HTTP yet). The two
 add-on switches (kitchen_tokens_enabled, open_orders_enabled) are NOT checked here; endpoints do that."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -19,6 +19,8 @@ from .models import (
     TokenSequence,
     TokenStatus,
 )
+
+UNDO_SECONDS = 60
 
 
 def next_token_number(business: Business, now: datetime | None = None) -> tuple[date, int]:
@@ -87,13 +89,23 @@ def close_token(token: Token, user) -> Token:
 
 
 def reopen_token(token: Token, user) -> Token:
-    """Puts a Closed token back to Open. Only the business's Owner or Manager may do this. Allowed while
-    the order is open or closed; refused only when the order was cancelled."""
+    """Puts a Closed token back to Open. The Owner or a Manager may do this any time; the person who
+    closed it may undo it within UNDO_SECONDS (the Kitchen board's Undo). Allowed while the order is
+    open or closed; refused only when the order was cancelled."""
     access = Access.objects.filter(user=user, business_id=token.business_id).first()
-    if access is None or access.role not in (AccessRole.OWNER, AccessRole.MANAGER):
+    if access is None:
         raise PermissionDenied()
     with transaction.atomic():
         locked = Token.objects.select_for_update().get(id=token.id)
+        if access.role not in (AccessRole.OWNER, AccessRole.MANAGER):
+            own_recent = (
+                locked.status == TokenStatus.CLOSED
+                and locked.closed_by_id == user.id
+                and locked.closed_at is not None
+                and timezone.now() - locked.closed_at <= timedelta(seconds=UNDO_SECONDS)
+            )
+            if not own_recent:
+                raise PermissionDenied()
         if locked.status == TokenStatus.OPEN:
             return locked
         if locked.status != TokenStatus.CLOSED:

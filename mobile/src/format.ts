@@ -90,3 +90,10 @@ export function formatPricePerUnit(
   const perMajorUnit = displayPricePerMajorUnit(num, unit);
   return perMajorUnit === null ? '—' : formatRupees(perMajorUnit);
 }
+
+/** "8:02 PM": just the time of an ISO datetime, in the business's own timezone. */
+export function formatTimeOnly(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-IN', { timeZone, hour: 'numeric', minute: '2-digit' }).format(
+    new Date(iso),
+  );
+}
