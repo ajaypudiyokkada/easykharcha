@@ -2,10 +2,11 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
-import type { Sale, SaleListResponse } from '../src/api/sales';
+import type { Sale, SaleListResponse, SaleOrder } from '../src/api/sales';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
-import { formatDate, formatDateTime, formatRupees } from '../src/format';
+import { formatDate, formatDateTime, formatRupees, formatSoldQty } from '../src/format';
+import { OrderCard } from '../src/sales/OrderCard';
 import { strings } from '../src/strings';
 import { colours, fonts, radii, spacing } from '../src/theme/tokens';
 import {
@@ -25,6 +26,9 @@ import {
   Toast,
 } from '../src/ui';
 import { HOME_CONTENT_WIDTH } from '../src/ui/constants';
+
+// Step 93: a centred column on a tablet.
+const SALES_CONTENT_WIDTH = HOME_CONTENT_WIDTH;
 
 const s = strings.sales;
 
@@ -52,6 +56,9 @@ export default function Sales() {
   const [data, setData] = useState<SaleListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [view, setView] = useState<'order' | 'item'>('order');
+  const [orders, setOrders] = useState<SaleOrder[]>([]);
+  const [orderDelete, setOrderDelete] = useState<SaleOrder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Sale | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -60,10 +67,16 @@ export default function Sales() {
     if (!business) return;
     setLoading(true);
     setFailed(false);
-    authedFetch<SaleListResponse>(
-      `/businesses/${business.id}/sales/?date_from=${date}&date_to=${date}`,
-    )
-      .then(setData)
+    Promise.all([
+      authedFetch<SaleListResponse>(
+        `/businesses/${business.id}/sales/?date_from=${date}&date_to=${date}`,
+      ),
+      authedFetch<{ orders: SaleOrder[] }>(`/businesses/${business.id}/sales/orders/?date=${date}`),
+    ])
+      .then(([list, byOrder]) => {
+        setData(list);
+        setOrders(byOrder.orders);
+      })
       .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, [business, date, authedFetch]);
@@ -122,9 +135,28 @@ export default function Sales() {
     }
   }
 
+  async function handleOrderDelete() {
+    if (!business || !orderDelete) return;
+    setDeleting(true);
+    try {
+      await authedFetch(`/businesses/${business.id}/sales/orders/delete/`, {
+        method: 'POST',
+        body: { sale_ids: orderDelete.sale_ids },
+      });
+      setOrderDelete(null);
+      setToast(s.deletedToast);
+      load();
+    } catch {
+      setOrderDelete(null);
+      setFailed(true);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <AppShell active="sales">
-      <Screen maxWidth={HOME_CONTENT_WIDTH}>
+      <Screen maxWidth={SALES_CONTENT_WIDTH}>
         <View>
           <Heading level={1}>{s.title}</Heading>
           <Body style={styles.subtitle}>{s.subtitle}</Body>
@@ -138,7 +170,7 @@ export default function Sales() {
             </Card>
             <Card style={styles.statCard}>
               <Small style={styles.statLabel}>{s.itemsSold}</Small>
-              <Heading level={3}>{data.summary.items_sold_today}</Heading>
+              <Heading level={3}>{formatSoldQty(data.summary.items_sold_today)}</Heading>
             </Card>
             <Card style={styles.statCard}>
               <Small style={styles.statLabel}>{s.lastUpdateLabel}</Small>
@@ -182,10 +214,43 @@ export default function Sales() {
           </Pressable>
         </View>
 
+        <View style={styles.toggle}>
+          {(['order', 'item'] as const).map((key) => (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: view === key }}
+              style={[styles.toggleBtn, view === key ? styles.toggleBtnActive : null]}
+              onPress={() => setView(key)}
+            >
+              <Small style={view === key ? styles.toggleTextActive : styles.toggleText}>
+                {key === 'order' ? s.byOrder : s.byItem}
+              </Small>
+            </Pressable>
+          ))}
+        </View>
+
         {failed ? (
           <ReadError onRetry={load} loading={loading} />
         ) : loading ? (
           <SkeletonList count={3} height={60} />
+        ) : view === 'order' ? (
+          orders.length > 0 ? (
+            <View style={styles.list}>
+              {orders.map((order) => (
+                <OrderCard
+                  key={String(order.id) + order.kind}
+                  order={order}
+                  timezone={timezone}
+                  canDelete={canDelete}
+                  onOpenInvoice={(id) => router.push(`/invoices/${id}`)}
+                  onDelete={setOrderDelete}
+                />
+              ))}
+            </View>
+          ) : (
+            <Body style={styles.subtitle}>{s.noSalesYet}</Body>
+          )
         ) : data && data.results.length > 0 ? (
           <View style={styles.list}>
             {data.results.map((sale) => (
@@ -219,6 +284,16 @@ export default function Sales() {
         onCancel={() => setDeleteTarget(null)}
         confirmLoading={deleting}
       />
+      <ConfirmDialog
+        visible={Boolean(orderDelete)}
+        title={s.deleteEntryTitle}
+        body={s.deleteEntryBody(orderDelete?.items.length ?? 0)}
+        confirmLabel={s.deleteEntry}
+        cancelLabel={s.keepIt}
+        onConfirm={handleOrderDelete}
+        onCancel={() => setOrderDelete(null)}
+        confirmLoading={deleting}
+      />
       <Toast
         message={toast}
         onHide={() => {
@@ -243,7 +318,7 @@ function SaleRow({
     <View style={styles.row}>
       <View style={styles.rowMain}>
         <Body style={styles.rowName}>{sale.sell_item_name}</Body>
-        <Small style={styles.rowMeta}>{sale.quantity} sold</Small>
+        <Small style={styles.rowMeta}>{strings.sales.soldQty(formatSoldQty(sale.quantity))}</Small>
       </View>
       <Body style={styles.rowAmount}>{formatRupees(sale.amount)}</Body>
       {canDelete ? (
@@ -281,6 +356,22 @@ const styles = StyleSheet.create({
   statLabel: {
     color: colours.muted,
   },
+  toggle: {
+    flexDirection: 'row',
+    borderRadius: radii.pill,
+    backgroundColor: colours.mint,
+    padding: 4,
+  },
+  toggleBtn: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.pill,
+  },
+  toggleBtnActive: { backgroundColor: colours.primary },
+  toggleText: { color: colours.text, fontFamily: fonts.bodyExtraBold },
+  toggleTextActive: { color: colours.card, fontFamily: fonts.bodyExtraBold },
   dateSwitcher: {
     flexDirection: 'row',
     alignItems: 'center',

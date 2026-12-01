@@ -17,6 +17,14 @@ export function formatRupees(amount: string | number): string {
   return RUPEE_FORMATTER.format(value);
 }
 
+/** A sold quantity for a person: whole numbers show as "7", fractions up to 2 places with the
+ * trailing zeros trimmed ("1.5", "0.25"). Never "7.000". */
+export function formatSoldQty(value: string | number): string {
+  const n = typeof value === 'string' ? Number(value) : value;
+  if (!Number.isFinite(n)) return '0';
+  return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(n);
+}
+
 /** A plain number in Indian grouping, no currency symbol — for quantities, counts. */
 export function formatIndianNumber(value: number): string {
   return new Intl.NumberFormat('en-IN').format(value);

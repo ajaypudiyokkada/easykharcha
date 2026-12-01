@@ -77,6 +77,7 @@ def record_sales(
     business_date: date,
     lines: list[dict],
     source: str = SaleSource.MANUAL,
+    entry_group=None,
 ) -> list[Sale]:
     """Writes one Sale row per cleaned line (`sell_item`, `quantity`, `amount` = BEFORE any tax) and
     returns them in order. Must be called inside the caller's transaction.atomic()."""
@@ -87,6 +88,7 @@ def record_sales(
                 business_date=business_date,
                 recorded_by=user,
                 source=source,
+                entry_group=entry_group,
                 sell_item=line["sell_item"],
                 quantity=line["quantity"],
                 amount=line["amount"],

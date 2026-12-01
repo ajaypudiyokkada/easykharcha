@@ -624,3 +624,4 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
 - Step SC-8: `app/import-count-done.tsx` -> `src/countImport/ConfirmFlow.tsx` (date/type, confirm, saving, failed, success); `confirmStore.ts` (idempotency key, row errors); `review.ts` `toConfirmLines`; `screens/finishOnboarding.ts`; `app/counts/index.tsx` (history chips), `app/counts/[id].tsx` (source, photo, not counted); `invoices/usePhotoUrl.tsx` `PhotoModal`; script `scripts/import_count_confirm_try.mjs`.
 
 - Step 93: `mobile/src/invoices/refusal.ts` (4xx -> plain reason; `failureMessage` for settings screens), `useRequireProof.ts`; `BusinessSettings.require_payment_proof` (businesses migration 0014, `invoice-settings/`); `scripts/check_proof_rules.py`.
+- Step 93 part 3: `backend/sales/orders.py` (orders + manual delete endpoints), `mobile/src/sales/OrderCard.tsx`, `formatSoldQty` in `src/format.ts`, `app/sales.tsx` By order/By item toggle.

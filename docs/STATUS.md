@@ -1127,3 +1127,8 @@ both say so in the UI.
 
 - Proof is optional for upi/card/bank transfer; new Owner-only `BusinessSettings.require_payment_proof` (default off, migration 0014, in `invoice-settings/`) brings back "required" on create, mark-paid and import confirm (`payment.parse_payment`). Toggle on Bill settings.
 - 4xx refusals show the server's reason, no Try again (`mobile/src/invoices/refusal.ts`: `refusalMessage`, `failureMessage`); same-body retries reuse the idempotency key, a changed body gets a new one. Bill settings no longer blames the internet for a server error. `scripts/check_proof_rules.py` proves the rules.
+
+## Step 93 part 3 — Sales at order level
+
+- `GET sales/orders/?date=` (`sales/orders.py`): one card per invoice (voided ones left out) or per manual save (`Sale.entry_group`, migration sales 0003; old rows group by user + minute); `POST sales/orders/delete/` removes a manual entry atomically. Invoices are never deleted from Sales.
+- Sales screen: By order (default) | By item toggle, `src/sales/OrderCard.tsx` (expand, Open invoice, manual delete), whole-number quantities via `formatSoldQty`. Column capped at 720px (was already centred).

@@ -467,6 +467,21 @@ export const strings = {
     deleteConfirmTitle: 'Delete sales entry?',
     deleteConfirmBody: 'This sales entry will be deleted. This cannot be undone.',
     deletedToast: 'Sales entry deleted',
+    // Step 93: the order-level view.
+    byOrder: 'By order',
+    byItem: 'By item',
+    noSalesYet: 'No sales yet',
+    billChip: 'Bill',
+    noProof: 'No proof',
+    itemsCount: (n: number) => (n === 1 ? '1 item' : `${n} items`),
+    showItems: 'Show items',
+    hideItems: 'Hide items',
+    openInvoice: 'Open invoice',
+    deleteEntry: 'Delete entry',
+    deleteEntryTitle: 'Delete this entry?',
+    deleteEntryBody: (n: number) =>
+      `This removes ${n === 1 ? '1 item' : `${n} items`} from today's sales.`,
+    soldQty: (qty: string) => `${qty} sold`,
     errors: {
       network: "Can't reach EasyKharcha. Check your internet and try again.",
       generic: 'Something went wrong. Please try again.',

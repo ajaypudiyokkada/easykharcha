@@ -1,3 +1,4 @@
+import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -101,6 +102,7 @@ class SaleListCreateView(APIView):
                 user=request.user,
                 business_date=business_date,
                 lines=cleaned_lines,
+                entry_group=uuid.uuid4(),
             )
 
         log_action(
