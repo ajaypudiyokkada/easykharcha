@@ -58,7 +58,10 @@ export function PaymentPicker({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const uploadingRef = useRef(false);
 
-  const needsProof = value.paid && value.mode !== '' && value.mode !== 'cash';
+  // The proof section exists only while the Owner's require_payment_proof setting is ON. While the
+  // setting loads, or if it failed to load, it counts as OFF and nothing blocks continuing.
+  const needsProof =
+    proofRequired === true && value.paid && value.mode !== '' && value.mode !== 'cash';
 
   // Drop the local thumbnail as soon as the proof is gone (removed, or cleared by a mode change).
   useEffect(() => {

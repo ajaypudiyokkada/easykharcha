@@ -147,6 +147,7 @@ export default function SellItemsSettings() {
           label={ss.searchPlaceholder}
           value={search}
           onChangeText={setSearch}
+          clearable
           placeholder={ss.searchPlaceholder}
         />
 

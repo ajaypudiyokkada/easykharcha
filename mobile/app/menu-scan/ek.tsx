@@ -540,6 +540,7 @@ function BatchDetailSheet({
             label={sek.batches.searchIngredients}
             value={search}
             onChangeText={setSearch}
+            clearable
             placeholder={sek.batches.searchIngredients}
           />
           <View style={styles.pickerList}>
@@ -687,6 +688,7 @@ function UsedInSheet({
             label={sek.batches.searchDishes}
             value={search}
             onChangeText={setSearch}
+            clearable
             placeholder={sek.batches.searchDishes}
           />
           <View style={styles.pickerList}>
@@ -782,6 +784,7 @@ function BestSellersStep({
         label={sek.bestSellers.searchPlaceholder}
         value={search}
         onChangeText={setSearch}
+        clearable
         placeholder={sek.bestSellers.searchPlaceholder}
         left={<Icon name="search" size={16} colour={colours.muted} />}
       />
@@ -989,6 +992,7 @@ function FamilyCard({
             label={sek.recipes.searchIngredients}
             value={search}
             onChangeText={setSearch}
+            clearable
             placeholder={sek.recipes.searchIngredients}
           />
           <View style={styles.pickerList}>

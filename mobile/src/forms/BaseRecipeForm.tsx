@@ -184,6 +184,7 @@ export function BaseRecipeForm({ value, onChange, errors, stockItems, nameFieldR
                 label={bs.searchPlaceholder}
                 value={search}
                 onChangeText={setSearch}
+                clearable
                 placeholder={bs.searchPlaceholder}
                 left={<Icon name="search" size={16} colour={colours.muted} />}
               />

@@ -153,6 +153,7 @@ export function StarterStockPicker({
         label={sp.searchLabel}
         value={search}
         onChangeText={setSearch}
+        clearable
         placeholder={sp.searchPlaceholder}
       />
 
