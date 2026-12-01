@@ -220,3 +220,38 @@ class PrepaidFlowTests(_Base):
         self.assertEqual(two.json()["closed_by_name"], "Owner")
         count = self.client.get(f"/api/v1/businesses/{self.business.id}/kitchen/count/")
         self.assertEqual(count.json(), {"open": 0})
+
+    def test_closer_can_undo_for_a_minute_others_cannot(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        from rest_framework.test import APIClient
+
+        from businesses.models import Access
+
+        self._enable()
+        self.client.post(self.url, self._body(), format="json")
+        token = Token.objects.get()
+        chef = User.objects.create_user(mobile="9876500002", name="Chef", password="1234")
+        Access.objects.create(
+            user=chef, business=self.business, role="head_chef", can_use_kitchen=True
+        )
+        other = User.objects.create_user(mobile="9876500003", name="Other", password="1234")
+        Access.objects.create(
+            user=other, business=self.business, role="helper", can_use_kitchen=True
+        )
+        base = f"/api/v1/businesses/{self.business.id}/kitchen/tokens/{token.id}/"
+
+        chef_client = APIClient()
+        chef_client.force_authenticate(chef)
+        other_client = APIClient()
+        other_client.force_authenticate(other)
+
+        self.assertEqual(chef_client.post(base + "close/").status_code, 200)
+        self.assertEqual(other_client.post(base + "reopen/").status_code, 403)
+        self.assertEqual(chef_client.post(base + "reopen/").status_code, 200)
+
+        chef_client.post(base + "close/")
+        Token.objects.filter(id=token.id).update(closed_at=timezone.now() - timedelta(seconds=90))
+        self.assertEqual(chef_client.post(base + "reopen/").status_code, 403)
+        self.assertEqual(self.client.post(base + "reopen/").status_code, 200)  # the Owner, any time

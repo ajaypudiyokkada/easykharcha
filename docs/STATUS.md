@@ -1152,3 +1152,6 @@ both say so in the UI.
 
 ## Orders add-on Step 4 (New order, payment, success; mobile)
 `/orders/new` (entry: a "New order" card on the Record sales hub, only when Kitchen tokens is on). Shared with Create invoice via new `src/invoices/billParts.tsx` (LineCard, TotalsBlock, SummaryRow, lineAmount, plainRate moved out of `invoices/new.tsx`; LineCard gained an optional note). Recent labels/type in `src/orders/prefs.ts`. Backend: prepaid now accepts customer_name/phone and client totals; invoice-settings GET also returns `kitchen_tokens_enabled`.
+
+## Orders add-on Step 5 (Kitchen board, nav, badge)
+`/kitchen` board (5 s refresh, minute timers from `age_seconds`, optimistic Done + 6 s Undo) and `/kitchen/closed`. Nav: Kitchen in the Head chef/Helper bar; for Owner/Manager it is first in More (badge on the More tab) / the side menu. Badge from `kitchen/count/` every 10 s while visible (also tells Kitchen on/off), "New kitchen order" banner and tab title count in `src/kitchen/kitchenStore.ts`. Backend: `reopen_token` also lets the closer undo within 60 s (1 test). `sw.js` never caches `/api/`.
