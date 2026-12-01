@@ -442,6 +442,7 @@ export default function NewOrder() {
         <SuccessView
           placed={stage.placed}
           onViewInvoice={() => router.push(`/invoices/${stage.placed.invoice_id}`)}
+          onExit={() => router.replace(hubPath)}
           onNewOrder={startAnother}
         />
       </Screen>
@@ -619,7 +620,7 @@ export default function NewOrder() {
               label={orderType === 'dine_in' ? s.labelLabel : s.nameOptional}
               value={label}
               onChangeText={(value) => setLabel(value.slice(0, LABEL_MAX))}
-              placeholder={s.labelPlaceholder}
+              placeholder={orderType === 'dine_in' ? s.labelPlaceholder : s.namePlaceholder}
               maxLength={LABEL_MAX}
             />
             {prefs.labels.length > 0 ? (
@@ -762,10 +763,12 @@ function SuccessView({
   placed,
   onViewInvoice,
   onNewOrder,
+  onExit,
 }: {
   placed: PlacedOrder;
   onViewInvoice: () => void;
   onNewOrder: () => void;
+  onExit: () => void;
 }) {
   const { authedFetch, businesses } = useAuth();
   const businessId = businesses[0]?.id;
@@ -781,6 +784,7 @@ function SuccessView({
 
   return (
     <View style={styles.page}>
+      <Header title={s.title} onBack={onExit} />
       <View style={styles.successIcon}>
         <Icon name="success" size={32} colour={colours.card} />
       </View>
@@ -794,6 +798,7 @@ function SuccessView({
       {invoice ? <InvoiceActions invoice={invoice} /> : null}
       <Button label={s.viewInvoice} variant="secondary" onPress={onViewInvoice} />
       <Button label={s.newOrder} variant="primary" onPress={onNewOrder} />
+      <Button label={s.done} variant="secondary" onPress={onExit} />
     </View>
   );
 }

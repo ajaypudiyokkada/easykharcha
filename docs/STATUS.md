@@ -1158,3 +1158,6 @@ both say so in the UI.
 
 ## Orders add-on Step 6a (tables)
 Backend: `DiningTable` + `Order.table` (migration `orders 0003_dining_tables`); `GET/POST tables/`, `PATCH tables/<id>/` (Owner writes; Kitchen-off 403); prepaid accepts `table` (dine-in only, its name becomes the label) and returns `order_label`. Mobile: Tables section in Orders & Kitchen settings (`src/orders/TablesSection.tsx`); New order shows type chips first, then a Table dropdown (`TablePickerSheet`, shared Sheet) for dine-in with tables, else the name field. Tests: `manage.py test orders` (12). Next deploy adds orders 0003.
+
+## Orders add-on Step 6b
+New order: placeholder follows the order type ("e.g. Rahul" for takeaway/delivery); the "Order placed" screen has a back arrow and a Done button that replace the history entry with the Record sales hub. The invoice success screen already has a Done exit; unchanged.
