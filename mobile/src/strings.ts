@@ -549,6 +549,7 @@ export const strings = {
       search: 'Search items',
       noItems: 'You have no items you sell yet.',
       noMatch: 'No items match your search.',
+      clearSearch: 'Clear search',
       add: 'Add',
       onBill: (n: number) => `On bill: ${n}`,
       notOnBill: 'Not on the bill yet',

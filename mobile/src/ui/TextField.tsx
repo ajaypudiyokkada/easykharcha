@@ -1,6 +1,7 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import {
   Platform,
+  Pressable,
   StyleSheet,
   TextInput,
   View,
@@ -37,6 +38,10 @@ export type TextFieldProps = {
    * menu-scan review list's per-dish Name/Price fields) where every row shares the same visible
    * label but needs a distinct one for a screen reader. */
   accessibilityLabel?: string;
+  /** Search boxes: show an "x" inside the right end while there is text. Tapping it empties the
+   * box and keeps focus (and the keyboard) in it. Hidden when the box is empty. */
+  clearable?: boolean;
+  clearLabel?: string;
 };
 
 /**
@@ -63,9 +68,17 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
     left,
     right,
     accessibilityLabel,
+    clearable,
+    clearLabel = 'Clear search',
   },
   ref,
 ) {
+  const inputRef = useRef<TextInput | null>(null);
+  const setRefs = (node: TextInput | null) => {
+    inputRef.current = node;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+  };
   const [focused, setFocused] = useState(false);
   const statusId = useId();
 
@@ -88,7 +101,7 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
       <View style={[styles.inputWrap, wrapStatusStyles[status]]}>
         {left}
         <TextInput
-          ref={ref}
+          ref={setRefs}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
@@ -111,6 +124,20 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
           aria-invalid={Boolean(error)}
           aria-describedby={error || success || hint ? statusId : undefined}
         />
+        {clearable && value !== '' ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={clearLabel}
+            hitSlop={4}
+            style={styles.clearButton}
+            onPress={() => {
+              onChangeText('');
+              inputRef.current?.focus();
+            }}
+          >
+            <Icon name="close" size={type.md} colour={colours.muted} />
+          </Pressable>
+        ) : null}
         {right}
       </View>
 
@@ -134,6 +161,12 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
 });
 
 const styles = StyleSheet.create({
+  clearButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   field: {
     gap: spacing.sm,
   },
