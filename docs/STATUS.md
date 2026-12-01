@@ -1143,3 +1143,6 @@ both say so in the UI.
 ## Orders add-on Step 1, part 2 (tokens)
 `orders`: `Token`, `OrderItem` (points at its Token, no TokenItem), `TokenSequence` (counter row per business day, day via `day_starts_hour`); `orders/service.py` `next_token_number`, `create_token_for_order`, `close_token`, `reopen_token` (Owner/Manager). Tests: `manage.py test orders` (6 pass).
 **Next deploy migrations:** businesses 0015, orders 0001, orders 0002 (plus any still unapplied: businesses 0012-0014, invoices 0008, sales 0003).
+
+## Orders add-on Step 2 (prepaid flow, backend)
+`POST businesses/<id>/orders/prepaid/` (sales.create; one transaction: Order+items+Token+invoice via `create_invoice_from_lines`, order closed; replay by idempotency key). Kitchen (kitchen.use): `kitchen/tokens/?status=open`, `kitchen/count/`, `kitchen/tokens/<id>/close|reopen/`, `kitchen/tokens/closed-today/`. All need `kitchen_tokens_enabled` (403 `KITCHEN_OFF`). Invoice list/detail and sales by-invoice rows gain `order_id`, `order_label`, `tokens`; `?open_tokens=1`. `reopen_token` blocked only when the order is cancelled. Tests: `manage.py test orders` (10). No new migrations.

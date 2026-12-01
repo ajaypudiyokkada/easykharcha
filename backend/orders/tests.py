@@ -16,7 +16,7 @@ from sales.models import Sale
 from sales.service import business_today
 from stock.models import SellItem
 
-from .models import format_token
+from .models import Order, OrderItem, Token, format_token
 from .service import next_token_number
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -117,3 +117,106 @@ class SettingsTests(_Base):
             s, data={"wait_amber_minutes": 5, "wait_red_minutes": 30}, partial=True
         )
         self.assertTrue(ok.is_valid(), ok.errors)
+
+
+class PrepaidFlowTests(_Base):
+    """Step 2: POST orders/prepaid/ and the kitchen close endpoint."""
+
+    def setUp(self):
+        super().setUp()
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+        self.item = SellItem.objects.create(
+            business=self.business, name="Tea", selling_price=Decimal("20"), created_by=self.user
+        )
+        self.url = f"/api/v1/businesses/{self.business.id}/orders/prepaid/"
+
+    def _body(self, **extra):
+        body = {
+            "label": "Counter",
+            "order_type": "takeaway",
+            "items": [{"sell_item": self.item.id, "quantity": "2", "note": "less sugar"}],
+            "payment": {"mode": "cash"},
+            "idempotency_key": "order-key-1",
+        }
+        body.update(extra)
+        return body
+
+    def _enable(self):
+        settings_row = self.business.settings
+        settings_row.kitchen_tokens_enabled = True
+        settings_row.save(update_fields=["kitchen_tokens_enabled"])
+
+    def test_happy_path_and_replay(self):
+        off = self.client.post(self.url, self._body(), format="json")
+        self.assertEqual(off.status_code, 403)
+        self.assertEqual(
+            off.json()["error"]["message"], "Kitchen tokens are off for this business."
+        )
+
+        self._enable()
+        first = self.client.post(self.url, self._body(), format="json")
+        self.assertEqual(first.status_code, 201, first.content)
+        data = first.json()
+        self.assertEqual(data["token_display"], "T-001")
+        order = Order.objects.get(id=data["order_id"])
+        self.assertEqual(order.status, "closed")
+        self.assertEqual(order.invoice_id, data["invoice_id"])
+        self.assertEqual(order.items.get().note, "less sugar")
+        self.assertEqual(order.tokens.get().items.count(), 1)
+        self.assertEqual(order.invoice.payment_status, "paid")
+
+        again = self.client.post(self.url, self._body(), format="json")
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(again.json(), data)
+        self.assertEqual(Invoice.objects.count(), 1)
+        self.assertEqual(Token.objects.count(), 1)
+
+        listing = self.client.get(f"/api/v1/businesses/{self.business.id}/invoices/?open_tokens=1")
+        row = listing.json()["results"][0]
+        self.assertEqual(row["order_label"], "Counter")
+        self.assertEqual(row["tokens"][0]["display"], "T-001")
+
+    def test_token_failure_rolls_back_invoice_and_order(self):
+        from unittest import mock
+
+        self._enable()
+        with mock.patch("orders.prepaid.create_token_for_order", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.client.post(self.url, self._body(), format="json")
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertEqual(OrderItem.objects.count(), 0)
+        self.assertEqual(Invoice.objects.count(), 0)
+        self.assertEqual(Sale.objects.count(), 0)
+        # the next real order still gets invoice number 1 and token T-001: nothing was burnt
+        ok = self.client.post(self.url, self._body(idempotency_key="k-2"), format="json")
+        self.assertEqual(ok.status_code, 201, ok.content)
+        self.assertEqual(ok.json()["token_display"], "T-001")
+        self.assertTrue(ok.json()["invoice_number"].endswith("000001"))
+
+    def test_unpaid_and_open_are_refused(self):
+        self._enable()
+        no_payment = self._body()
+        del no_payment["payment"]
+        res = self.client.post(self.url, no_payment, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("must be paid", res.json()["error"]["message"])
+        opened = self.client.post(self.url, self._body(mode="open"), format="json")
+        self.assertEqual(opened.status_code, 400)
+        self.assertEqual(opened.json()["error"]["message"], "Open orders are not available yet.")
+        self.assertEqual(Order.objects.count(), 0)
+
+    def test_close_is_safe_twice(self):
+        self._enable()
+        self.client.post(self.url, self._body(), format="json")
+        token = Token.objects.get()
+        close = f"/api/v1/businesses/{self.business.id}/kitchen/tokens/{token.id}/close/"
+        one = self.client.post(close)
+        self.assertEqual((one.status_code, one.json()["already_closed"]), (200, False))
+        two = self.client.post(close)
+        self.assertEqual((two.status_code, two.json()["already_closed"]), (200, True))
+        self.assertEqual(two.json()["closed_by_name"], "Owner")
+        count = self.client.get(f"/api/v1/businesses/{self.business.id}/kitchen/count/")
+        self.assertEqual(count.json(), {"open": 0})
