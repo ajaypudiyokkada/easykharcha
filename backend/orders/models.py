@@ -3,6 +3,7 @@ tokens and the token counter come in the next step. Nothing here is reachable fr
 
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import Lower
 
 from businesses.models import Business
 from invoices.models import Invoice
@@ -25,12 +26,39 @@ class OrderStatus(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
 
 
+class DiningTable(models.Model):
+    """A table (or any named spot: "Bar 1", "Patio") the Owner set up once. New order's dine-in picker
+    lists the active ones. Never deleted, only deactivated, so nothing that points at it breaks."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="dining_tables")
+    name = models.CharField(max_length=30)
+    sort_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("sort_order", "id")
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"), "business", name="unique_dining_table_name_per_business"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class Order(models.Model):
     """One customer order: a table, a counter sale or a delivery. A prepaid order is paid and closed
     at once. At most one invoice per order; voiding that invoice leaves the order Closed."""
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="orders")
     label = models.CharField(max_length=60, blank=True, default="")
+    # The table it was placed for, if any. `label` stays the text snapshot shown everywhere, so a
+    # renamed or removed table never rewrites history.
+    table = models.ForeignKey(
+        DiningTable, on_delete=models.SET_NULL, null=True, blank=True, related_name="orders"
+    )
     order_type = models.CharField(max_length=10, choices=OrderType.choices)
     mode = models.CharField(max_length=10, choices=OrderMode.choices)
     status = models.CharField(max_length=10, choices=OrderStatus.choices, default=OrderStatus.OPEN)

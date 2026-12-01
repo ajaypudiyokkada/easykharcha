@@ -2,6 +2,7 @@ import { Redirect, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { TablesSection } from '../../src/orders/TablesSection';
 import { ApiError } from '../../src/api/client';
 import type { BusinessSettings } from '../../src/api/business';
 import { useAuth } from '../../src/auth/AuthContext';
@@ -54,6 +55,8 @@ export default function OrdersKitchenSettings() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [kitchenOn, setKitchenOn] = useState(false);
+  // What the server has saved: the tables calls work only once Kitchen tokens is saved on.
+  const [savedKitchenOn, setSavedKitchenOn] = useState(false);
   const [billToken, setBillToken] = useState(true);
   const [amber, setAmber] = useState('');
   const [red, setRed] = useState('');
@@ -64,6 +67,7 @@ export default function OrdersKitchenSettings() {
 
   function apply(row: BusinessSettings) {
     setKitchenOn(row.kitchen_tokens_enabled);
+    setSavedKitchenOn(row.kitchen_tokens_enabled);
     setBillToken(row.show_token_on_bill);
     setAmber(String(row.wait_amber_minutes));
     setRed(String(row.wait_red_minutes));
@@ -224,6 +228,8 @@ export default function OrdersKitchenSettings() {
               editable={!dependent}
             />
           </View>
+
+          <TablesSection businessId={businessId} enabled={savedKitchenOn} />
 
           <Small style={styles.muted}>{s.included}</Small>
 

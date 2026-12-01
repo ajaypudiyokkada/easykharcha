@@ -1155,3 +1155,6 @@ both say so in the UI.
 
 ## Orders add-on Step 5 (Kitchen board, nav, badge)
 `/kitchen` board (5 s refresh, minute timers from `age_seconds`, optimistic Done + 6 s Undo) and `/kitchen/closed`. Nav: Kitchen in the Head chef/Helper bar; for Owner/Manager it is first in More (badge on the More tab) / the side menu. Badge from `kitchen/count/` every 10 s while visible (also tells Kitchen on/off), "New kitchen order" banner and tab title count in `src/kitchen/kitchenStore.ts`. Backend: `reopen_token` also lets the closer undo within 60 s (1 test). `sw.js` never caches `/api/`.
+
+## Orders add-on Step 6a (tables)
+Backend: `DiningTable` + `Order.table` (migration `orders 0003_dining_tables`); `GET/POST tables/`, `PATCH tables/<id>/` (Owner writes; Kitchen-off 403); prepaid accepts `table` (dine-in only, its name becomes the label) and returns `order_label`. Mobile: Tables section in Orders & Kitchen settings (`src/orders/TablesSection.tsx`); New order shows type chips first, then a Table dropdown (`TablePickerSheet`, shared Sheet) for dine-in with tables, else the name field. Tests: `manage.py test orders` (12). Next deploy adds orders 0003.

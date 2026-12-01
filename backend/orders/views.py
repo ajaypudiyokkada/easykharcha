@@ -95,6 +95,7 @@ class PrepaidOrderView(APIView):
             "token_id": token.id,
             "token_display": token.display,
             "token_business_day": token.business_day.isoformat(),
+            "order_label": order.label,
         }
         return Response(body, status=201 if result["created"] else 200)
 
