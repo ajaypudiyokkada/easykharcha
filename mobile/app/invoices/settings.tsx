@@ -9,6 +9,7 @@ import { cleanMobile } from '../../src/forms/contact';
 import { cleanGstin, sanitizeGstinInput } from '../../src/forms/gst';
 import { GstFields } from '../../src/gst/GstFields';
 import { parseScaled } from '../../src/invoices/money';
+import { failureMessage } from '../../src/invoices/refusal';
 import { strings } from '../../src/strings';
 import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
@@ -64,6 +65,9 @@ export default function InvoiceSettingsScreen() {
   const [gstName, setGstName] = useState('');
   const [gstComposition, setGstComposition] = useState(false);
   const [gstSpecified, setGstSpecified] = useState(false);
+  const [requireProof, setRequireProof] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const savedGstin = useRef('');
   const [gstMode, setGstMode] = useState<'off' | 'tax_invoice' | 'bill_of_supply'>('off');
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -87,8 +91,12 @@ export default function InvoiceSettingsScreen() {
         setGstName(row.gst_registered_name);
         setGstComposition(row.gst_composition);
         setGstSpecified(row.gst_specified_premises);
+        setRequireProof(row.require_payment_proof === true);
       })
-      .catch(() => setLoadFailed(true))
+      .catch((err) => {
+        setLoadError(failureMessage(err, s.loadFailed, s.loadFailedServer, s.loadFailed));
+        setLoadFailed(true);
+      })
       .finally(() => setLoading(false));
   }, [authedFetch, business, isOwner]);
 
@@ -137,6 +145,7 @@ export default function InvoiceSettingsScreen() {
   async function save() {
     setSaved(false);
     setSaveFailed(false);
+    setSaveError(null);
     const found = validate();
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -159,12 +168,14 @@ export default function InvoiceSettingsScreen() {
             gst_registered_name: gstName.trim(),
             gst_composition: gstComposition,
             gst_specified_premises: gstSpecified,
+            require_payment_proof: requireProof,
           },
         },
       );
       setTaxEnabled(row.invoice_tax_enabled);
       setSaved(true);
-    } catch {
+    } catch (err) {
+      setSaveError(failureMessage(err, s.saveFailed, s.saveFailedServer, s.saveFailed));
       setSaveFailed(true);
     } finally {
       setSaving(false);
@@ -187,8 +198,8 @@ export default function InvoiceSettingsScreen() {
         </View>
         <Small style={styles.muted}>{s.subtitle}</Small>
 
-        {loadFailed ? <Banner kind="error">{s.loadFailed}</Banner> : null}
-        {saveFailed ? <Banner kind="error">{s.saveFailed}</Banner> : null}
+        {loadFailed ? <Banner kind="error">{loadError ?? s.loadFailed}</Banner> : null}
+        {saveFailed ? <Banner kind="error">{saveError ?? s.saveFailed}</Banner> : null}
         {saved ? <Banner kind="success">{s.saved}</Banner> : null}
 
         {gstMode !== 'off' ? (
@@ -278,6 +289,15 @@ export default function InvoiceSettingsScreen() {
           errors={{ name: errors.gstName }}
           hasStay={['home_stay', 'homestay'].includes(business?.business_type ?? '')}
           showGstin={false}
+        />
+        <Toggle
+          value={requireProof}
+          onChange={(value) => {
+            setRequireProof(value);
+            setSaved(false);
+          }}
+          title={s.requireProofTitle}
+          helpText={s.requireProofHelp}
         />
         <Body style={styles.muted}>{s.note}</Body>
 

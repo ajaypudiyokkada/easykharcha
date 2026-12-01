@@ -2,6 +2,8 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { refusalMessage } from '../../src/invoices/refusal';
+import { useRequireProof } from '../../src/invoices/useRequireProof';
 import { ApiError } from '../../src/api/client';
 
 import type { Invoice } from '../../src/api/invoices';
@@ -45,6 +47,7 @@ export default function InvoiceDetail() {
       : LIST_PATH;
   const { status, user, businesses, authedFetch } = useAuth();
   const business = businesses[0];
+  const requireProof = useRequireProof();
   const permissions = business?.permissions ?? [];
   const isOwner = can(permissions, 'settings.manage');
 
@@ -118,7 +121,9 @@ export default function InvoiceDetail() {
     if (!invoice || paying) return;
     const found: { mode?: string; proof?: string } = {};
     if (payment.mode === '') found.mode = pay.modeRequired;
-    else if (payment.mode !== 'cash' && payment.proofId === null) found.proof = pay.proofRequired;
+    else if (requireProof && payment.mode !== 'cash' && payment.proofId === null) {
+      found.proof = pay.proofRequired;
+    }
     setPayErrors(found);
     setPayFailed(null);
     if (found.mode || found.proof) return;
@@ -142,13 +147,16 @@ export default function InvoiceDetail() {
     } catch (err) {
       if (err instanceof ApiError && err.status === 400 && err.fieldErrors?.proof_id) {
         setPayment((current) => ({ ...current, proofId: null }));
-        setPayErrors({ proof: pay.proofInvalid });
+        setPayErrors({ proof: err.fieldErrors.proof_id });
       } else if (err instanceof ApiError && err.status === 400 && err.fieldErrors?.payment_mode) {
         setPayErrors({ mode: pay.modeRequired });
       } else if (err instanceof ApiError && err.status === 409) {
         setPayFailed(pay.conflict);
       } else {
-        setPayFailed(pay.markPaidFailed);
+        // A 4xx refusal shows the server's reason; only network/5xx keep the generic line.
+        setPayFailed(
+          refusalMessage(err, strings.invoice.refusal.markPaidPrefix) ?? pay.markPaidFailed,
+        );
       }
     } finally {
       setPaying(false);
@@ -268,6 +276,7 @@ export default function InvoiceDetail() {
             }}
             modeError={payErrors.mode}
             proofError={payErrors.proof}
+            proofRequired={requireProof}
           />
           <Button
             label={pay.markPaidConfirm}

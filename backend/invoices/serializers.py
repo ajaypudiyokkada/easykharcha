@@ -248,3 +248,4 @@ class InvoiceSettingsSerializer(serializers.Serializer):
     bill_address = serializers.CharField(max_length=240, allow_blank=True)
     bill_phone = serializers.CharField(max_length=40, allow_blank=True)
     bill_gstin = serializers.CharField(max_length=20, allow_blank=True)
+    require_payment_proof = serializers.BooleanField()

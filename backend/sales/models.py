@@ -25,6 +25,8 @@ class Sale(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="sales_recorded"
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    # Step 93: rows written by ONE manual "Record sales" save share an entry_group (old rows: null).
+    entry_group = models.UUIDField(null=True, blank=True, db_index=True)
     is_deleted = models.BooleanField(default=False)
     deleted_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

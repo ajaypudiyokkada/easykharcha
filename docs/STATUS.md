@@ -1122,3 +1122,13 @@ both say so in the UI.
 
 - Create invoice shows Taxable value / CGST / SGST / Invoice total (tax invoice, from `gst_food_rate` via `invoices/gstMath.ts`, parity-checked by `check:gst-math`) or the composition wording (Bill of Supply); errors GST_SETUP_INCOMPLETE (button to Bill settings) and GST_RATE_MISSING. Detail, success and Recent list show the GST number, seller, tax summary, SAC, document chip and "Cancelled"; WhatsApp text and 58mm print have a GST layout (`billText.ts`, pinned in `check_bill_text`).
 - Bill settings shows "GST is on" (flat tax hidden) when `gst_mode` is not off. GST-off bills and imported invoices are unchanged.
+
+## Step 93 — optional payment proof, honest errors (invoice-level Sales NOT started)
+
+- Proof is optional for upi/card/bank transfer; new Owner-only `BusinessSettings.require_payment_proof` (default off, migration 0014, in `invoice-settings/`) brings back "required" on create, mark-paid and import confirm (`payment.parse_payment`). Toggle on Bill settings.
+- 4xx refusals show the server's reason, no Try again (`mobile/src/invoices/refusal.ts`: `refusalMessage`, `failureMessage`); same-body retries reuse the idempotency key, a changed body gets a new one. Bill settings no longer blames the internet for a server error. `scripts/check_proof_rules.py` proves the rules.
+
+## Step 93 part 3 — Sales at order level
+
+- `GET sales/day/?date=` (`sales/orders.py`): summary + one row per dish with its contributing orders + orders (one card per invoice, voided ones left out, or per manual save via `Sale.entry_group`, migration sales 0003; old rows group by user + minute); `POST sales/orders/delete/` removes a manual entry atomically. Invoices are never deleted from Sales.
+- Sales screen: Daily summary (default, per dish, "in N orders", tap to expand, contributions open the invoice) | By invoice toggle, `src/sales/OrderCard.tsx`, "Before tax" caption, whole-number quantities via `formatSoldQty`, 720px column.

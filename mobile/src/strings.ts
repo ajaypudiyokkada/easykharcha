@@ -467,6 +467,23 @@ export const strings = {
     deleteConfirmTitle: 'Delete sales entry?',
     deleteConfirmBody: 'This sales entry will be deleted. This cannot be undone.',
     deletedToast: 'Sales entry deleted',
+    // Step 93: the order-level view.
+    dailySummary: 'Daily summary',
+    beforeTax: 'Before tax',
+    inOrders: (n: number) => `in ${n} orders`,
+    byInvoice: 'By invoice',
+    noSalesYet: 'No sales yet',
+    billChip: 'Bill',
+    noProof: 'No proof',
+    itemsCount: (n: number) => (n === 1 ? '1 item' : `${n} items`),
+    showItems: 'Show items',
+    hideItems: 'Hide items',
+    openInvoice: 'Open invoice',
+    deleteEntry: 'Delete entry',
+    deleteEntryTitle: 'Delete this entry?',
+    deleteEntryBody: (n: number) =>
+      `This removes ${n === 1 ? '1 item' : `${n} items`} from today's sales.`,
+    soldQty: (qty: string) => `${qty} sold`,
     errors: {
       network: "Can't reach EasyKharcha. Check your internet and try again.",
       generic: 'Something went wrong. Please try again.',
@@ -574,6 +591,20 @@ export const strings = {
     },
     failed: "We couldn't create the invoice. Nothing was saved. Try again.",
     tryAgain: 'Try again',
+    // Step 93: server refusals (4xx), in plain words. Shown instead of the generic message.
+    refusal: {
+      createPrefix: "We couldn't create the invoice",
+      markPaidPrefix: "We couldn't mark this invoice as paid",
+      importPrefix: "We couldn't add this bill",
+      permission: "You don't have permission to do this.",
+      dailyLimit: "You've reached today's limit. Please try again tomorrow.",
+      futureDate: "The date can't be in the future. Change the date and try again.",
+      totals: 'The totals no longer add up. Go back, check the items and try again.',
+      items: 'One of the items is missing or no longer in use. Go back and check the items.',
+      photo: 'Please use a JPEG or PNG photo.',
+      fixAndRetry: 'Fix this, then save again.',
+      serverError: 'Something went wrong on our side. Try again in a moment.',
+    },
     success: {
       title: 'Invoice created',
       body: 'The bill is ready, and the sale has been added.',
@@ -592,7 +623,8 @@ export const strings = {
       paid: 'Paid',
       modeLabel: 'How was it paid?',
       modes: { cash: 'Cash', upi: 'UPI', card: 'Card', bank_transfer: 'Bank transfer' },
-      proofLabel: 'Payment proof (required)',
+      proofLabel: 'Payment proof (optional)',
+      proofLabelRequired: 'Payment proof (required)',
       takePhoto: 'Take photo',
       choosePhoto: 'Choose photo',
       replace: 'Replace',
@@ -700,6 +732,13 @@ export const strings = {
       cancel: 'Cancel',
       loadFailed: "We couldn't load your invoice settings. Check your internet and try again.",
       saveFailed: "We couldn't save your settings. Nothing was changed. Try again.",
+      loadFailedServer:
+        "We couldn't load your invoice settings. Something went wrong on our side. Try again in a moment.",
+      saveFailedServer:
+        "We couldn't save your settings. Something went wrong on our side. Nothing was changed. Try again in a moment.",
+      requireProofTitle: 'Require a payment proof photo',
+      requireProofHelp:
+        'When on, a UPI, card or bank transfer invoice cannot be marked paid without a photo. When off, the photo is optional.',
       errors: {
         rateRequired: 'Enter the tax rate.',
         rateInvalid: 'Enter a tax rate from 0 to 100, with up to 2 decimals.',

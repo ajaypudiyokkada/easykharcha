@@ -2,10 +2,11 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
-import type { Sale, SaleListResponse } from '../src/api/sales';
+import type { SaleDay, SaleDayItem, SaleOrder } from '../src/api/sales';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
-import { formatDate, formatDateTime, formatRupees } from '../src/format';
+import { formatDate, formatDateTime, formatRupees, formatSoldQty } from '../src/format';
+import { OrderCard } from '../src/sales/OrderCard';
 import { strings } from '../src/strings';
 import { colours, fonts, radii, spacing } from '../src/theme/tokens';
 import {
@@ -28,6 +29,9 @@ import { HOME_CONTENT_WIDTH } from '../src/ui/constants';
 
 const s = strings.sales;
 
+// Step 93: a centred column on a tablet.
+const SALES_CONTENT_WIDTH = HOME_CONTENT_WIDTH;
+
 function businessToday(timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
 }
@@ -49,10 +53,11 @@ export default function Sales() {
   const today = businessToday(timezone);
 
   const [date, setDate] = useState(today);
-  const [data, setData] = useState<SaleListResponse | null>(null);
+  const [view, setView] = useState<'summary' | 'invoice'>('summary');
+  const [data, setData] = useState<SaleDay | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<Sale | null>(null);
+  const [orderDelete, setOrderDelete] = useState<SaleOrder | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -60,9 +65,7 @@ export default function Sales() {
     if (!business) return;
     setLoading(true);
     setFailed(false);
-    authedFetch<SaleListResponse>(
-      `/businesses/${business.id}/sales/?date_from=${date}&date_to=${date}`,
-    )
+    authedFetch<SaleDay>(`/businesses/${business.id}/sales/day/?date=${date}`)
       .then(setData)
       .catch(() => setFailed(true))
       .finally(() => setLoading(false));
@@ -96,7 +99,7 @@ export default function Sales() {
   if (!can(permissions, 'sales.view')) {
     return (
       <AppShell active="sales">
-        <Screen maxWidth={HOME_CONTENT_WIDTH}>
+        <Screen maxWidth={SALES_CONTENT_WIDTH}>
           <NoAccess />
         </Screen>
       </AppShell>
@@ -107,24 +110,30 @@ export default function Sales() {
   const canDelete = can(permissions, 'sales.delete');
   const isToday = date === today;
 
-  async function handleDelete() {
-    if (!business || !deleteTarget) return;
+  async function handleOrderDelete() {
+    if (!business || !orderDelete) return;
     setDeleting(true);
     try {
-      await authedFetch(`/businesses/${business.id}/sales/${deleteTarget.id}/`, {
-        method: 'DELETE',
+      await authedFetch(`/businesses/${business.id}/sales/orders/delete/`, {
+        method: 'POST',
+        body: { sale_ids: orderDelete.sale_ids },
       });
-      setDeleteTarget(null);
+      setOrderDelete(null);
       setToast(s.deletedToast);
       load();
+    } catch {
+      setOrderDelete(null);
+      setFailed(true);
     } finally {
       setDeleting(false);
     }
   }
 
+  const openInvoice = (id: number | string) => router.push(`/invoices/${id}`);
+
   return (
     <AppShell active="sales">
-      <Screen maxWidth={HOME_CONTENT_WIDTH}>
+      <Screen maxWidth={SALES_CONTENT_WIDTH}>
         <View>
           <Heading level={1}>{s.title}</Heading>
           <Body style={styles.subtitle}>{s.subtitle}</Body>
@@ -134,17 +143,18 @@ export default function Sales() {
           <View style={styles.statRow}>
             <Card style={styles.statCard}>
               <Small style={styles.statLabel}>{s.today}</Small>
-              <Heading level={3}>{formatRupees(data.summary.sales_today)}</Heading>
+              <Heading level={3}>{formatRupees(data.summary.sales_total)}</Heading>
+              <Small style={styles.statLabel}>{s.beforeTax}</Small>
             </Card>
             <Card style={styles.statCard}>
               <Small style={styles.statLabel}>{s.itemsSold}</Small>
-              <Heading level={3}>{data.summary.items_sold_today}</Heading>
+              <Heading level={3}>{formatSoldQty(data.summary.items_sold)}</Heading>
             </Card>
             <Card style={styles.statCard}>
               <Small style={styles.statLabel}>{s.lastUpdateLabel}</Small>
               <Heading level={3}>
-                {data.summary.last_update_at
-                  ? formatDateTime(data.summary.last_update_at, timezone)
+                {data.summary.last_update
+                  ? formatDateTime(data.summary.last_update, timezone)
                   : s.noUpdatesYet}
               </Heading>
             </Card>
@@ -182,41 +192,72 @@ export default function Sales() {
           </Pressable>
         </View>
 
+        <View style={styles.toggle}>
+          {(['summary', 'invoice'] as const).map((key) => (
+            <Pressable
+              key={key}
+              accessibilityRole="button"
+              accessibilityState={{ selected: view === key }}
+              style={[styles.toggleBtn, view === key ? styles.toggleBtnActive : null]}
+              onPress={() => setView(key)}
+            >
+              <Small style={view === key ? styles.toggleTextActive : styles.toggleText}>
+                {key === 'summary' ? s.dailySummary : s.byInvoice}
+              </Small>
+            </Pressable>
+          ))}
+        </View>
+
         {failed ? (
           <ReadError onRetry={load} loading={loading} />
         ) : loading ? (
           <SkeletonList count={3} height={60} />
-        ) : data && data.results.length > 0 ? (
+        ) : data && data.orders.length === 0 ? (
+          canRecord ? (
+            <EmptyState
+              icon="sales"
+              title={s.noSalesYet}
+              buttonLabel={s.empty.button}
+              onPress={() => router.push(`/record-sale?returnTo=sales&date=${date}`)}
+            />
+          ) : (
+            <Body style={styles.subtitle}>{s.noSalesYet}</Body>
+          )
+        ) : view === 'summary' ? (
           <View style={styles.list}>
-            {data.results.map((sale) => (
-              <SaleRow
-                key={sale.id}
-                sale={sale}
-                canDelete={canDelete}
-                onDelete={() => setDeleteTarget(sale)}
+            {(data?.items ?? []).map((item) => (
+              <DishRow
+                key={item.sell_item_id}
+                item={item}
+                timezone={timezone}
+                onOpenInvoice={openInvoice}
               />
             ))}
           </View>
-        ) : canRecord ? (
-          <EmptyState
-            icon="sales"
-            title={s.empty.message}
-            buttonLabel={s.empty.button}
-            onPress={() => router.push(`/record-sale?returnTo=sales&date=${date}`)}
-          />
         ) : (
-          <Body style={styles.subtitle}>{s.empty.message}</Body>
+          <View style={styles.list}>
+            {(data?.orders ?? []).map((order) => (
+              <OrderCard
+                key={`${order.kind}-${order.id}`}
+                order={order}
+                timezone={timezone}
+                canDelete={canDelete}
+                onOpenInvoice={openInvoice}
+                onDelete={setOrderDelete}
+              />
+            ))}
+          </View>
         )}
       </Screen>
 
       <ConfirmDialog
-        visible={Boolean(deleteTarget)}
-        title={s.deleteConfirmTitle}
-        body={s.deleteConfirmBody}
-        confirmLabel={s.deleteSale}
+        visible={Boolean(orderDelete)}
+        title={s.deleteEntryTitle}
+        body={s.deleteEntryBody(orderDelete?.items.length ?? 0)}
+        confirmLabel={s.deleteEntry}
         cancelLabel={s.keepIt}
-        onConfirm={handleDelete}
-        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleOrderDelete}
+        onCancel={() => setOrderDelete(null)}
         confirmLoading={deleting}
       />
       <Toast
@@ -230,31 +271,67 @@ export default function Sales() {
   );
 }
 
-function SaleRow({
-  sale,
-  canDelete,
-  onDelete,
+/** One dish for the whole day. Tap to see which orders it came from; an invoice contribution
+ * opens that invoice, a manual one is just shown. No delete here. */
+function DishRow({
+  item,
+  timezone,
+  onOpenInvoice,
 }: {
-  sale: Sale;
-  canDelete: boolean;
-  onDelete: () => void;
+  item: SaleDayItem;
+  timezone: string;
+  onOpenInvoice: (invoiceId: number | string) => void;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <View style={styles.row}>
-      <View style={styles.rowMain}>
-        <Body style={styles.rowName}>{sale.sell_item_name}</Body>
-        <Small style={styles.rowMeta}>{sale.quantity} sold</Small>
-      </View>
-      <Body style={styles.rowAmount}>{formatRupees(sale.amount)}</Body>
-      {canDelete ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={strings.sales.deleteSale}
-          style={styles.deleteButton}
-          onPress={onDelete}
-        >
-          <Icon name="delete" size={18} colour={colours.danger} />
-        </Pressable>
+    <View style={styles.dish}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={item.name}
+        style={styles.row}
+        onPress={() => setOpen((v) => !v)}
+      >
+        <View style={styles.rowMain}>
+          <Body style={styles.rowName}>{item.name}</Body>
+          <Small style={styles.rowMeta}>
+            {s.soldQty(formatSoldQty(item.quantity))}
+            {item.orders_count > 1 ? ` · ${s.inOrders(item.orders_count)}` : ''}
+          </Small>
+        </View>
+        <Body style={styles.rowAmount}>{formatRupees(item.amount)}</Body>
+        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={18} colour={colours.muted} />
+      </Pressable>
+      {open ? (
+        <View style={styles.contribs}>
+          {item.contributions.map((c) => {
+            const content = (
+              <>
+                <View style={styles.rowMain}>
+                  <Body>{c.label}</Body>
+                  <Small style={styles.rowMeta}>{formatDateTime(c.time, timezone)}</Small>
+                </View>
+                <Small style={styles.rowMeta}>{s.soldQty(formatSoldQty(c.quantity))}</Small>
+                <Body style={styles.rowAmount}>{formatRupees(c.amount)}</Body>
+              </>
+            );
+            return c.order_kind === 'invoice' ? (
+              <Pressable
+                key={`${c.order_kind}-${c.order_id}`}
+                accessibilityRole="button"
+                accessibilityLabel={`${s.openInvoice} ${c.label}`}
+                style={styles.contribRow}
+                onPress={() => onOpenInvoice(c.order_id)}
+              >
+                {content}
+              </Pressable>
+            ) : (
+              <View key={`${c.order_kind}-${c.order_id}`} style={styles.contribRow}>
+                {content}
+              </View>
+            );
+          })}
+        </View>
       ) : null}
     </View>
   );
@@ -281,6 +358,22 @@ const styles = StyleSheet.create({
   statLabel: {
     color: colours.muted,
   },
+  toggle: {
+    flexDirection: 'row',
+    borderRadius: radii.pill,
+    backgroundColor: colours.mint,
+    padding: 4,
+  },
+  toggleBtn: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.pill,
+  },
+  toggleBtnActive: { backgroundColor: colours.primary },
+  toggleText: { color: colours.text, fontFamily: fonts.bodyExtraBold },
+  toggleTextActive: { color: colours.card, fontFamily: fonts.bodyExtraBold },
   dateSwitcher: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -307,13 +400,16 @@ const styles = StyleSheet.create({
   list: {
     gap: spacing.sm,
   },
+  dish: {
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    overflow: 'hidden',
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 60,
-    borderWidth: 2,
-    borderColor: colours.mint,
-    borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     gap: spacing.sm,
@@ -332,11 +428,16 @@ const styles = StyleSheet.create({
   rowAmount: {
     fontFamily: fonts.bodyExtraBold,
   },
-  deleteButton: {
-    width: 44,
-    height: 44,
-    flexShrink: 0,
+  contribs: {
+    borderTopWidth: 1,
+    borderTopColor: colours.mint,
+    paddingHorizontal: spacing.md,
+  },
+  contribRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    minHeight: 52,
+    paddingVertical: spacing.sm,
+    gap: spacing.sm,
   },
 });

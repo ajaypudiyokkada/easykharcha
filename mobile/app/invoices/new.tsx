@@ -14,9 +14,11 @@ import { DateField } from '../../src/invoices/DateField';
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
 import { InvoiceBody } from '../../src/invoices/InvoiceBody';
 import { modeLabel, PaymentPicker } from '../../src/invoices/PaymentPicker';
+import { bodySignature, refusalMessage } from '../../src/invoices/refusal';
 import {
   emptyDraft,
   invoiceDraftStorage,
+  newIdempotencyKey,
   type InvoiceDraft,
   type InvoiceLineDraft,
 } from '../../src/invoices/draft';
@@ -110,6 +112,8 @@ export default function CreateInvoice() {
   // The line just removed from the list, kept for a few seconds so "Undo" can put it back.
   const [removed, setRemoved] = useState<{ line: InvoiceLineDraft; index: number } | null>(null);
   const savingRef = useRef(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const refusedSig = useRef<string | null>(null);
 
   useEffect(() => {
     if (!removed) return;
@@ -164,6 +168,7 @@ export default function CreateInvoice() {
 
   // Step 91: the kind of document a new bill will be. GST modes ignore the flat tax; the server is
   // the judge of the final numbers.
+  const requireProof = settings?.require_payment_proof === true;
   const gstMode = settings?.gst_mode ?? 'off';
   const gstRate = settings?.gst_food_rate ?? null;
   const taxEnabled = gstMode === 'off' && (settings?.invoice_tax_enabled ?? false);
@@ -217,6 +222,7 @@ export default function CreateInvoice() {
   function update(patch: Partial<InvoiceDraft>) {
     setDraft((current) => (current ? { ...current, ...patch } : current));
     setFailed(false);
+    setRefusal(null);
   }
 
   function updateLine(index: number, patch: Partial<InvoiceLineDraft>) {
@@ -309,7 +315,7 @@ export default function CreateInvoice() {
     if (normaliseIndianMobile(draft!.phone) === null) next.phone = s.errors.phone;
     if (draft!.lines.length === 0) next.lines = s.errors.noItems;
     if (draft!.paid && draft!.mode === '') next.mode = strings.invoice.payment.modeRequired;
-    else if (draft!.paid && draft!.mode !== 'cash' && draft!.proofId === null) {
+    else if (requireProof && draft!.paid && draft!.mode !== 'cash' && draft!.proofId === null) {
       next.proof = strings.invoice.payment.proofRequired;
     }
     draft!.lines.forEach((line, index) => {
@@ -365,41 +371,52 @@ export default function CreateInvoice() {
     savingRef.current = true;
     setSaving(true);
     setFailed(false);
+    setRefusal(null);
     setGstError(null);
     let httpStatus = 0;
+    let sentSig: string | null = null;
     try {
       const phone = normaliseIndianMobile(draft.phone) ?? '';
+      const payload = {
+        sale_date: draft.date,
+        customer_name: draft.name.trim(),
+        ...(phone ? { customer_phone: phone } : {}),
+        lines: draft.lines.map((line) => ({
+          sell_item: line.sellItemId,
+          quantity: String(parseScaled(line.quantity, 0)),
+          rate: paiseToDecimal(ratePaise(line) ?? 0),
+        })),
+        // Sent only so the server can double-check them; it always computes its own.
+        subtotal: paiseToDecimal(totals.subtotal),
+        tax_amount: paiseToDecimal(totals.tax),
+        total: paiseToDecimal(totals.total),
+        ...(draft.paid && draft.mode
+          ? {
+              payment: {
+                mode: draft.mode,
+                ...(draft.mode !== 'cash' && draft.proofId !== null
+                  ? { proof_id: draft.proofId }
+                  : {}),
+              },
+            }
+          : {}),
+      };
+      // A network retry reuses the key. After a refusal the same body may reuse it; a changed body
+      // gets a new key (the old one belongs to the request that was refused).
+      sentSig = bodySignature(payload);
+      let key = draft.key;
+      if (refusedSig.current !== null && refusedSig.current !== sentSig) {
+        key = newIdempotencyKey();
+        update({ key });
+      }
       const invoice = await authedFetch<Invoice>(`/businesses/${businessId}/invoices/`, {
         method: 'POST',
         onResponse: (code) => {
           httpStatus = code;
         },
-        body: {
-          sale_date: draft.date,
-          customer_name: draft.name.trim(),
-          ...(phone ? { customer_phone: phone } : {}),
-          idempotency_key: draft.key,
-          lines: draft.lines.map((line) => ({
-            sell_item: line.sellItemId,
-            quantity: String(parseScaled(line.quantity, 0)),
-            rate: paiseToDecimal(ratePaise(line) ?? 0),
-          })),
-          // Sent only so the server can double-check them; it always computes its own.
-          subtotal: paiseToDecimal(totals.subtotal),
-          tax_amount: paiseToDecimal(totals.tax),
-          total: paiseToDecimal(totals.total),
-          ...(draft.paid && draft.mode
-            ? {
-                payment: {
-                  mode: draft.mode,
-                  ...(draft.mode !== 'cash' && draft.proofId !== null
-                    ? { proof_id: draft.proofId }
-                    : {}),
-                },
-              }
-            : {}),
-        },
+        body: { ...payload, idempotency_key: key },
       });
+      refusedSig.current = null;
       await invoiceDraftStorage.clear(businessId);
       setStage(httpStatus === 200 ? { kind: 'already', invoice } : { kind: 'success', invoice });
     } catch (err) {
@@ -407,10 +424,25 @@ export default function CreateInvoice() {
         setGstError('setup');
       } else if (err instanceof ApiError && err.code === 'GST_RATE_MISSING') {
         setGstError('rate');
-      } else if (err instanceof ApiError && err.status === 400 && applyServerErrors(err)) {
+      } else if (
+        err instanceof ApiError &&
+        err.status === 400 &&
+        !err.fieldErrors?.proof_id &&
+        applyServerErrors(err)
+      ) {
         // Placed on the form; nothing else to show.
       } else {
-        setFailed(true);
+        const message = refusalMessage(err, s.refusal.createPrefix);
+        if (message) {
+          // A proof the server can't use is dropped, so Back -> add it again works.
+          if (err instanceof ApiError && err.fieldErrors?.proof_id && draft.proofId !== null) {
+            update({ proofId: null });
+          }
+          refusedSig.current = sentSig;
+          setRefusal(message);
+        } else {
+          setFailed(true);
+        }
       }
     } finally {
       savingRef.current = false;
@@ -446,6 +478,12 @@ export default function CreateInvoice() {
           <Header title={s.reviewScreen.title} onBack={() => setStage({ kind: 'form' })} />
           <Small style={styles.subtitle}>{s.reviewScreen.subtitle}</Small>
 
+          {refusal ? (
+            <View style={styles.failBox}>
+              <Banner kind="error">{refusal}</Banner>
+              <Small>{s.refusal.fixAndRetry}</Small>
+            </View>
+          ) : null}
           {failed ? (
             <View style={styles.failBox}>
               <Banner kind="error">{s.failed}</Banner>
@@ -668,6 +706,7 @@ export default function CreateInvoice() {
             }}
             modeError={errors.mode}
             proofError={errors.proof}
+            proofRequired={requireProof}
           />
         </View>
 

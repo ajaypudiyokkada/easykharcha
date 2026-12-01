@@ -219,6 +219,8 @@ class BusinessSettings(models.Model):
     gst_composition = models.BooleanField(default=False)
     gst_specified_premises = models.BooleanField(default=False)
     bill_gstin = models.CharField(max_length=20, blank=True, default="")
+    # Step 93: Owner-only. Off = a proof photo is optional for upi/card/bank transfer; on = required.
+    require_payment_proof = models.BooleanField(default=False)
 
     def __str__(self) -> str:
         return f"Settings for {self.business_id}"
