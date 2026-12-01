@@ -3,6 +3,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import type { Invoice } from '../../src/api/invoices';
+import { useKitchenOn } from '../../src/invoices/useKitchenOn';
+import { TokenChips } from '../../src/orders/TokenChips';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { billDate } from '../../src/invoices/billText';
@@ -49,6 +51,8 @@ export default function RecentInvoices() {
   const [filter, setFilter] = useState<Filter>('all');
   const [payFilter, setPayFilter] = useState<PayFilter>('any');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('any');
+  const kitchenOn = useKitchenOn();
+  const [openTokens, setOpenTokens] = useState(false);
   const [rows, setRows] = useState<Invoice[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -57,7 +61,7 @@ export default function RecentInvoices() {
 
   const businessId = business?.id;
   const load = useCallback(
-    (nextPage: number, which: Filter, pay: PayFilter, source: SourceFilter) => {
+    (nextPage: number, which: Filter, pay: PayFilter, source: SourceFilter, open: boolean) => {
       if (!businessId) return;
       setLoading(true);
       setFailed(false);
@@ -65,7 +69,8 @@ export default function RecentInvoices() {
         `page=${nextPage}` +
         (which === 'all' ? '' : `&status=${which}`) +
         (pay === 'any' ? '' : `&payment_status=${pay}`) +
-        (source === 'any' ? '' : `&source=${source}`);
+        (source === 'any' ? '' : `&source=${source}`) +
+        (open ? '&open_tokens=1' : '');
       authedFetch<Page>(`/businesses/${businessId}/invoices/?${query}`)
         .then((response) => {
           setRows((current) =>
@@ -82,8 +87,8 @@ export default function RecentInvoices() {
 
   useEffect(() => {
     setRows([]);
-    load(1, filter, payFilter, sourceFilter);
-  }, [filter, payFilter, sourceFilter, load]);
+    load(1, filter, payFilter, sourceFilter, openTokens);
+  }, [filter, payFilter, sourceFilter, openTokens, load]);
 
   if (status === 'bootstrapping') {
     return (
@@ -170,6 +175,18 @@ export default function RecentInvoices() {
               </Pressable>
             );
           })}
+          {kitchenOn ? (
+            <Pressable
+              accessibilityRole="radio"
+              accessibilityState={{ checked: openTokens }}
+              onPress={() => setOpenTokens((v) => !v)}
+              style={[styles.chip, openTokens ? styles.chipActive : null]}
+            >
+              <Small style={openTokens ? styles.chipTextActive : styles.chipText}>
+                {strings.orderBits.openTokensFilter}
+              </Small>
+            </Pressable>
+          ) : null}
         </View>
 
         {failed ? (
@@ -178,7 +195,7 @@ export default function RecentInvoices() {
             <Button
               label={s.tryAgain}
               variant="secondary"
-              onPress={() => load(1, filter, payFilter, sourceFilter)}
+              onPress={() => load(1, filter, payFilter, sourceFilter, openTokens)}
             />
           </View>
         ) : null}
@@ -186,6 +203,7 @@ export default function RecentInvoices() {
         {rows.map((invoice) => (
           <InvoiceRow
             key={invoice.id}
+            showOrder={kitchenOn}
             invoice={invoice}
             onPress={() => router.push(`/invoices/${invoice.id}`)}
           />
@@ -197,7 +215,7 @@ export default function RecentInvoices() {
           <Button
             label={s.loadMore}
             variant="secondary"
-            onPress={() => load(page + 1, filter, payFilter, sourceFilter)}
+            onPress={() => load(page + 1, filter, payFilter, sourceFilter, openTokens)}
           />
         ) : null}
 
@@ -222,7 +240,15 @@ export default function RecentInvoices() {
   );
 }
 
-function InvoiceRow({ invoice, onPress }: { invoice: Invoice; onPress: () => void }) {
+function InvoiceRow({
+  invoice,
+  onPress,
+  showOrder,
+}: {
+  invoice: Invoice;
+  onPress: () => void;
+  showOrder: boolean;
+}) {
   const voided = invoice.status === 'void';
   const paid = invoice.payment_status === 'paid';
   const imported = invoice.source === 'imported';
@@ -291,6 +317,14 @@ function InvoiceRow({ invoice, onPress }: { invoice: Invoice; onPress: () => voi
         </View>
       </View>
       <Small style={styles.muted}>{meta}</Small>
+      {showOrder && invoice.order_id ? (
+        <>
+          {invoice.order_label ? (
+            <Small style={styles.muted}>{strings.orderBits.orderLine(invoice.order_label)}</Small>
+          ) : null}
+          <TokenChips tokens={invoice.tokens ?? []} />
+        </>
+      ) : null}
       <View style={styles.rowTop}>
         <Small style={[styles.muted, styles.flex]}>
           {imported && invoice.partly_recorded

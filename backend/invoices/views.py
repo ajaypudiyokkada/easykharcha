@@ -158,6 +158,7 @@ class InvoiceSettingsView(APIView):
         # Read-only here (Owner changes it in Orders & Kitchen settings): lets a Manager's New order
         # entry know whether the add-on is on.
         data["kitchen_tokens_enabled"] = row.kitchen_tokens_enabled
+        data["show_token_on_bill"] = row.show_token_on_bill
         return data
 
 

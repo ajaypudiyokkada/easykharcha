@@ -10,6 +10,8 @@ import type { Invoice } from '../../src/api/invoices';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { AddProofAction } from '../../src/invoices/AddProofAction';
+import { useKitchenOn } from '../../src/invoices/useKitchenOn';
+import { InvoiceOrderBlock } from '../../src/orders/InvoiceOrderBlock';
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
 import { InvoiceBody } from '../../src/invoices/InvoiceBody';
 import { PaymentPicker, UNPAID, type PaymentValue } from '../../src/invoices/PaymentPicker';
@@ -54,6 +56,7 @@ export default function InvoiceDetail() {
 
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [failed, setFailed] = useState(false);
+  const kitchenOn = useKitchenOn();
   const [voidVisible, setVoidVisible] = useState(false);
   const [reason, setReason] = useState('');
   const [voiding, setVoiding] = useState(false);
@@ -217,6 +220,13 @@ export default function InvoiceDetail() {
           <>
             {voided ? <Banner kind="warning">{s.voidedBanner}</Banner> : null}
             <InvoiceBody invoice={invoice} />
+            {kitchenOn && invoice.order_id ? (
+              <InvoiceOrderBlock
+                invoice={invoice}
+                canManageTokens={business?.role === 'owner' || business?.role === 'manager'}
+                onChanged={load}
+              />
+            ) : null}
 
             {voided ? (
               <Body style={styles.muted}>{s.voidedNote}</Body>
@@ -331,6 +341,9 @@ export default function InvoiceDetail() {
       <Sheet visible={voidVisible} onClose={() => setVoidVisible(false)} title={s.voidSheet.title}>
         <View style={styles.stack}>
           <Body>{s.voidSheet.body}</Body>
+          {kitchenOn && invoice?.order_id ? (
+            <Body style={styles.muted}>{strings.orderBits.voidTokensNote}</Body>
+          ) : null}
           {voidFailed ? <Banner kind="error">{s.voidSheet.failed}</Banner> : null}
           <TextField
             label={s.voidSheet.reason}

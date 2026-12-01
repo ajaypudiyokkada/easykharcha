@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthContext';
 import { strings } from '../strings';
 import { colours, spacing } from '../theme/tokens';
 import { Banner, Body, Button, MobileField, Sheet } from '../ui';
-import { buildBillText, buildReceiptLines, type BillBusiness } from './billText';
+import { buildBillText, buildReceiptLines, orderBillLine, type BillBusiness } from './billText';
 import { printReceipt } from './print';
 import { normaliseIndianMobile } from './validate';
 
@@ -24,7 +24,21 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
   const [phone, setPhone] = useState('');
   const [phoneError, setPhoneError] = useState<string | undefined>();
 
-  async function billBusiness(): Promise<BillBusiness | null> {
+  /** The invoice with its "Order: Table 4 · Token T-042" line added, when it came from an order and
+   * the business shows the token on the bill. Everything else is the invoice as it was. */
+  function withOrderLine(row: Invoice, showToken: boolean): Invoice & { order_line?: string } {
+    const tokens = row.tokens ?? [];
+    if (!showToken || !row.order_id || tokens.length === 0) return row;
+    return {
+      ...row,
+      order_line: orderBillLine(
+        row.order_label,
+        tokens.map((t) => t.display),
+      ),
+    };
+  }
+
+  async function billBusiness(): Promise<(BillBusiness & { showToken: boolean }) | null> {
     if (!business) return null;
     try {
       const row = await authedFetch<InvoiceSettings>(
@@ -35,6 +49,7 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
         address: row.bill_address,
         phone: row.bill_phone,
         gstin: row.bill_gstin,
+        showToken: row.show_token_on_bill === true,
       };
     } catch {
       setError(s.actionFailed);
@@ -48,7 +63,7 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
     const details = await billBusiness();
     setBusy(false);
     if (!details) return;
-    const text = buildBillText(details, invoice);
+    const text = buildBillText(details, withOrderLine(invoice, details.showToken));
     // wa.me wants the number as country code + digits, no plus sign.
     const url = `https://wa.me/${normalisedPhone.replace('+', '')}?text=${encodeURIComponent(text)}`;
     Linking.openURL(url).catch(() => setError(s.actionFailed));
@@ -82,7 +97,8 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
     const details = await billBusiness();
     setBusy(false);
     if (!details) return;
-    if (!printReceipt(buildReceiptLines(details, invoice))) setError(s.printUnavailable);
+    if (!printReceipt(buildReceiptLines(details, withOrderLine(invoice, details.showToken))))
+      setError(s.printUnavailable);
   }
 
   return (

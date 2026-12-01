@@ -354,3 +354,19 @@ class PrepaidFlowTests(_Base):
         self.assertEqual(helper_client.get(biz + "floor/").status_code, 403)
         self.assertEqual(helper_client.get(biz + "floor/count/").status_code, 403)
         self.assertEqual(helper_client.post(base + "deliver/").status_code, 403)
+
+    def test_order_detail_endpoint(self):
+        self._enable()
+        placed = self.client.post(self.url, self._body(), format="json").json()
+        base = f"/api/v1/businesses/{self.business.id}/orders/{placed['order_id']}/"
+        res = self.client.get(base)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["invoice_number"], placed["invoice_number"])
+        token = data["tokens"][0]
+        self.assertEqual((token["display"], token["status"]), ("T-001", "open"))
+        self.assertEqual(token["items"][0]["note"], "less sugar")
+        settings_row = self.business.settings
+        settings_row.kitchen_tokens_enabled = False
+        settings_row.save(update_fields=["kitchen_tokens_enabled"])
+        self.assertEqual(self.client.get(base).status_code, 403)

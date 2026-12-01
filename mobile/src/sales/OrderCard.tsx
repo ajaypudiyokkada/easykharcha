@@ -6,6 +6,7 @@ import { formatDateTime, formatRupees, formatSoldQty } from '../format';
 import { modeLabel } from '../invoices/PaymentPicker';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
+import { TokenChips } from '../orders/TokenChips';
 import { Body, Button, Icon, Small } from '../ui';
 
 const s = strings.sales;
@@ -15,13 +16,22 @@ type Props = {
   timezone: string;
   /** Manual entries only, and only when the person may delete. Invoices never show a delete. */
   canDelete: boolean;
+  /** Orders add-on is on: show the order's label and token chips. */
+  showTokens?: boolean;
   onOpenInvoice: (invoiceId: number | string) => void;
   onDelete: (order: SaleOrder) => void;
 };
 
 /** One order on the Sales screen, drawn like a Recent invoices card: label, time, total, chips,
  * then a tap-to-expand list of what was sold. */
-export function OrderCard({ order, timezone, canDelete, onOpenInvoice, onDelete }: Props) {
+export function OrderCard({
+  order,
+  timezone,
+  canDelete,
+  showTokens,
+  onOpenInvoice,
+  onDelete,
+}: Props) {
   const [open, setOpen] = useState(false);
   const isInvoice = order.kind === 'invoice';
   const paid = order.payment_status === 'paid';
@@ -65,6 +75,14 @@ export function OrderCard({ order, timezone, canDelete, onOpenInvoice, onDelete 
           {noProof ? <Chip text={s.noProof} warn /> : null}
           <Small style={styles.muted}>{s.itemsCount(order.items.length)}</Small>
         </View>
+        {showTokens && order.order_id ? (
+          <>
+            {order.order_label ? (
+              <Small style={styles.muted}>{strings.orderBits.orderLine(order.order_label)}</Small>
+            ) : null}
+            <TokenChips tokens={order.tokens ?? []} />
+          </>
+        ) : null}
       </Pressable>
 
       {open ? (
