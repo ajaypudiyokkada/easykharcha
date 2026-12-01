@@ -16,7 +16,7 @@ from sales.models import Sale
 from sales.service import business_today
 from stock.models import SellItem
 
-from .models import Order, OrderItem, Token, format_token
+from .models import DiningTable, Order, OrderItem, Token, format_token
 from .service import next_token_number
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -255,3 +255,39 @@ class PrepaidFlowTests(_Base):
         Token.objects.filter(id=token.id).update(closed_at=timezone.now() - timedelta(seconds=90))
         self.assertEqual(chef_client.post(base + "reopen/").status_code, 403)
         self.assertEqual(self.client.post(base + "reopen/").status_code, 200)  # the Owner, any time
+
+    def test_generate_unique_names_and_order_with_a_table(self):
+        self._enable()
+        base = f"/api/v1/businesses/{self.business.id}/tables/"
+        one = self.client.post(base, {"name": "Bar 1"}, format="json")
+        self.assertEqual((one.status_code, one.json()["added"]), (201, 1))
+        clash = self.client.post(base, {"name": "bar 1"}, format="json")
+        self.assertEqual(clash.status_code, 400)
+
+        many = self.client.post(base, {"prefix": "Table", "count": 12}, format="json")
+        self.assertEqual((many.json()["added"], many.json()["skipped"]), (12, 0))
+        again = self.client.post(base, {"prefix": "table", "count": 14}, format="json")
+        self.assertEqual((again.json()["added"], again.json()["skipped"]), (2, 12))
+        listing = self.client.get(base).json()
+        self.assertEqual(len(listing), 15)
+        self.assertEqual(listing[0]["name"], "Bar 1")
+
+        table = DiningTable.objects.get(name="Table 4")
+        placed = self.client.post(
+            self.url,
+            self._body(order_type="dine_in", table=table.id, label="ignored"),
+            format="json",
+        )
+        self.assertEqual(placed.status_code, 201, placed.content)
+        self.assertEqual(placed.json()["order_label"], "Table 4")
+        self.assertEqual(Order.objects.get().table_id, table.id)
+
+        wrong = self.client.post(
+            self.url, self._body(table=table.id, idempotency_key="k9"), format="json"
+        )  # takeaway with a table
+        self.assertEqual(wrong.status_code, 400)
+
+        gone = self.client.patch(f"{base}{table.id}/", {"is_active": False}, format="json")
+        self.assertFalse(gone.json()["is_active"])
+        self.assertEqual(len(self.client.get(base).json()), 14)
+        self.assertEqual(Order.objects.get().label, "Table 4")  # history keeps its label

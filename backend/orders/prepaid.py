@@ -17,7 +17,7 @@ from invoices.service import _clean_lines, create_invoice_from_lines
 from sales.service import business_today
 
 from .exceptions import OrderRuleError
-from .models import Order, OrderItem, OrderMode, OrderStatus, OrderType
+from .models import DiningTable, Order, OrderItem, OrderMode, OrderStatus, OrderType
 from .service import create_token_for_order
 
 LABEL_MAX = 60
@@ -69,6 +69,25 @@ def create_prepaid_order(*, business: Business, user, data) -> dict:
     order_type = data.get("order_type")
     if order_type not in OrderType.values:
         field_errors["order_type"] = "Choose dine-in, takeaway or delivery."
+
+    # An optional table: it must be this business's, active, and only for a dine-in order. Its name
+    # becomes the label.
+    table = None
+    raw_table = data.get("table")
+    if raw_table not in (None, ""):
+        if order_type != OrderType.DINE_IN:
+            field_errors["table"] = "A table can only be chosen for a dine-in order."
+        else:
+            try:
+                table = DiningTable.objects.filter(
+                    business=business, is_active=True, id=int(raw_table)
+                ).first()
+            except (TypeError, ValueError):
+                table = None
+            if table is None:
+                field_errors["table"] = "Choose a table from the list."
+            else:
+                label = table.name
 
     customer_name = str(data.get("customer_name") or "").strip()
     if len(customer_name) > 80:
@@ -129,6 +148,7 @@ def create_prepaid_order(*, business: Business, user, data) -> dict:
             order = Order.objects.create(
                 business=business,
                 label=label,
+                table=table,
                 order_type=order_type if order_type in OrderType.values else OrderType.TAKEAWAY,
                 mode=OrderMode.PREPAID,
                 status=OrderStatus.OPEN,

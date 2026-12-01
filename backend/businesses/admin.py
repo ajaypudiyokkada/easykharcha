@@ -39,7 +39,9 @@ def delete_business_and_its_data(business: Business) -> None:
     # Invoices first: an InvoiceLine PROTECTs its Sale. The private image files (payment proofs,
     # imported bill photos) are deleted only once the whole delete has committed.
     image_paths = list(StoredImage.objects.filter(business=business))
-    Order.objects.filter(business=business).delete()  # an Order PROTECTs its invoice
+    # An Order PROTECTs its invoice; its tables (SET_NULL on the order, CASCADE from the business)
+    # go with the business afterwards.
+    Order.objects.filter(business=business).delete()
     Invoice.objects.filter(business=business).delete()
     Sale.objects.filter(business=business).delete()
     WastageEntry.objects.filter(business=business).delete()

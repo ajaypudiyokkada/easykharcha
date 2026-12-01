@@ -22,6 +22,9 @@ import { formatPaise, invoiceTotals, paiseToDecimal, parseScaled } from '../../s
 import { modeLabel, PaymentPicker, type PaymentValue } from '../../src/invoices/PaymentPicker';
 import { bodySignature, refusalMessage } from '../../src/invoices/refusal';
 import { normaliseIndianMobile, quantityMilli, ratePaise } from '../../src/invoices/validate';
+import { TablePickerSheet } from '../../src/orders/TablePickerSheet';
+import { getSessionTable, setSessionTable } from '../../src/orders/sessionTable';
+import type { DiningTable } from '../../src/api/tables';
 import {
   loadOrderPrefs,
   rememberOrder,
@@ -55,6 +58,7 @@ const LABEL_MAX = 60;
 
 type PlacedOrder = {
   order_id: number;
+  order_label?: string;
   invoice_id: number;
   invoice_number: string;
   token_id: number;
@@ -84,6 +88,9 @@ export default function NewOrder() {
 
   const [prefs, setPrefs] = useState<OrderPrefs>({ labels: [], type: 'dine_in' });
   const [label, setLabel] = useState('');
+  const [tables, setTables] = useState<DiningTable[]>([]);
+  const [tableId, setTableId] = useState<number | null>(getSessionTable());
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [orderType, setOrderType] = useState<OrderType>('dine_in');
   const [lines, setLines] = useState<InvoiceLineDraft[]>([]);
   const [phone, setPhone] = useState('');
@@ -112,6 +119,14 @@ export default function NewOrder() {
       setOrderType(loaded.type);
     });
   }, [business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The business's tables (none set up, or the call failing, simply means the free-text field).
+  useEffect(() => {
+    if (!business) return;
+    authedFetch<DiningTable[]>(`/businesses/${business.id}/tables/`)
+      .then(setTables)
+      .catch(() => setTables([]));
+  }, [authedFetch, business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!removed) return;
@@ -146,6 +161,11 @@ export default function NewOrder() {
   const taxRateText = settings?.invoice_tax_rate ?? '0';
   const taxRateHundredths = parseScaled(taxRateText, 2) ?? 0;
   const taxRateLabel = String(Number(taxRateText));
+  const tableMode = orderType === 'dine_in' && tables.length > 0;
+  const selectedTable = tableMode ? (tables.find((t) => t.id === tableId) ?? null) : null;
+  const effectiveLabel = tableMode
+    ? (selectedTable?.name ?? s.defaultLabel)
+    : label.trim() || s.defaultLabel;
   const amounts = lines.map((line) => lineAmount(line) ?? 0);
   const gst = useMemo(
     () =>
@@ -321,12 +341,13 @@ export default function NewOrder() {
     setRefusal(null);
     setGstError(null);
     let sentSig: string | null = null;
-    const sentLabel = label.trim() || s.defaultLabel;
+    const sentLabel = effectiveLabel;
     try {
       const phoneNormalised = normaliseIndianMobile(phone) ?? '';
       const payload = {
         label: sentLabel,
         order_type: orderType,
+        ...(selectedTable ? { table: selectedTable.id } : {}),
         items: lines.map((line) => ({
           sell_item: line.sellItemId,
           quantity: String(parseScaled(line.quantity, 0)),
@@ -358,9 +379,16 @@ export default function NewOrder() {
         body: { ...payload, idempotency_key: useKey },
       });
       refusedSig.current = null;
-      const remembered = rememberOrder(prefs, sentLabel, orderType);
-      setPrefs(remembered);
-      void saveOrderPrefs(businessId, remembered);
+      if (tableMode) {
+        setSessionTable(selectedTable?.id ?? null);
+        const kept = { ...prefs, type: orderType };
+        setPrefs(kept);
+        void saveOrderPrefs(businessId, kept);
+      } else {
+        const remembered = rememberOrder(prefs, sentLabel, orderType);
+        setPrefs(remembered);
+        void saveOrderPrefs(businessId, remembered);
+      }
       setStage({ kind: 'success', placed });
     } catch (err) {
       if (err instanceof ApiError && err.code === 'GST_SETUP_INCOMPLETE') {
@@ -448,7 +476,7 @@ export default function NewOrder() {
           <View style={styles.card}>
             <SummaryRow
               label={s.orderRow}
-              value={`${label.trim() || s.defaultLabel} · ${s.types[orderType]}`}
+              value={`${effectiveLabel} · ${s.types[orderType]}`}
               action={{ label: inv.reviewScreen.change, onPress: () => setStage({ kind: 'form' }) }}
             />
             {gstMode !== 'off' ? (
@@ -555,31 +583,6 @@ export default function NewOrder() {
         <Small style={styles.muted}>{s.subtitle}</Small>
         {itemsFailed ? <Banner kind="error">{inv.errors.loadItems}</Banner> : null}
 
-        <TextField
-          label={s.labelLabel}
-          value={label}
-          onChangeText={(value) => setLabel(value.slice(0, LABEL_MAX))}
-          placeholder={s.labelPlaceholder}
-          maxLength={LABEL_MAX}
-        />
-        {prefs.labels.length > 0 ? (
-          <View style={styles.chipRow}>
-            {prefs.labels.map((recent) => (
-              <Pressable
-                key={recent}
-                accessibilityRole="button"
-                accessibilityLabel={recent}
-                onPress={() => setLabel(recent)}
-                style={[styles.chip, label === recent ? styles.chipOn : null]}
-              >
-                <Small style={[styles.chipText, label === recent ? styles.chipTextOn : null]}>
-                  {recent}
-                </Small>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
-
         <Small style={styles.muted}>{s.typeLabel}</Small>
         <View style={styles.chipRow}>
           {ORDER_TYPES.map((value) => (
@@ -596,6 +599,48 @@ export default function NewOrder() {
             </Pressable>
           ))}
         </View>
+
+        {tableMode ? (
+          <View style={styles.gap}>
+            <Small style={styles.muted}>{s.tableLabel}</Small>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${s.tableLabel}: ${selectedTable?.name ?? s.noTable}`}
+              onPress={() => setPickerOpen(true)}
+              style={styles.dropdown}
+            >
+              <Body style={styles.bold}>{selectedTable?.name ?? s.noTable}</Body>
+              <Icon name="chevronDown" size={20} colour={colours.muted} />
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <TextField
+              label={orderType === 'dine_in' ? s.labelLabel : s.nameOptional}
+              value={label}
+              onChangeText={(value) => setLabel(value.slice(0, LABEL_MAX))}
+              placeholder={s.labelPlaceholder}
+              maxLength={LABEL_MAX}
+            />
+            {prefs.labels.length > 0 ? (
+              <View style={styles.chipRow}>
+                {prefs.labels.map((recent) => (
+                  <Pressable
+                    key={recent}
+                    accessibilityRole="button"
+                    accessibilityLabel={recent}
+                    onPress={() => setLabel(recent)}
+                    style={[styles.chip, label === recent ? styles.chipOn : null]}
+                  >
+                    <Small style={[styles.chipText, label === recent ? styles.chipTextOn : null]}>
+                      {recent}
+                    </Small>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </>
+        )}
 
         <Heading level={3}>{inv.itemsTitle}</Heading>
         {lines.length === 0 ? (
@@ -671,6 +716,14 @@ export default function NewOrder() {
         }}
       />
 
+      <TablePickerSheet
+        visible={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        tables={tables}
+        value={tableId}
+        onPick={setTableId}
+      />
+
       <ConfirmDialog
         visible={discardVisible}
         title={s.discardTitle}
@@ -735,6 +788,7 @@ function SuccessView({
       <Body style={styles.tokenNumber} accessibilityLabel={placed.token_display}>
         {placed.token_display}
       </Body>
+      {placed.order_label ? <Body style={styles.bold}>{placed.order_label}</Body> : null}
       <Body style={styles.muted}>{s.placedBody}</Body>
       {billFailed ? <Banner kind="warning">{s.billLoadFailed}</Banner> : null}
       {invoice ? <InvoiceActions invoice={invoice} /> : null}
@@ -781,6 +835,18 @@ const styles = StyleSheet.create({
     backgroundColor: colours.mint,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  gap: { gap: spacing.xs },
+  dropdown: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.md,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    backgroundColor: colours.card,
   },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: {
