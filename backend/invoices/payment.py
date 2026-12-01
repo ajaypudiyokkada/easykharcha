@@ -1,7 +1,8 @@
 """Paying an invoice: Paid/Unpaid is a label on the invoice, nothing more. It never touches sales or
 stock maths (those read Sale rows, which payment never writes). Full payment only, no part payments.
 
-A proof photo is mandatory for every mode except cash. It is uploaded first (POST payment-proofs/,
+A proof photo is optional for upi/card/bank transfer (required when the Owner turns on
+require_payment_proof) and never sent for cash. It is uploaded first (POST payment-proofs/,
 stored unattached) and then claimed here, inside the same transaction that marks the invoice paid, so
 a failed save claims nothing."""
 
@@ -58,7 +59,9 @@ def parse_payment(business: Business, raw) -> tuple[dict | None, dict]:
             return None, {"proof_id": "Cash payments do not need a proof photo."}
         return {"mode": mode, "proof_id": None}, {}
     if not has_proof:
-        return None, {"proof_id": "Add a photo of the payment proof."}
+        if business.settings.require_payment_proof:
+            return None, {"proof_id": "Add a photo of the payment proof."}
+        return {"mode": mode, "proof_id": None}, {}
     try:
         proof_pk = int(proof_id)
     except (TypeError, ValueError):

@@ -7937,7 +7937,6 @@ def check_invoice_payments_flow() -> None:
         fail("payments: the proof should be marked attached")
 
     bad_cases = (
-        ("UPI without a proof", {"mode": "upi"}, "proof_id"),
         ("cash with a proof", {"mode": "cash", "proof_id": upload(original)[1]["proof_id"]}, "proof_id"),
         ("a proof that is already attached", {"mode": "upi", "proof_id": proof_a}, "proof_id"),
         ("a proof from another business", {"mode": "card", "proof_id": upload(original, biz=other_id)[1]["proof_id"]}, "proof_id"),

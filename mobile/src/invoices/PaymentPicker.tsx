@@ -34,13 +34,22 @@ type Props = {
   allowUnpaid: boolean;
   modeError?: string;
   proofError?: string;
+  /** The Owner's require_payment_proof setting: only changes the label; the server enforces it. */
+  proofRequired?: boolean;
 };
 
 /** Payment status chips (optional), mode chips, and, for any non-cash mode, the proof photo: take or
  * choose a photo, upload it right away, show a thumbnail with Replace / Remove. Shared by the Create
  * invoice form and the "Mark as paid" sheet so the two can't drift apart. Switching to Cash or Unpaid
  * clears the chosen proof. */
-export function PaymentPicker({ value, onChange, allowUnpaid, modeError, proofError }: Props) {
+export function PaymentPicker({
+  value,
+  onChange,
+  allowUnpaid,
+  modeError,
+  proofError,
+  proofRequired,
+}: Props) {
   const { authedFetch, businesses } = useAuth();
   const businessId = businesses[0]?.id;
   const [uploading, setUploading] = useState(false);
@@ -161,7 +170,7 @@ export function PaymentPicker({ value, onChange, allowUnpaid, modeError, proofEr
 
       {needsProof ? (
         <View style={styles.stack}>
-          <Small style={styles.label}>{s.proofLabel}</Small>
+          <Small style={styles.label}>{proofRequired ? s.proofLabelRequired : s.proofLabel}</Small>
           {value.proofId === null ? (
             <View style={styles.buttons}>
               <View style={styles.flex}>

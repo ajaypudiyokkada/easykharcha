@@ -1122,3 +1122,8 @@ both say so in the UI.
 
 - Create invoice shows Taxable value / CGST / SGST / Invoice total (tax invoice, from `gst_food_rate` via `invoices/gstMath.ts`, parity-checked by `check:gst-math`) or the composition wording (Bill of Supply); errors GST_SETUP_INCOMPLETE (button to Bill settings) and GST_RATE_MISSING. Detail, success and Recent list show the GST number, seller, tax summary, SAC, document chip and "Cancelled"; WhatsApp text and 58mm print have a GST layout (`billText.ts`, pinned in `check_bill_text`).
 - Bill settings shows "GST is on" (flat tax hidden) when `gst_mode` is not off. GST-off bills and imported invoices are unchanged.
+
+## Step 93 — optional payment proof, honest errors (invoice-level Sales NOT started)
+
+- Proof is optional for upi/card/bank transfer; new Owner-only `BusinessSettings.require_payment_proof` (default off, migration 0014, in `invoice-settings/`) brings back "required" on create, mark-paid and import confirm (`payment.parse_payment`). Toggle on Bill settings.
+- 4xx refusals show the server's reason, no Try again (`mobile/src/invoices/refusal.ts`: `refusalMessage`, `failureMessage`); same-body retries reuse the idempotency key, a changed body gets a new one. Bill settings no longer blames the internet for a server error. `scripts/check_proof_rules.py` proves the rules.

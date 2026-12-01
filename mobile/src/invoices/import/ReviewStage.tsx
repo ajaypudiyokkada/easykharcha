@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { ApiError } from '../../api/client';
+import { bodySignature, refusalMessage } from '../refusal';
+import { newIdempotencyKey } from '../draft';
+import { useRequireProof } from '../useRequireProof';
 import type {
   ImportCheck,
   ImportLine,
@@ -74,6 +77,8 @@ export function ReviewStage({
   const [viewer, setViewer] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const refusedSig = useRef<string | null>(null);
   const [alreadyAdded, setAlreadyAdded] = useState(false);
   const [dateError, setDateError] = useState<string | null>(null);
   const [lineErrors, setLineErrors] = useState<Record<string, string>>({});
@@ -151,9 +156,15 @@ export function ReviewStage({
       ? s.addPartial(itemCount, itemCount + skipCount)
       : s.addItems(itemCount, dateValid ? shortDate(saleDate) : '').replace('  ', ' ');
   const payment = progress.payment;
-  // Paid needs a mode, and a proof photo for every mode except cash. Unpaid needs nothing.
-  const paymentIncomplete =
-    payment.paid && (payment.mode === '' || (payment.mode !== 'cash' && payment.proofId === null));
+  // Paid needs a mode; the proof photo is optional. Unpaid needs nothing.
+  const requireProof = useRequireProof();
+  const proofMissing =
+    requireProof &&
+    payment.paid &&
+    payment.mode !== '' &&
+    payment.mode !== 'cash' &&
+    payment.proofId === null;
+  const paymentIncomplete = (payment.paid && payment.mode === '') || proofMissing;
   const ready =
     undecidedCount === 0 &&
     dateValid &&
@@ -169,11 +180,44 @@ export function ReviewStage({
     savingRef.current = true;
     setSaving(true);
     setFailed(false);
+    setRefusal(null);
     setDateError(null);
     setLineErrors({});
     setPaymentErrors({});
     let status = 0;
+    let sentSig: string | null = null;
     try {
+      const payload = {
+        sale_date: saleDate,
+        ...(billNumber.trim() ? { bill_number: billNumber.trim() } : {}),
+        lines: lines.map((line, index) => ({
+          line_id: line.line_id,
+          decision: decided[index].decision,
+          ...(decided[index].decision === 'item'
+            ? { sell_item_id: decided[index].sellItemId }
+            : {}),
+          remember: decided[index].remember,
+        })),
+        accept_partial: skipCount > 0 && progress.acceptPartial,
+        add_anyway: needsAddAnyway && progress.addAnyway,
+        ...(payment.paid && payment.mode
+          ? {
+              payment: {
+                mode: payment.mode,
+                ...(payment.mode !== 'cash' && payment.proofId !== null
+                  ? { proof_id: payment.proofId }
+                  : {}),
+              },
+            }
+          : {}),
+      };
+      // Same body after a refusal may reuse the key; a changed body gets a new one.
+      sentSig = bodySignature(payload);
+      let key = progress.key;
+      if (refusedSig.current !== null && refusedSig.current !== sentSig) {
+        key = newIdempotencyKey();
+        onProgress({ ...progress, key });
+      }
       const invoice = await authedFetch<Invoice>(
         `/businesses/${businessId}/invoice-imports/${imp.id}/confirm/`,
         {
@@ -181,33 +225,10 @@ export function ReviewStage({
           onResponse: (code) => {
             status = code;
           },
-          body: {
-            idempotency_key: progress.key,
-            sale_date: saleDate,
-            ...(billNumber.trim() ? { bill_number: billNumber.trim() } : {}),
-            lines: lines.map((line, index) => ({
-              line_id: line.line_id,
-              decision: decided[index].decision,
-              ...(decided[index].decision === 'item'
-                ? { sell_item_id: decided[index].sellItemId }
-                : {}),
-              remember: decided[index].remember,
-            })),
-            accept_partial: skipCount > 0 && progress.acceptPartial,
-            add_anyway: needsAddAnyway && progress.addAnyway,
-            ...(payment.paid && payment.mode
-              ? {
-                  payment: {
-                    mode: payment.mode,
-                    ...(payment.mode !== 'cash' && payment.proofId !== null
-                      ? { proof_id: payment.proofId }
-                      : {}),
-                  },
-                }
-              : {}),
-          },
+          body: { ...payload, idempotency_key: key },
         },
       );
+      refusedSig.current = null;
       void status;
       onConfirmed(invoice);
     } catch (err) {
@@ -230,7 +251,7 @@ export function ReviewStage({
         }
         if (fields.proof_id) {
           // The proof is missing, used or expired: drop it and ask for the photo again.
-          setPaymentErrors({ proof: strings.invoice.payment.proofInvalid });
+          setPaymentErrors({ proof: fields.proof_id });
           onProgress({ ...progress, payment: { ...payment, proofId: null } });
           placed = true;
         }
@@ -247,9 +268,19 @@ export function ReviewStage({
           }
         }
         setLineErrors(rows);
-        if (!placed) setFailed(true);
+        if (!placed) {
+          const message = refusalMessage(err, strings.invoice.refusal.importPrefix);
+          if (message) {
+            refusedSig.current = sentSig;
+            setRefusal(message);
+          } else setFailed(true);
+        }
       } else {
-        setFailed(true);
+        const message = refusalMessage(err, strings.invoice.refusal.importPrefix);
+        if (message) {
+          refusedSig.current = sentSig;
+          setRefusal(message);
+        } else setFailed(true);
       }
     } finally {
       savingRef.current = false;
@@ -461,10 +492,9 @@ export function ReviewStage({
           modeError={paymentErrors.mode}
           proofError={
             paymentErrors.proof ??
-            (paymentIncomplete && payment.mode !== ''
-              ? strings.invoice.payment.proofRequired
-              : undefined)
+            (proofMissing ? strings.invoice.payment.proofRequired : undefined)
           }
+          proofRequired={requireProof}
         />
       </View>
 
@@ -480,6 +510,7 @@ export function ReviewStage({
         <Small style={styles.muted}>{s.needChoices(undecidedCount)}</Small>
       ) : null}
       {failed ? <Banner kind="error">{s.failed}</Banner> : null}
+      {refusal ? <Banner kind="error">{refusal}</Banner> : null}
       {alreadyAdded ? <Banner kind="info">{s.alreadyAdded}</Banner> : null}
       <Small style={styles.muted}>{s.nothingYet}</Small>
       {alreadyAdded ? (
