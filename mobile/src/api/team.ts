@@ -5,6 +5,8 @@ export type TeamMember = {
   /** Masked except the last 4 digits — the server never sends the full number back. */
   mobile: string;
   role: string;
+  /** Orders & Kitchen: the Owner's per-person switch (Owner and Manager always have Kitchen access). */
+  can_use_kitchen: boolean;
   /** Null if this person has never logged in. */
   last_login_at: string | null;
   added_at: string;

@@ -1146,3 +1146,6 @@ both say so in the UI.
 
 ## Orders add-on Step 2 (prepaid flow, backend)
 `POST businesses/<id>/orders/prepaid/` (sales.create; one transaction: Order+items+Token+invoice via `create_invoice_from_lines`, order closed; replay by idempotency key). Kitchen (kitchen.use): `kitchen/tokens/?status=open`, `kitchen/count/`, `kitchen/tokens/<id>/close|reopen/`, `kitchen/tokens/closed-today/`. All need `kitchen_tokens_enabled` (403 `KITCHEN_OFF`). Invoice list/detail and sales by-invoice rows gain `order_id`, `order_label`, `tokens`; `?open_tokens=1`. `reopen_token` blocked only when the order is cancelled. Tests: `manage.py test orders` (10). No new migrations.
+
+## Orders add-on Step 3 (settings + team screens, mobile)
+`/settings/orders-kitchen` (Owner; row under Bill settings in the hub, hub rows gained an optional subtitle): Kitchen tokens, Open orders (disabled, Coming soon), token on bill, amber/red minutes. Team member screen: "Can use the Kitchen board" (Owner only; locked ON for Owner/Manager; hidden with a note when Kitchen tokens is off). Shared `Toggle` gained `disabled`. No nav, no Kitchen entry.

@@ -26,6 +26,7 @@ type Row = {
   key: string;
   label: string;
   icon: IconName;
+  sub?: string;
   href?: string;
   comingSoon?: boolean;
 };
@@ -34,6 +35,13 @@ const BUSINESS_ROWS: Row[] = [
   { key: 'business', label: s.businessDetails, icon: 'home', href: '/settings/business' },
   { key: 'brand', label: s.brand, icon: 'settings', href: '/settings/brand' },
   { key: 'bill', label: s.billSettings, icon: 'invoice', href: '/invoices/settings' },
+  {
+    key: 'orders',
+    label: s.ordersKitchen,
+    sub: s.ordersKitchenSub,
+    icon: 'sales',
+    href: '/settings/orders-kitchen',
+  },
 ];
 
 const STOCK_ROWS: Row[] = [
@@ -120,7 +128,10 @@ function SettingsRow({ row, onPress }: { row: Row; onPress: () => void }) {
       <View style={styles.rowIcon}>
         <Icon name={row.icon} size={20} colour={colours.primary} />
       </View>
-      <Body style={styles.rowLabel}>{row.label}</Body>
+      <View style={styles.rowText}>
+        <Body style={styles.rowLabel}>{row.label}</Body>
+        {row.sub ? <Small style={styles.rowSub}>{row.sub}</Small> : null}
+      </View>
       {row.comingSoon ? (
         <View style={styles.chip}>
           <Small style={styles.chipText}>{s.comingSoonChip}</Small>
@@ -168,9 +179,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rowLabel: {
+  rowText: {
     flex: 1,
+  },
+  rowLabel: {
     fontFamily: fonts.bodyExtraBold,
+  },
+  rowSub: {
+    color: colours.muted,
   },
   chip: {
     minHeight: MIN_TOUCH_TARGET,

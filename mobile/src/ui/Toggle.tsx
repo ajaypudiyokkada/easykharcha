@@ -9,6 +9,8 @@ type Props = {
   onChange: (value: boolean) => void;
   title: string;
   helpText?: string;
+  /** Greyed and not switchable (e.g. a feature that isn't built yet, or one whose parent is off). */
+  disabled?: boolean;
 };
 
 /**
@@ -17,9 +19,9 @@ type Props = {
  * (a real native control on iOS/Android, a styled checkbox-like toggle on web) rather than
  * reinventing one, with the same two-line label pattern as `Checkbox`.
  */
-export function Toggle({ value, onChange, title, helpText }: Props) {
+export function Toggle({ value, onChange, title, helpText, disabled }: Props) {
   return (
-    <View style={styles.row}>
+    <View style={[styles.row, disabled ? styles.disabled : null]}>
       <View style={styles.copy}>
         <Body style={styles.title}>{title}</Body>
         {helpText ? <Muted size="sm">{helpText}</Muted> : null}
@@ -27,6 +29,7 @@ export function Toggle({ value, onChange, title, helpText }: Props) {
       <Switch
         value={value}
         onValueChange={onChange}
+        disabled={disabled}
         trackColor={{ false: colours.mint, true: colours.primary }}
         thumbColor={colours.card}
         accessibilityLabel={title}
@@ -45,6 +48,9 @@ const styles = StyleSheet.create({
   },
   copy: {
     flex: 1,
+  },
+  disabled: {
+    opacity: 0.5,
   },
   title: {
     fontFamily: fonts.bodyExtraBold,

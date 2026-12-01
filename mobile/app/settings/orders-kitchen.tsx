@@ -1,0 +1,258 @@
+import { Redirect, useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+
+import { ApiError } from '../../src/api/client';
+import type { BusinessSettings } from '../../src/api/business';
+import { useAuth } from '../../src/auth/AuthContext';
+import { can } from '../../src/auth/permissions';
+import { failureMessage } from '../../src/invoices/refusal';
+import { strings } from '../../src/strings';
+import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
+import {
+  AppShell,
+  Banner,
+  Body,
+  Button,
+  Heading,
+  Icon,
+  NoAccess,
+  Screen,
+  Small,
+  TextField,
+  Toggle,
+} from '../../src/ui';
+import { HOME_CONTENT_WIDTH, MIN_TOUCH_TARGET } from '../../src/ui/constants';
+
+const s = strings.ordersKitchen;
+const BACK_PATH = '/settings';
+const MAX_MINUTES = 240;
+
+type FieldErrors = { amber?: string; red?: string };
+
+/** A whole number of minutes from 1 to 240, or null. */
+function parseMinutes(text: string): number | null {
+  if (!/^\d+$/.test(text.trim())) return null;
+  const value = Number(text);
+  return value >= 1 && value <= MAX_MINUTES ? value : null;
+}
+
+/** Our own 4xx reason ("wait_red_minutes: Red must be ...") without the field name in front. */
+function saveMessage(err: unknown): string {
+  if (err instanceof ApiError && err.kind === 'server' && err.status === 400) {
+    return err.message.replace(/^[a-z_]+:\s*/, '');
+  }
+  return failureMessage(err, s.saveFailed, s.saveFailedServer, s.saveFailed);
+}
+
+export default function OrdersKitchenSettings() {
+  const router = useRouter();
+  const { status, user, businesses, authedFetch } = useAuth();
+  const business = businesses[0];
+  const isOwner = can(business?.permissions ?? [], 'settings.manage');
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [kitchenOn, setKitchenOn] = useState(false);
+  const [billToken, setBillToken] = useState(true);
+  const [amber, setAmber] = useState('');
+  const [red, setRed] = useState('');
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  function apply(row: BusinessSettings) {
+    setKitchenOn(row.kitchen_tokens_enabled);
+    setBillToken(row.show_token_on_bill);
+    setAmber(String(row.wait_amber_minutes));
+    setRed(String(row.wait_red_minutes));
+  }
+
+  useEffect(() => {
+    if (!business || !isOwner) return;
+    authedFetch<BusinessSettings>(`/businesses/${business.id}/settings/`)
+      .then(apply)
+      .catch((err) =>
+        setLoadError(failureMessage(err, s.loadFailed, s.loadFailedServer, s.loadFailed)),
+      )
+      .finally(() => setLoading(false));
+  }, [authedFetch, business, isOwner]);
+
+  if (status === 'bootstrapping' || (status === 'signedIn' && business && isOwner && loading)) {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator color={colours.primary} />
+      </View>
+    );
+  }
+  if (status === 'signedOut' || !user) {
+    return <Redirect href="/login" />;
+  }
+  if (!business || !isOwner) {
+    return (
+      <AppShell active="settings">
+        <Screen maxWidth={HOME_CONTENT_WIDTH}>
+          <NoAccess />
+        </Screen>
+      </AppShell>
+    );
+  }
+
+  const businessId = business.id;
+
+  function validate(): FieldErrors {
+    const next: FieldErrors = {};
+    const a = parseMinutes(amber);
+    const r = parseMinutes(red);
+    if (a === null) next.amber = s.amberInvalid;
+    if (r === null) next.red = s.redInvalid;
+    if (a !== null && r !== null && r <= a) next.red = s.redAfterAmber;
+    return next;
+  }
+
+  async function save() {
+    setSaved(false);
+    setSaveError(null);
+    const found = validate();
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    setSaving(true);
+    try {
+      const row = await authedFetch<BusinessSettings>(`/businesses/${businessId}/settings/`, {
+        method: 'PATCH',
+        body: {
+          kitchen_tokens_enabled: kitchenOn,
+          show_token_on_bill: billToken,
+          wait_amber_minutes: parseMinutes(amber),
+          wait_red_minutes: parseMinutes(red),
+        },
+      });
+      apply(row);
+      setSaved(true);
+    } catch (err) {
+      // What the owner typed stays on screen; nothing is reloaded over it.
+      setSaveError(saveMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function edited() {
+    setSaved(false);
+  }
+
+  const dependent = !kitchenOn;
+
+  return (
+    <AppShell active="settings">
+      <Screen maxWidth={HOME_CONTENT_WIDTH}>
+        <View style={styles.page}>
+          <View style={styles.header}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={s.back}
+              onPress={() => router.replace(BACK_PATH)}
+              style={styles.backBtn}
+            >
+              <Icon name="back" size={22} colour={colours.text} />
+            </Pressable>
+            <Heading level={2}>{s.title}</Heading>
+          </View>
+          <Small style={styles.muted}>{s.subtitle}</Small>
+
+          {loadError ? <Banner kind="error">{loadError}</Banner> : null}
+          {saveError ? <Banner kind="error">{saveError}</Banner> : null}
+          {saved ? <Banner kind="success">{s.saved}</Banner> : null}
+
+          <Toggle
+            value={kitchenOn}
+            onChange={(value) => {
+              setKitchenOn(value);
+              edited();
+            }}
+            title={s.kitchenTitle}
+            helpText={s.kitchenHelp}
+          />
+          {dependent ? <Small style={styles.muted}>{s.dependsNote}</Small> : null}
+
+          <Toggle
+            value={false}
+            onChange={() => {}}
+            title={s.openOrdersTitle}
+            helpText={s.openOrdersHelp}
+            disabled
+          />
+          <Small style={styles.muted}>{s.prepaidNote}</Small>
+
+          <Toggle
+            value={billToken}
+            onChange={(value) => {
+              setBillToken(value);
+              edited();
+            }}
+            title={s.billTokenTitle}
+            helpText={s.billTokenHelp}
+            disabled={dependent}
+          />
+
+          <View style={[styles.group, dependent ? styles.dimmed : null]}>
+            <Body style={styles.groupTitle}>{s.waitHeading}</Body>
+            <Small style={styles.muted}>{s.waitHelp}</Small>
+            <TextField
+              label={s.amberLabel}
+              value={amber}
+              onChangeText={(text) => {
+                setAmber(text.replace(/[^0-9]/g, ''));
+                edited();
+              }}
+              keyboardType="number-pad"
+              maxLength={3}
+              error={errors.amber}
+              editable={!dependent}
+            />
+            <TextField
+              label={s.redLabel}
+              value={red}
+              onChangeText={(text) => {
+                setRed(text.replace(/[^0-9]/g, ''));
+                edited();
+              }}
+              keyboardType="number-pad"
+              maxLength={3}
+              error={errors.red}
+              editable={!dependent}
+            />
+          </View>
+
+          <Small style={styles.muted}>{s.included}</Small>
+
+          <Button label={s.save} variant="primary" onPress={save} loading={saving} />
+        </View>
+      </Screen>
+    </AppShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colours.background,
+  },
+  page: { gap: spacing.md },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  backBtn: {
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.pill,
+    backgroundColor: colours.mint,
+  },
+  muted: { color: colours.muted },
+  group: { gap: spacing.sm },
+  groupTitle: { fontFamily: fonts.bodyExtraBold },
+  dimmed: { opacity: 0.5 },
+});
