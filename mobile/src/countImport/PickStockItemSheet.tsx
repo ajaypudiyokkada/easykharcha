@@ -77,7 +77,7 @@ export function PickStockItemSheet({
           </>
         ) : null}
 
-        <TextField label={s.search} value={query} onChangeText={setQuery} />
+        <TextField label={s.search} value={query} onChangeText={setQuery} clearable />
         {items.length === 0 ? <Small style={styles.muted}>{s.none}</Small> : null}
         {items.length > 0 && shown.length === 0 ? (
           <Small style={styles.muted}>{s.noMatch}</Small>

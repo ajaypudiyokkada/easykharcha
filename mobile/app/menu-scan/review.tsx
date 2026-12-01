@@ -480,6 +480,7 @@ export default function MenuScanReview() {
         label={sr.searchPlaceholder}
         value={search}
         onChangeText={setSearch}
+        clearable
         placeholder={sr.searchPlaceholder}
       />
 

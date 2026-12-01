@@ -157,3 +157,36 @@ def mark_unpaid(*, invoice: Invoice, user) -> tuple[Invoice, bool]:
         old_proof_id=old_proof_id,
     )
     return locked, True
+
+
+def attach_proof(*, invoice: Invoice, user, proof_id) -> Invoice:
+    """Step 95: add the proof photo to a paid, non-cash invoice that has none yet. Same proof rules
+    as everywhere else (the photo must be an unattached, unexpired upload of this business)."""
+    business = invoice.business
+    with transaction.atomic():
+        locked = Invoice.objects.select_for_update().get(id=invoice.id)
+        if locked.status == InvoiceStatus.VOID:
+            raise InvoiceValidationError({"status": "A void invoice can't take a proof photo."})
+        if locked.payment_status != PaymentStatus.PAID:
+            raise InvoiceValidationError({"status": "Mark the invoice as paid first."})
+        if locked.payment_mode == PaymentMode.CASH:
+            raise InvoiceValidationError({"proof_id": "Cash payments do not need a proof photo."})
+        if locked.proof_id is not None:
+            raise InvoiceValidationError({"proof_id": "This invoice already has a proof photo."})
+        if proof_id in (None, ""):
+            raise InvoiceValidationError({"proof_id": "Add a photo of the payment proof."})
+        try:
+            proof_pk = int(proof_id)
+        except (TypeError, ValueError):
+            raise InvoiceValidationError({"proof_id": _BAD_PROOF}) from None
+        locked.proof = claim_proof(business, proof_pk)
+        locked.save(update_fields=["proof"])
+    log_action(
+        user=user,
+        action="invoice.proof_attached",
+        business=business,
+        invoice_id=locked.id,
+        number=locked.number,
+        proof_id=locked.proof_id,
+    )
+    return locked

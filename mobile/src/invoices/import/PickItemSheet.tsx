@@ -59,7 +59,7 @@ export function PickItemSheet({
 
         {canBeItem ? (
           <>
-            <TextField label={s.search} value={query} onChangeText={setQuery} />
+            <TextField label={s.search} value={query} onChangeText={setQuery} clearable />
             {items !== null && items.length === 0 ? (
               <Small style={styles.muted}>{s.noItems}</Small>
             ) : null}

@@ -301,6 +301,7 @@ function OptionPickerSheet({
             label={s1.searchLabel}
             value={search}
             onChangeText={setSearch}
+            clearable
             placeholder={s1.searchPlaceholder}
           />
         ) : null}

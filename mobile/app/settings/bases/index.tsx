@@ -98,6 +98,7 @@ export default function BasesSettings() {
           label={bs.searchPlaceholder}
           value={search}
           onChangeText={setSearch}
+          clearable
           placeholder={bs.searchPlaceholder}
         />
 

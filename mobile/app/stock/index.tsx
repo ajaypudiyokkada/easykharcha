@@ -99,6 +99,7 @@ export default function Stock() {
           label={s.searchPlaceholder}
           value={search}
           onChangeText={setSearch}
+          clearable
           placeholder={s.searchPlaceholder}
         />
 

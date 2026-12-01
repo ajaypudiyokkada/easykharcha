@@ -9,6 +9,7 @@ import { ApiError } from '../../src/api/client';
 import type { Invoice } from '../../src/api/invoices';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
+import { AddProofAction } from '../../src/invoices/AddProofAction';
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
 import { InvoiceBody } from '../../src/invoices/InvoiceBody';
 import { PaymentPicker, UNPAID, type PaymentValue } from '../../src/invoices/PaymentPicker';
@@ -222,6 +223,17 @@ export default function InvoiceDetail() {
             ) : (
               <>
                 {invoice.source === 'imported' ? null : <InvoiceActions invoice={invoice} />}
+                {invoice.payment_status === 'paid' &&
+                invoice.payment_mode !== 'cash' &&
+                !invoice.proof_available &&
+                !invoice.proof_removed &&
+                business ? (
+                  <AddProofAction
+                    businessId={business.id}
+                    invoice={invoice}
+                    onAttached={setInvoice}
+                  />
+                ) : null}
                 {invoice.payment_status === 'unpaid' ? (
                   <Button
                     label={pay.markPaid}

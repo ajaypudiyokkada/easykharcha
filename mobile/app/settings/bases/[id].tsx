@@ -227,6 +227,7 @@ export default function BaseUsedInScreen() {
                     label={ui.searchDishes}
                     value={search}
                     onChangeText={setSearch}
+                    clearable
                     placeholder={ui.searchDishes}
                     left={<Icon name="search" size={16} colour={colours.muted} />}
                   />

@@ -25,7 +25,7 @@ from .models import (
     StoredImage,
     StoredImageKind,
 )
-from .payment import mark_paid, mark_unpaid
+from .payment import attach_proof, mark_paid, mark_unpaid
 from .serializers import GST_FIELDS, InvoiceSerializer, InvoiceSettingsSerializer
 from .service import COMPOSITION_NOTE, create_invoice, void_invoice
 
@@ -204,6 +204,18 @@ class InvoiceProofView(APIView):
         response["Cache-Control"] = "private, no-store"
         response["X-Content-Type-Options"] = "nosniff"
         return response
+
+    def post(self, request, business_id, iid):
+        """Step 95: attach a proof (an id from payment-proofs/) to a paid invoice that has none."""
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "sales.create")
+        invoice = get_object_or_404(
+            Invoice.objects.select_related("business", "proof"), id=iid, business=business
+        )
+        updated = attach_proof(
+            invoice=invoice, user=request.user, proof_id=request.data.get("proof_id")
+        )
+        return Response(InvoiceSerializer(updated).data)
 
 
 class InvoiceMarkPaidView(APIView):

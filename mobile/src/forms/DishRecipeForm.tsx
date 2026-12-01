@@ -414,6 +414,7 @@ export function DishRecipeForm({
                   label={sd.searchStockItems}
                   value={search}
                   onChangeText={setSearch}
+                  clearable
                   placeholder={sd.searchStockItems}
                   left={<Icon name="search" size={16} colour={colours.muted} />}
                 />
