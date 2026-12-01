@@ -236,7 +236,13 @@ export function AddItemSheet({
             <Body>{s.noItems}</Body>
           ) : (
             <>
-              <TextField label={s.search} value={query} onChangeText={setQuery} />
+              <TextField
+                label={s.search}
+                value={query}
+                onChangeText={setQuery}
+                clearable
+                clearLabel={s.clearSearch}
+              />
               <FlatList
                 data={rows}
                 keyExtractor={(row) => row.key}
@@ -249,7 +255,19 @@ export function AddItemSheet({
                 windowSize={7}
                 removeClippedSubviews
                 ListEmptyComponent={
-                  searching && loaded ? <Small style={styles.muted}>{s.noMatch}</Small> : null
+                  searching && loaded ? (
+                    <View style={styles.noMatchBox}>
+                      <Small style={styles.muted}>{s.noMatch}</Small>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={s.clearSearch}
+                        style={styles.clearAction}
+                        onPress={() => setQuery('')}
+                      >
+                        <Small style={styles.clearActionText}>{s.clearSearch}</Small>
+                      </Pressable>
+                    </View>
+                  ) : null
                 }
                 ListFooterComponent={
                   searching && matchCount > MAX_RESULTS ? (
@@ -453,6 +471,9 @@ const styles = StyleSheet.create({
   listContent: { gap: spacing.sm, paddingBottom: spacing.sm },
   flex: { flex: 1, minWidth: 0 },
   muted: { color: colours.muted },
+  noMatchBox: { gap: spacing.xs, alignItems: 'flex-start' },
+  clearAction: { minHeight: 44, justifyContent: 'center' },
+  clearActionText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   header: {
     minHeight: 52,
     flexDirection: 'row',
