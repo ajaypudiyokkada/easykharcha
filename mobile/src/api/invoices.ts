@@ -60,7 +60,19 @@ export type Invoice = {
   round_off: string | null;
   bill_photo_available: boolean;
   bill_photo_removed: boolean;
+  /** Orders add-on: the order behind this invoice, or null. */
+  order_id?: number | null;
+  order_label?: string | null;
+  tokens?: InvoiceToken[];
   lines: InvoiceLine[];
+};
+
+export type InvoiceToken = {
+  id: number;
+  display: string;
+  status: string;
+  delivered: boolean;
+  delivered_at: string | null;
 };
 
 export type InvoiceSettings = {
@@ -72,6 +84,7 @@ export type InvoiceSettings = {
   require_payment_proof?: boolean;
   /** Read-only here; changed in Orders & Kitchen settings. */
   kitchen_tokens_enabled?: boolean;
+  show_token_on_bill?: boolean;
   gst_enabled: boolean;
   gst_registered_name: string;
   gst_state_code: string;

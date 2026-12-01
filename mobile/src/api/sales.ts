@@ -44,6 +44,10 @@ export type SaleOrder = {
   items: { name: string; quantity: string; amount: string }[];
   /** Manual entries only: the rows a delete removes. */
   sale_ids: number[];
+  /** Orders add-on: the order behind an invoice, or null. */
+  order_id?: number | null;
+  order_label?: string | null;
+  tokens?: { id: number; display: string; status: string; delivered: boolean }[];
 };
 
 /** One line being drafted in the Record sales sheet, before it's sent to the server. */

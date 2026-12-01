@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import type { SaleDay, SaleDayItem, SaleOrder } from '../src/api/sales';
+import { useKitchenOn } from '../src/invoices/useKitchenOn';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
 import { formatDate, formatDateTime, formatRupees, formatSoldQty } from '../src/format';
@@ -47,6 +48,7 @@ export default function Sales() {
   const router = useRouter();
   const params = useLocalSearchParams<{ saved?: string; date?: string }>();
   const { status, user, businesses, authedFetch } = useAuth();
+  const kitchenOn = useKitchenOn();
   const business = businesses[0];
   const permissions = business?.permissions ?? [];
   const timezone = business?.timezone ?? 'Asia/Kolkata';
@@ -242,6 +244,7 @@ export default function Sales() {
                 order={order}
                 timezone={timezone}
                 canDelete={canDelete}
+                showTokens={kitchenOn}
                 onOpenInvoice={openInvoice}
                 onDelete={setOrderDelete}
               />

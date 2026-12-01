@@ -115,7 +115,12 @@ def reopen_token(token: Token, user) -> Token:
         locked.status = TokenStatus.OPEN
         locked.closed_at = None
         locked.closed_by = None
-        locked.save(update_fields=["status", "closed_at", "closed_by"])
+        # A token back in the kitchen is no longer delivered.
+        locked.delivered_at = None
+        locked.delivered_by = None
+        locked.save(
+            update_fields=["status", "closed_at", "closed_by", "delivered_at", "delivered_by"]
+        )
     return locked
 
 

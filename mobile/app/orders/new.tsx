@@ -22,6 +22,7 @@ import { formatPaise, invoiceTotals, paiseToDecimal, parseScaled } from '../../s
 import { modeLabel, PaymentPicker, type PaymentValue } from '../../src/invoices/PaymentPicker';
 import { bodySignature, refusalMessage } from '../../src/invoices/refusal';
 import { normaliseIndianMobile, quantityMilli, ratePaise } from '../../src/invoices/validate';
+import { useSlipPrinter } from '../../src/orders/useSlipPrinter';
 import { TablePickerSheet } from '../../src/orders/TablePickerSheet';
 import { getSessionTable, setSessionTable } from '../../src/orders/sessionTable';
 import type { DiningTable } from '../../src/api/tables';
@@ -770,8 +771,12 @@ function SuccessView({
   onNewOrder: () => void;
   onExit: () => void;
 }) {
+  const router = useRouter();
   const { authedFetch, businesses } = useAuth();
   const businessId = businesses[0]?.id;
+  const permissions = businesses[0]?.permissions ?? [];
+  const printSlip = useSlipPrinter();
+  const [slipError, setSlipError] = useState<string | null>(null);
   // "Send bill" is the shared bill action, which needs the full invoice.
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [billFailed, setBillFailed] = useState(false);
@@ -796,6 +801,25 @@ function SuccessView({
       <Body style={styles.muted}>{s.placedBody}</Body>
       {billFailed ? <Banner kind="warning">{s.billLoadFailed}</Banner> : null}
       {invoice ? <InvoiceActions invoice={invoice} /> : null}
+      {slipError ? <Banner kind="error">{slipError}</Banner> : null}
+      <Button
+        label={strings.orderBits.printSlip}
+        variant="secondary"
+        onPress={async () => setSlipError(await printSlip(placed.order_id, placed.token_id))}
+      />
+      {can(permissions, 'kitchen.use') ? (
+        <Button
+          label={strings.orderBits.viewInKitchen}
+          variant="secondary"
+          onPress={() => router.push('/kitchen')}
+        />
+      ) : can(permissions, 'floor.view') ? (
+        <Button
+          label={strings.orderBits.viewOnFloor}
+          variant="secondary"
+          onPress={() => router.push('/floor')}
+        />
+      ) : null}
       <Button label={s.viewInvoice} variant="secondary" onPress={onViewInvoice} />
       <Button label={s.newOrder} variant="primary" onPress={onNewOrder} />
       <Button label={s.done} variant="secondary" onPress={onExit} />

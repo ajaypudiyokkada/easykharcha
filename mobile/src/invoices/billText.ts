@@ -39,6 +39,9 @@ export type BillInvoice = {
   seller_address?: string;
   tax_summary?: { rate: string; taxable: string; cgst: string; sgst: string }[];
   legal_note?: string;
+  /** "Order: Table 4 · Token T-042", set by the caller when the invoice came from an order and the
+   * business shows the token on the bill. */
+  order_line?: string;
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -65,6 +68,18 @@ function paymentLine(invoice: BillInvoice): string {
   if (invoice.payment_status !== 'paid') return 'Payment: Unpaid';
   const word = MODE_WORDS[invoice.payment_mode];
   return word ? `Payment: Paid by ${word}` : 'Payment: Paid';
+}
+
+/** The order/token line, wrapped for a narrow receipt when a width is given. */
+function orderLines(invoice: BillInvoice, width?: number): string[] {
+  if (!invoice.order_line) return [];
+  return width ? wrap(invoice.order_line, width) : [invoice.order_line];
+}
+
+/** "Order: Table 4 · Token T-042" (no label: just "Token T-042"; several tokens: "T-042, T-051"). */
+export function orderBillLine(label: string | null | undefined, displays: string[]): string {
+  const token = `Token ${displays.join(', ')}`;
+  return label ? `Order: ${label} · ${token}` : token;
 }
 
 function chargedTax(invoice: BillInvoice): boolean {
@@ -116,6 +131,7 @@ function buildGstBillLines(business: BillBusiness, invoice: BillInvoice): string
     gstTitle(invoice),
     `Number: ${invoice.gst_number}`,
     `Date: ${billDate(invoice.sale_date)}`,
+    ...orderLines(invoice),
   ];
   for (const line of invoice.lines) {
     lines.push(line.name);
@@ -144,6 +160,7 @@ export function buildBillLines(business: BillBusiness, invoice: BillInvoice): st
     ...headerLines(business),
     `Invoice: ${invoice.number}`,
     `Date: ${billDate(invoice.sale_date)}`,
+    ...orderLines(invoice),
   ];
   for (const line of invoice.lines) {
     lines.push(line.name);
@@ -207,6 +224,7 @@ export function buildReceiptLines(
   lines.push(rule);
   lines.push(`Invoice: ${invoice.number}`);
   lines.push(`Date: ${billDate(invoice.sale_date)}`);
+  lines.push(...orderLines(invoice, width));
   lines.push(rule);
   for (const line of invoice.lines) {
     for (const row of wrap(line.name, width)) lines.push(row);
@@ -241,6 +259,7 @@ function buildGstReceiptLines(
   lines.push(center(gstTitle(invoice), width));
   lines.push(`Number: ${invoice.gst_number}`);
   lines.push(`Date: ${billDate(invoice.sale_date)}`);
+  lines.push(...orderLines(invoice, width));
   lines.push(rule);
   for (const line of invoice.lines) {
     for (const row of wrap(line.name, width)) lines.push(row);
