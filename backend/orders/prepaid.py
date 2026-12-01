@@ -2,9 +2,12 @@
 the first Token and the invoice (through the same core as Create invoice), then closes the order.
 Anything that fails leaves nothing behind, not even a token or invoice number."""
 
+from decimal import Decimal, InvalidOperation
+
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.contact import MOBILE_MESSAGE, clean_mobile
 from audit.log import log_action
 from businesses.models import Business
 from invoices.exceptions import InvoiceValidationError
@@ -67,6 +70,29 @@ def create_prepaid_order(*, business: Business, user, data) -> dict:
     if order_type not in OrderType.values:
         field_errors["order_type"] = "Choose dine-in, takeaway or delivery."
 
+    customer_name = str(data.get("customer_name") or "").strip()
+    if len(customer_name) > 80:
+        field_errors["customer_name"] = "Keep the name under 80 characters."
+    customer_phone = ""
+    raw_phone = str(data.get("customer_phone") or "").strip()
+    if raw_phone:
+        digits = clean_mobile(raw_phone)
+        if digits is None:
+            field_errors["customer_phone"] = MOBILE_MESSAGE
+        else:
+            customer_phone = f"+91{digits}"
+
+    # Optional client totals, only ever checked against the server's own (like Create invoice).
+    client_totals = {}
+    for name in ("subtotal", "tax_amount", "total"):
+        raw = data.get(name)
+        if raw in (None, ""):
+            continue
+        try:
+            client_totals[name] = Decimal(str(raw))
+        except InvalidOperation:
+            field_errors[name] = "Enter a valid amount."
+
     # Unpaid is refused outright: no payment object means the customer has not paid.
     payment, payment_errors = parse_payment(business, data.get("payment"))
     field_errors.update(payment_errors)
@@ -128,6 +154,9 @@ def create_prepaid_order(*, business: Business, user, data) -> dict:
                 user=user,
                 lines=lines,
                 sale_date=now_day,
+                customer_name=customer_name,
+                customer_phone=customer_phone,
+                client_totals=client_totals,
                 payment=payment,
                 idempotency_key=key,
             )

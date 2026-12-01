@@ -1149,3 +1149,6 @@ both say so in the UI.
 
 ## Orders add-on Step 3 (settings + team screens, mobile)
 `/settings/orders-kitchen` (Owner; row under Bill settings in the hub, hub rows gained an optional subtitle): Kitchen tokens, Open orders (disabled, Coming soon), token on bill, amber/red minutes. Team member screen: "Can use the Kitchen board" (Owner only; locked ON for Owner/Manager; hidden with a note when Kitchen tokens is off). Shared `Toggle` gained `disabled`. No nav, no Kitchen entry.
+
+## Orders add-on Step 4 (New order, payment, success; mobile)
+`/orders/new` (entry: a "New order" card on the Record sales hub, only when Kitchen tokens is on). Shared with Create invoice via new `src/invoices/billParts.tsx` (LineCard, TotalsBlock, SummaryRow, lineAmount, plainRate moved out of `invoices/new.tsx`; LineCard gained an optional note). Recent labels/type in `src/orders/prefs.ts`. Backend: prepaid now accepts customer_name/phone and client totals; invoice-settings GET also returns `kitchen_tokens_enabled`.

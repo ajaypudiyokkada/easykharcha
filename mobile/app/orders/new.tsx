@@ -1,0 +1,829 @@
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+
+import { ApiError } from '../../src/api/client';
+import type { Invoice } from '../../src/api/invoices';
+import type { SellItem } from '../../src/api/stock';
+import { useAuth } from '../../src/auth/AuthContext';
+import { can } from '../../src/auth/permissions';
+import { gstSplit } from '../../src/invoices/gstMath';
+import { AddItemSheet } from '../../src/invoices/AddItemSheet';
+import {
+  LineCard,
+  SummaryRow,
+  TotalsBlock,
+  lineAmount,
+  plainRate,
+} from '../../src/invoices/billParts';
+import { newIdempotencyKey, type InvoiceLineDraft } from '../../src/invoices/draft';
+import { InvoiceActions } from '../../src/invoices/InvoiceActions';
+import { formatPaise, invoiceTotals, paiseToDecimal, parseScaled } from '../../src/invoices/money';
+import { modeLabel, PaymentPicker, type PaymentValue } from '../../src/invoices/PaymentPicker';
+import { bodySignature, refusalMessage } from '../../src/invoices/refusal';
+import { normaliseIndianMobile, quantityMilli, ratePaise } from '../../src/invoices/validate';
+import {
+  loadOrderPrefs,
+  rememberOrder,
+  saveOrderPrefs,
+  type OrderPrefs,
+  type OrderType,
+} from '../../src/orders/prefs';
+import { strings } from '../../src/strings';
+import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
+import {
+  Banner,
+  Body,
+  Button,
+  ConfirmDialog,
+  Heading,
+  Icon,
+  MobileField,
+  NoAccess,
+  Screen,
+  Small,
+  TextField,
+} from '../../src/ui';
+import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
+import type { InvoiceSettings } from '../../src/api/invoices';
+
+const s = strings.order;
+const inv = strings.invoice;
+const g = strings.gstInvoice;
+const ORDER_TYPES: OrderType[] = ['dine_in', 'takeaway', 'delivery'];
+const LABEL_MAX = 60;
+
+type PlacedOrder = {
+  order_id: number;
+  invoice_id: number;
+  invoice_number: string;
+  token_id: number;
+  token_display: string;
+  token_business_day: string;
+};
+
+type Stage = { kind: 'form' } | { kind: 'payment' } | { kind: 'success'; placed: PlacedOrder };
+
+type Errors = {
+  lines?: string;
+  phone?: string;
+  mode?: string;
+  proof?: string;
+  rows: Record<number, { quantity?: string; rate?: string }>;
+};
+const NO_ERRORS: Errors = { rows: {} };
+const START_PAYMENT: PaymentValue = { paid: true, mode: '', proofId: null };
+
+export default function NewOrder() {
+  const router = useRouter();
+  const { status, user, businesses, authedFetch } = useAuth();
+  const params = useLocalSearchParams<{ returnTo?: string }>();
+  const business = businesses[0];
+  const permissions = business?.permissions ?? [];
+  const hubPath = `/record-sale?returnTo=${params.returnTo === 'sales' ? 'sales' : 'home'}`;
+
+  const [prefs, setPrefs] = useState<OrderPrefs>({ labels: [], type: 'dine_in' });
+  const [label, setLabel] = useState('');
+  const [orderType, setOrderType] = useState<OrderType>('dine_in');
+  const [lines, setLines] = useState<InvoiceLineDraft[]>([]);
+  const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [payment, setPayment] = useState<PaymentValue>(START_PAYMENT);
+  const [stage, setStage] = useState<Stage>({ kind: 'form' });
+  const [errors, setErrors] = useState<Errors>(NO_ERRORS);
+  const [sellItems, setSellItems] = useState<SellItem[] | null>(null);
+  const [itemsFailed, setItemsFailed] = useState(false);
+  const [settings, setSettings] = useState<InvoiceSettings | null>(null);
+  const [addVisible, setAddVisible] = useState(false);
+  const [discardVisible, setDiscardVisible] = useState(false);
+  const [removed, setRemoved] = useState<{ line: InvoiceLineDraft; index: number } | null>(null);
+  const [key, setKey] = useState(newIdempotencyKey);
+  const [saving, setSaving] = useState(false);
+  const [failedText, setFailedText] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [gstError, setGstError] = useState<'setup' | 'rate' | null>(null);
+  const savingRef = useRef(false);
+  const refusedSig = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!business) return;
+    loadOrderPrefs(business.id).then((loaded) => {
+      setPrefs(loaded);
+      setOrderType(loaded.type);
+    });
+  }, [business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!removed) return;
+    const timer = setTimeout(() => setRemoved(null), 5000);
+    return () => clearTimeout(timer);
+  }, [removed]);
+
+  const loadItems = useCallback(() => {
+    if (!business) return;
+    setItemsFailed(false);
+    authedFetch<SellItem[]>(`/businesses/${business.id}/sell-items/`)
+      .then(setSellItems)
+      .catch(() => setItemsFailed(true));
+  }, [authedFetch, business]);
+  useEffect(() => {
+    loadItems();
+  }, [loadItems]);
+
+  useEffect(() => {
+    if (!business) return;
+    authedFetch<InvoiceSettings>(`/businesses/${business.id}/invoice-settings/`)
+      .then(setSettings)
+      .catch(() => setSettings(null));
+  }, [authedFetch, business]);
+
+  // The same money rules as Create invoice: GST modes ignore the flat tax; the server judges the
+  // final numbers.
+  const requireProof = settings?.require_payment_proof === true;
+  const gstMode = settings?.gst_mode ?? 'off';
+  const gstRate = settings?.gst_food_rate ?? null;
+  const taxEnabled = gstMode === 'off' && (settings?.invoice_tax_enabled ?? false);
+  const taxRateText = settings?.invoice_tax_rate ?? '0';
+  const taxRateHundredths = parseScaled(taxRateText, 2) ?? 0;
+  const taxRateLabel = String(Number(taxRateText));
+  const amounts = lines.map((line) => lineAmount(line) ?? 0);
+  const gst = useMemo(
+    () =>
+      gstMode === 'tax_invoice' && gstRate
+        ? gstSplit(
+            amounts.reduce((sum, amount) => sum + amount, 0),
+            gstRate,
+          )
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [JSON.stringify(amounts), gstMode, gstRate],
+  );
+  const totals = useMemo(() => {
+    if (gst) return { subtotal: gst.taxable, tax: gst.tax, total: gst.total };
+    return invoiceTotals(amounts, taxEnabled, taxRateHundredths);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(amounts), taxEnabled, taxRateHundredths, gst]);
+  const gstRateHalf = gstRate ? String(Number(gstRate) / 2) : '';
+  const gstCompositionNote = gstMode === 'bill_of_supply' ? g.compositionNote : '';
+
+  if (status === 'bootstrapping') {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator color={colours.primary} />
+      </View>
+    );
+  }
+  if (status === 'signedOut' || !user) {
+    return <Redirect href="/login" />;
+  }
+  if (!can(permissions, 'sales.create') || !business) {
+    return (
+      <Screen>
+        <Header title={s.title} onBack={() => router.replace(hubPath)} />
+        <NoAccess />
+      </Screen>
+    );
+  }
+  const businessId = business.id;
+
+  function touch() {
+    setFailedText(null);
+    setRefusal(null);
+  }
+
+  function addItem(item: SellItem, quantity: number) {
+    setLines((current) => {
+      const existing = current.findIndex((l) => l.sellItemId === item.id);
+      if (existing >= 0) {
+        const qty = (parseScaled(current[existing].quantity, 0) ?? 0) + quantity;
+        return current.map((l, i) => (i === existing ? { ...l, quantity: String(qty) } : l));
+      }
+      return [
+        ...current,
+        {
+          sellItemId: item.id,
+          name: item.name,
+          quantity: String(quantity),
+          rate: plainRate(item.selling_price),
+        },
+      ];
+    });
+    setErrors(NO_ERRORS);
+    touch();
+  }
+
+  function updateLine(index: number, patch: Partial<InvoiceLineDraft>) {
+    setLines((current) => current.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+    touch();
+  }
+
+  function removeLine(index: number) {
+    setLines((current) => current.filter((_, i) => i !== index));
+    setErrors(NO_ERRORS);
+  }
+
+  function removeWithUndo(index: number) {
+    const line = lines[index];
+    if (!line) return;
+    setRemoved({ line, index });
+    removeLine(index);
+  }
+
+  function undoRemove() {
+    if (!removed) return;
+    const { line, index } = removed;
+    setLines((current) => {
+      if (current.some((l) => l.sellItemId === line.sellItemId)) return current;
+      const next = [...current];
+      next.splice(Math.min(index, next.length), 0, line);
+      return next;
+    });
+    setRemoved(null);
+  }
+
+  function step(index: number, delta: number) {
+    const current = parseScaled(lines[index].quantity, 0) ?? 0;
+    updateLine(index, { quantity: String(Math.max(0, current + delta)) });
+  }
+
+  function validateItems(): Errors {
+    const next: Errors = { rows: {} };
+    if (lines.length === 0) next.lines = inv.errors.noItems;
+    lines.forEach((line, index) => {
+      const row: { quantity?: string; rate?: string } = {};
+      if (quantityMilli(line) === null) row.quantity = inv.errors.quantity;
+      if (ratePaise(line) === null) row.rate = inv.errors.rate;
+      if (row.quantity || row.rate) next.rows[index] = row;
+    });
+    return next;
+  }
+
+  function validatePayment(): Errors {
+    const next: Errors = { rows: {} };
+    if (normaliseIndianMobile(phone) === null) next.phone = inv.errors.phone;
+    if (payment.mode === '') next.mode = inv.payment.modeRequired;
+    else if (requireProof && payment.mode !== 'cash' && payment.proofId === null) {
+      next.proof = inv.payment.proofRequired;
+    }
+    return next;
+  }
+
+  const hasErrors = (e: Errors) =>
+    Boolean(e.lines || e.phone || e.mode || e.proof || Object.keys(e.rows).length > 0);
+
+  function takePayment() {
+    const found = validateItems();
+    setErrors(found);
+    if (hasErrors(found)) return;
+    setStage({ kind: 'payment' });
+  }
+
+  function cancel() {
+    if (lines.length === 0) router.replace(hubPath);
+    else setDiscardVisible(true);
+  }
+
+  /** A server 400 that names a field goes back to where it can be fixed. */
+  function applyServerErrors(err: ApiError): boolean {
+    const fields = err.fieldErrors ?? {};
+    const next: Errors = { rows: {} };
+    let backToForm = false;
+    if (fields.items || fields.lines) {
+      next.lines = inv.errors.noItems;
+      backToForm = true;
+    }
+    if (fields.customer_phone) next.phone = inv.errors.phone;
+    if (fields.payment_mode) next.mode = inv.payment.modeRequired;
+    if (fields.proof_id) return false; // handled with the shared proof wording below
+    for (const row of err.rowErrors ?? []) {
+      const index = row.row - 1;
+      const current = next.rows[index] ?? {};
+      if (row.field === 'quantity') current.quantity = inv.errors.quantity;
+      else if (row.field === 'rate') current.rate = inv.errors.rate;
+      else continue;
+      next.rows[index] = current;
+      backToForm = true;
+    }
+    if (!hasErrors(next)) return false;
+    setErrors(next);
+    setStage({ kind: backToForm ? 'form' : 'payment' });
+    return true;
+  }
+
+  async function placeOrder() {
+    if (savingRef.current) return;
+    const found = validatePayment();
+    setErrors(found);
+    if (hasErrors(found)) return;
+    savingRef.current = true;
+    setSaving(true);
+    setFailedText(null);
+    setRefusal(null);
+    setGstError(null);
+    let sentSig: string | null = null;
+    const sentLabel = label.trim() || s.defaultLabel;
+    try {
+      const phoneNormalised = normaliseIndianMobile(phone) ?? '';
+      const payload = {
+        label: sentLabel,
+        order_type: orderType,
+        items: lines.map((line) => ({
+          sell_item: line.sellItemId,
+          quantity: String(parseScaled(line.quantity, 0)),
+          rate: paiseToDecimal(ratePaise(line) ?? 0),
+          ...(line.note?.trim() ? { note: line.note.trim() } : {}),
+        })),
+        customer_name: name.trim(),
+        ...(phoneNormalised ? { customer_phone: phoneNormalised } : {}),
+        subtotal: paiseToDecimal(totals.subtotal),
+        tax_amount: paiseToDecimal(totals.tax),
+        total: paiseToDecimal(totals.total),
+        payment: {
+          mode: payment.mode,
+          ...(payment.mode !== 'cash' && payment.proofId !== null
+            ? { proof_id: payment.proofId }
+            : {}),
+        },
+      };
+      // A retry of the same body reuses the key (so a lost reply can never make a second order); a
+      // body changed after a refusal gets a new key.
+      sentSig = bodySignature(payload);
+      let useKey = key;
+      if (refusedSig.current !== null && refusedSig.current !== sentSig) {
+        useKey = newIdempotencyKey();
+        setKey(useKey);
+      }
+      const placed = await authedFetch<PlacedOrder>(`/businesses/${businessId}/orders/prepaid/`, {
+        method: 'POST',
+        body: { ...payload, idempotency_key: useKey },
+      });
+      refusedSig.current = null;
+      const remembered = rememberOrder(prefs, sentLabel, orderType);
+      setPrefs(remembered);
+      void saveOrderPrefs(businessId, remembered);
+      setStage({ kind: 'success', placed });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'GST_SETUP_INCOMPLETE') {
+        setGstError('setup');
+      } else if (err instanceof ApiError && err.code === 'GST_RATE_MISSING') {
+        setGstError('rate');
+      } else if (err instanceof ApiError && err.code === 'KITCHEN_OFF') {
+        setRefusal(err.message);
+      } else if (err instanceof ApiError && err.status === 400 && applyServerErrors(err)) {
+        // Shown on the field.
+      } else {
+        const message = refusalMessage(err, s.refusalPrefix);
+        if (message) {
+          if (err instanceof ApiError && err.fieldErrors?.proof_id && payment.proofId !== null) {
+            setPayment((p) => ({ ...p, proofId: null }));
+          }
+          refusedSig.current = sentSig;
+          setRefusal(message);
+        } else if (err instanceof ApiError && err.kind === 'server') {
+          // A server error rolled everything back, so this is honestly "nothing saved".
+          setFailedText(s.failedServer);
+        } else {
+          // The reply may have been lost after sending; the same key makes a retry safe.
+          setFailedText(s.failedUnsure);
+        }
+      }
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  function startAnother() {
+    setLines([]);
+    setLabel('');
+    setPhone('');
+    setName('');
+    setPayment(START_PAYMENT);
+    setErrors(NO_ERRORS);
+    setFailedText(null);
+    setRefusal(null);
+    setGstError(null);
+    refusedSig.current = null;
+    setKey(newIdempotencyKey());
+    setStage({ kind: 'form' });
+  }
+
+  if (stage.kind === 'success') {
+    return (
+      <Screen>
+        <SuccessView
+          placed={stage.placed}
+          onViewInvoice={() => router.push(`/invoices/${stage.placed.invoice_id}`)}
+          onNewOrder={startAnother}
+        />
+      </Screen>
+    );
+  }
+
+  if (stage.kind === 'payment') {
+    return (
+      <Screen>
+        <View style={styles.page}>
+          <Header title={s.paymentTitle} onBack={() => setStage({ kind: 'form' })} />
+          <Small style={styles.muted}>{s.paymentSubtitle}</Small>
+
+          {refusal ? (
+            <View style={styles.failBox}>
+              <Banner kind="error">{refusal}</Banner>
+              <Small>{inv.refusal.fixAndRetry}</Small>
+            </View>
+          ) : null}
+          {failedText ? (
+            <View style={styles.failBox}>
+              <Banner kind="error">{failedText}</Banner>
+              <Button
+                label={s.tryAgain}
+                variant="secondary"
+                onPress={placeOrder}
+                disabled={saving}
+              />
+            </View>
+          ) : null}
+
+          <View style={styles.card}>
+            <SummaryRow
+              label={s.orderRow}
+              value={`${label.trim() || s.defaultLabel} · ${s.types[orderType]}`}
+              action={{ label: inv.reviewScreen.change, onPress: () => setStage({ kind: 'form' }) }}
+            />
+            {gstMode !== 'off' ? (
+              <SummaryRow
+                label={inv.reviewScreen.title}
+                value={gstMode === 'bill_of_supply' ? g.billOfSupply : g.taxInvoice}
+              />
+            ) : null}
+            {lines.map((line, index) => (
+              <View key={line.sellItemId} style={styles.reviewLine}>
+                <View style={styles.flex}>
+                  <Body style={styles.bold}>{line.name}</Body>
+                  <Small style={styles.muted}>
+                    {line.quantity} × {formatPaise(ratePaise(line) ?? 0)}
+                    {line.note?.trim() ? ` · ${line.note.trim()}` : ''}
+                  </Small>
+                </View>
+                <Body style={styles.bold}>{formatPaise(amounts[index])}</Body>
+              </View>
+            ))}
+            <TotalsBlock
+              totals={totals}
+              taxEnabled={taxEnabled}
+              taxRateLabel={taxRateLabel}
+              gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
+              note={gstCompositionNote}
+            />
+          </View>
+
+          <View style={styles.card}>
+            <Heading level={3}>{s.customerHeading}</Heading>
+            <MobileField
+              label={inv.phoneLabel}
+              hint={inv.phoneHint}
+              value={phone}
+              onChangeText={(value) => {
+                setPhone(value);
+                setErrors((e) => ({ ...e, phone: undefined }));
+                touch();
+              }}
+              prefix={false}
+              error={errors.phone}
+            />
+            <TextField label={inv.nameLabel} value={name} onChangeText={setName} maxLength={80} />
+          </View>
+
+          <View style={styles.card}>
+            <Heading level={3}>{inv.payment.title}</Heading>
+            <PaymentPicker
+              allowUnpaid={false}
+              value={payment}
+              onChange={(next) => {
+                setPayment(next);
+                setErrors((e) => ({ ...e, mode: undefined, proof: undefined }));
+                touch();
+              }}
+              modeError={errors.mode}
+              proofError={errors.proof}
+              proofRequired={requireProof}
+            />
+            {payment.mode !== '' ? (
+              <Small style={styles.muted}>
+                {inv.payment.reviewPaid(modeLabel(payment.mode), payment.proofId !== null)}
+              </Small>
+            ) : null}
+          </View>
+
+          {gstError ? (
+            <View style={styles.failBox}>
+              <Banner kind="error">
+                {gstError === 'setup' ? g.setupIncomplete : g.rateMissing}
+              </Banner>
+              {gstError === 'setup' ? (
+                <Button
+                  label={g.goSettings}
+                  variant="secondary"
+                  onPress={() => router.push('/invoices/settings')}
+                />
+              ) : null}
+            </View>
+          ) : null}
+          <Button
+            label={saving ? s.placing : s.place}
+            variant="primary"
+            onPress={placeOrder}
+            disabled={saving}
+          />
+          <Button
+            label={s.back}
+            variant="secondary"
+            onPress={() => setStage({ kind: 'form' })}
+            disabled={saving}
+          />
+        </View>
+      </Screen>
+    );
+  }
+
+  // --- the form ---
+  return (
+    <Screen>
+      <View style={styles.page}>
+        <Header title={s.title} onBack={cancel} />
+        <Small style={styles.muted}>{s.subtitle}</Small>
+        {itemsFailed ? <Banner kind="error">{inv.errors.loadItems}</Banner> : null}
+
+        <TextField
+          label={s.labelLabel}
+          value={label}
+          onChangeText={(value) => setLabel(value.slice(0, LABEL_MAX))}
+          placeholder={s.labelPlaceholder}
+          maxLength={LABEL_MAX}
+        />
+        {prefs.labels.length > 0 ? (
+          <View style={styles.chipRow}>
+            {prefs.labels.map((recent) => (
+              <Pressable
+                key={recent}
+                accessibilityRole="button"
+                accessibilityLabel={recent}
+                onPress={() => setLabel(recent)}
+                style={[styles.chip, label === recent ? styles.chipOn : null]}
+              >
+                <Small style={[styles.chipText, label === recent ? styles.chipTextOn : null]}>
+                  {recent}
+                </Small>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
+        <Small style={styles.muted}>{s.typeLabel}</Small>
+        <View style={styles.chipRow}>
+          {ORDER_TYPES.map((value) => (
+            <Pressable
+              key={value}
+              accessibilityRole="button"
+              accessibilityLabel={s.types[value]}
+              onPress={() => setOrderType(value)}
+              style={[styles.chip, orderType === value ? styles.chipOn : null]}
+            >
+              <Small style={[styles.chipText, orderType === value ? styles.chipTextOn : null]}>
+                {s.types[value]}
+              </Small>
+            </Pressable>
+          ))}
+        </View>
+
+        <Heading level={3}>{inv.itemsTitle}</Heading>
+        {lines.length === 0 ? (
+          <View style={[styles.card, styles.emptyCard]}>
+            <View style={styles.emptyIcon}>
+              <Icon name="plus" size={24} colour={colours.primary} />
+            </View>
+            <Body style={styles.bold}>{inv.emptyItems}</Body>
+            <Small style={errors.lines ? styles.errorText : styles.muted}>
+              {errors.lines ?? inv.emptyItemsHint}
+            </Small>
+          </View>
+        ) : (
+          lines.map((line, index) => (
+            <LineCard
+              key={line.sellItemId}
+              line={line}
+              amount={amounts[index]}
+              errors={errors.rows[index]}
+              onRate={(value) => updateLine(index, { rate: value })}
+              onQuantity={(value) => updateLine(index, { quantity: value })}
+              onStep={(delta) => step(index, delta)}
+              onRemove={() => removeWithUndo(index)}
+              onNote={(value) => updateLine(index, { note: value })}
+            />
+          ))
+        )}
+        {removed ? (
+          <View style={styles.undoBar}>
+            <Small style={styles.bold}>{inv.removedMessage}</Small>
+            <Button label={inv.undo} variant="link" onPress={undoRemove} />
+          </View>
+        ) : null}
+        <Button label={inv.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
+
+        {lines.length > 0 ? (
+          <View style={styles.card}>
+            <TotalsBlock
+              totals={totals}
+              taxEnabled={taxEnabled}
+              taxRateLabel={taxRateLabel}
+              gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
+              note={gstCompositionNote}
+            />
+          </View>
+        ) : null}
+        <Small style={styles.muted}>{s.prepaidLine}</Small>
+
+        <Button
+          label={s.takePayment}
+          variant="primary"
+          onPress={takePayment}
+          disabled={lines.length === 0}
+        />
+        <Button label={s.cancel} variant="secondary" onPress={cancel} />
+      </View>
+
+      <AddItemSheet
+        visible={addVisible}
+        onClose={() => setAddVisible(false)}
+        items={sellItems ?? []}
+        loaded={sellItems !== null}
+        lines={lines}
+        totalPaise={totals.total}
+        onAdd={addItem}
+        onSetQuantity={(item, quantity) => {
+          const index = lines.findIndex((l) => l.sellItemId === item.id);
+          if (index >= 0) updateLine(index, { quantity: String(quantity) });
+        }}
+        onRemove={(item) => {
+          const index = lines.findIndex((l) => l.sellItemId === item.id);
+          if (index >= 0) removeLine(index);
+        }}
+      />
+
+      <ConfirmDialog
+        visible={discardVisible}
+        title={s.discardTitle}
+        body={s.discardBody}
+        confirmLabel={s.discardYes}
+        cancelLabel={s.discardNo}
+        onConfirm={() => {
+          setDiscardVisible(false);
+          router.replace(hubPath);
+        }}
+        onCancel={() => setDiscardVisible(false)}
+      />
+    </Screen>
+  );
+}
+
+function Header({ title, onBack }: { title: string; onBack: () => void }) {
+  return (
+    <View style={styles.header}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+        onPress={onBack}
+        style={styles.backBtn}
+      >
+        <Icon name="back" size={22} colour={colours.text} />
+      </Pressable>
+      <View style={styles.flex}>
+        <Heading level={2}>{title}</Heading>
+      </View>
+    </View>
+  );
+}
+
+function SuccessView({
+  placed,
+  onViewInvoice,
+  onNewOrder,
+}: {
+  placed: PlacedOrder;
+  onViewInvoice: () => void;
+  onNewOrder: () => void;
+}) {
+  const { authedFetch, businesses } = useAuth();
+  const businessId = businesses[0]?.id;
+  // "Send bill" is the shared bill action, which needs the full invoice.
+  const [invoice, setInvoice] = useState<Invoice | null>(null);
+  const [billFailed, setBillFailed] = useState(false);
+  useEffect(() => {
+    if (!businessId) return;
+    authedFetch<Invoice>(`/businesses/${businessId}/invoices/${placed.invoice_id}/`)
+      .then(setInvoice)
+      .catch(() => setBillFailed(true));
+  }, [authedFetch, businessId, placed.invoice_id]);
+
+  return (
+    <View style={styles.page}>
+      <View style={styles.successIcon}>
+        <Icon name="success" size={32} colour={colours.card} />
+      </View>
+      <Heading level={2}>{s.placed}</Heading>
+      <Body style={styles.tokenNumber} accessibilityLabel={placed.token_display}>
+        {placed.token_display}
+      </Body>
+      <Body style={styles.muted}>{s.placedBody}</Body>
+      {billFailed ? <Banner kind="warning">{s.billLoadFailed}</Banner> : null}
+      {invoice ? <InvoiceActions invoice={invoice} /> : null}
+      <Button label={s.viewInvoice} variant="secondary" onPress={onViewInvoice} />
+      <Button label={s.newOrder} variant="primary" onPress={onNewOrder} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colours.background,
+  },
+  page: { gap: spacing.md },
+  flex: { flex: 1, minWidth: 0 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  backBtn: {
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radii.pill,
+    backgroundColor: colours.mint,
+  },
+  muted: { color: colours.muted },
+  bold: { fontFamily: fonts.bodyExtraBold },
+  errorText: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
+  card: {
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+    backgroundColor: colours.card,
+  },
+  emptyCard: { alignItems: 'center', paddingVertical: spacing.xl },
+  emptyIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: radii.pill,
+    backgroundColor: colours.mint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  chip: {
+    minHeight: MIN_TOUCH_TARGET,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    backgroundColor: colours.card,
+  },
+  chipOn: { backgroundColor: colours.primary, borderColor: colours.primary },
+  chipText: { fontFamily: fonts.bodyExtraBold, color: colours.text },
+  chipTextOn: { color: colours.card },
+  undoBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: radii.md,
+    backgroundColor: colours.mint,
+  },
+  failBox: { gap: spacing.xs },
+  reviewLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  successIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: radii.pill,
+    backgroundColor: colours.success,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tokenNumber: {
+    fontFamily: fonts.headingBold,
+    fontSize: 56,
+    lineHeight: 64,
+    color: colours.primary,
+  },
+});

@@ -155,6 +155,9 @@ class InvoiceSettingsView(APIView):
     def _data(row) -> dict:
         data = dict(InvoiceSettingsSerializer({f: getattr(row, f) for f in SETTINGS_FIELDS}).data)
         data.update(gst_preview(row))
+        # Read-only here (Owner changes it in Orders & Kitchen settings): lets a Manager's New order
+        # entry know whether the add-on is on.
+        data["kitchen_tokens_enabled"] = row.kitchen_tokens_enabled
         return data
 
 

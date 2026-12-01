@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
+import { useKitchenOn } from '../src/invoices/useKitchenOn';
 import { RecordSalesSheet } from '../src/screens/RecordSalesSheet';
 import { strings } from '../src/strings';
 import { colours, fonts, radii, spacing, type } from '../src/theme/tokens';
@@ -22,7 +23,7 @@ import { MIN_TOUCH_TARGET } from '../src/ui/constants';
 
 const s = strings.saleHub;
 
-type OptionKey = 'manual' | 'import' | 'invoice' | 'report';
+type OptionKey = 'manual' | 'import' | 'invoice' | 'order' | 'report';
 
 const ONE_SALE_OPTIONS: { key: OptionKey; icon: IconName }[] = [
   { key: 'manual', icon: 'sales' },
@@ -42,6 +43,7 @@ export default function RecordSaleHub() {
   const business = businesses[0];
   const permissions = business?.permissions ?? [];
 
+  const kitchenOn = useKitchenOn();
   const [manualVisible, setManualVisible] = useState(false);
   const [comingSoonKey, setComingSoonKey] = useState<OptionKey | null>(null);
 
@@ -65,6 +67,7 @@ export default function RecordSaleHub() {
   const importPath = `/import-invoice?returnTo=${returnsToSales ? 'sales' : 'home'}${
     params.date ? `&date=${params.date}` : ''
   }`;
+  const orderPath = `/orders/new?returnTo=${returnsToSales ? 'sales' : 'home'}`;
   const invoicePath = `/invoices/new?returnTo=${returnsToSales ? 'sales' : 'home'}${
     params.date ? `&date=${params.date}` : ''
   }`;
@@ -91,6 +94,7 @@ export default function RecordSaleHub() {
         onPress={() => {
           if (comingSoon) setComingSoonKey(option.key);
           else if (option.key === 'invoice') router.push(invoicePath);
+          else if (option.key === 'order') router.push(orderPath);
           else if (option.key === 'import') router.push(importPath);
           else setManualVisible(true);
         }}
@@ -123,7 +127,12 @@ export default function RecordSaleHub() {
         <Small style={styles.subtitle}>{s.subtitle}</Small>
 
         <Small style={styles.sectionLabel}>{s.oneSaleLabel}</Small>
-        <View style={styles.options}>{ONE_SALE_OPTIONS.map(renderOption)}</View>
+        <View style={styles.options}>
+          {(kitchenOn
+            ? [...ONE_SALE_OPTIONS, { key: 'order' as OptionKey, icon: 'invoice' as IconName }]
+            : ONE_SALE_OPTIONS
+          ).map(renderOption)}
+        </View>
 
         <View style={styles.orRow}>
           <View style={styles.orLine} />
