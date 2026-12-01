@@ -2,9 +2,11 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import type { BusinessSettings } from '../../src/api/business';
 import type { TeamMember } from '../../src/api/team';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
+import { failureMessage } from '../../src/invoices/refusal';
 import { formatDateTime } from '../../src/format';
 import { roleLabel } from '../../src/labels';
 import { ChangeRoleSheet } from '../../src/screens/ChangeRoleSheet';
@@ -13,6 +15,7 @@ import { strings } from '../../src/strings';
 import { colours, fonts, spacing } from '../../src/theme/tokens';
 import {
   AppShell,
+  Banner,
   Body,
   Button,
   Card,
@@ -24,6 +27,7 @@ import {
   SkeletonList,
   Small,
   Toast,
+  Toggle,
 } from '../../src/ui';
 import { HOME_CONTENT_WIDTH } from '../../src/ui/constants';
 
@@ -45,6 +49,11 @@ export default function MemberDetail() {
   const [removeVisible, setRemoveVisible] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // Orders & Kitchen: null until the Owner's settings have loaded (the switch stays hidden meanwhile).
+  const [kitchenEnabled, setKitchenEnabled] = useState<boolean | null>(null);
+  const [kitchenSaving, setKitchenSaving] = useState(false);
+  const [kitchenSaved, setKitchenSaved] = useState(false);
+  const [kitchenError, setKitchenError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (!business) return;
@@ -59,6 +68,14 @@ export default function MemberDetail() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const isOwnerViewer = can(permissions, 'team.manage');
+  useEffect(() => {
+    if (!business || !isOwnerViewer) return;
+    authedFetch<BusinessSettings>(`/businesses/${business.id}/settings/`)
+      .then((row) => setKitchenEnabled(row.kitchen_tokens_enabled))
+      .catch(() => setKitchenEnabled(null));
+  }, [business, isOwnerViewer, authedFetch]);
 
   if (status === 'bootstrapping') {
     return (
@@ -92,6 +109,28 @@ export default function MemberDetail() {
 
   function updateMember(updated: TeamMember) {
     setMembers((current) => current?.map((row) => (row.id === updated.id ? updated : row)) ?? null);
+  }
+
+  async function saveKitchen(value: boolean) {
+    if (!business || !member) return;
+    setKitchenSaving(true);
+    setKitchenSaved(false);
+    setKitchenError(null);
+    try {
+      const updated = await authedFetch<TeamMember>(
+        `/businesses/${business.id}/team/${member.id}/`,
+        { method: 'PATCH', body: { can_use_kitchen: value } },
+      );
+      updateMember(updated);
+      setKitchenSaved(true);
+    } catch (err) {
+      // The switch stays where it was; nothing changed.
+      setKitchenError(
+        failureMessage(err, s.kitchenSaveFailed, s.kitchenSaveFailedServer, s.kitchenSaveFailed),
+      );
+    } finally {
+      setKitchenSaving(false);
+    }
   }
 
   async function handleRemove() {
@@ -137,6 +176,40 @@ export default function MemberDetail() {
 
             {!canManage ? <Small style={styles.note}>{s.managerNote}</Small> : null}
             {canManage && isYou ? <Small style={styles.note}>{s.ownRowNote}</Small> : null}
+
+            {canManage ? (
+              kitchenEnabled === null ? null : kitchenEnabled ? (
+                <Card style={styles.card}>
+                  {member.role === 'owner' || member.role === 'manager' ? (
+                    <>
+                      <Toggle
+                        value
+                        onChange={() => {}}
+                        title={s.kitchenTitle}
+                        helpText={s.kitchenLocked}
+                        disabled
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Toggle
+                        value={member.can_use_kitchen}
+                        onChange={saveKitchen}
+                        title={s.kitchenTitle}
+                        helpText={s.kitchenHelp}
+                        disabled={kitchenSaving}
+                      />
+                      {kitchenError ? <Banner kind="error">{kitchenError}</Banner> : null}
+                      {kitchenSaved && member.can_use_kitchen ? (
+                        <Small style={styles.meta}>{s.kitchenSaved(member.name)}</Small>
+                      ) : null}
+                    </>
+                  )}
+                </Card>
+              ) : (
+                <Small style={styles.note}>{s.kitchenOffNote}</Small>
+              )
+            ) : null}
 
             {showActions ? (
               <View style={styles.actions}>

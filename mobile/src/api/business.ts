@@ -45,4 +45,11 @@ export type BusinessSettings = {
   rate_creep_pct: string;
   gap_alert_pct: string;
   expiry_warn_days: number;
+  /** Orders & Kitchen add-on (Step 3). */
+  kitchen_tokens_enabled: boolean;
+  open_orders_enabled: boolean;
+  default_order_mode: 'open' | 'prepaid' | 'ask';
+  show_token_on_bill: boolean;
+  wait_amber_minutes: number;
+  wait_red_minutes: number;
 };
