@@ -75,7 +75,7 @@ def _validate_secret(secret: str, mobile: str, name: str, uses_pin: bool) -> Non
 class _MobileRoleSerializer(serializers.Serializer):
     mobile = MobileField()
     role = serializers.ChoiceField(
-        choices=[AccessRole.MANAGER, AccessRole.HEAD_CHEF, AccessRole.HELPER]
+        choices=[AccessRole.MANAGER, AccessRole.HEAD_CHEF, AccessRole.HELPER, AccessRole.SERVICE]
     )
 
 
@@ -176,8 +176,13 @@ class TeamMemberDetailView(APIView):
             return Response(serialize_team_member(access))
 
         new_role = request.data.get("role")
-        if new_role not in (AccessRole.MANAGER, AccessRole.HEAD_CHEF, AccessRole.HELPER):
-            raise ValidationError({"role": "Choose Manager, Head chef, or Helper."})
+        if new_role not in (
+            AccessRole.MANAGER,
+            AccessRole.HEAD_CHEF,
+            AccessRole.HELPER,
+            AccessRole.SERVICE,
+        ):
+            raise ValidationError({"role": "Choose Manager, Head chef, Helper, or Service staff."})
 
         # Helper <-> Head chef share a PIN, so the role alone can change freely. Crossing the
         # Manager boundary either way changes which *kind* of secret the account uses (PIN vs

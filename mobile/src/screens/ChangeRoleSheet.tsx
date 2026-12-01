@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ApiError } from '../api/client';
 import type { TeamMember } from '../api/team';
 import { useAuth } from '../auth/AuthContext';
-import { roleLabel } from '../labels';
+import { roleDescription, roleLabel } from '../labels';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Banner, PasswordField, Sheet } from '../ui';
@@ -12,7 +12,7 @@ import { Button } from '../ui/Button';
 import { Small } from '../ui/Text';
 
 const s = strings.changeRoleSheet;
-const ROLES = ['manager', 'head_chef', 'helper'] as const;
+const ROLES = ['manager', 'head_chef', 'helper', 'service'] as const;
 type Role = (typeof ROLES)[number];
 
 type Props = {
@@ -110,6 +110,7 @@ export function ChangeRoleSheet({ visible, member, onClose, onSaved }: Props) {
             );
           })}
         </View>
+        {role === 'service' ? <Small style={styles.hint}>{roleDescription(role)}</Small> : null}
         {roleError ? <Small style={styles.errorText}>{roleError}</Small> : null}
       </View>
 
@@ -153,6 +154,9 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: fonts.bodyExtraBold,
+  },
+  hint: {
+    color: colours.muted,
   },
   roleChips: {
     flexDirection: 'row',

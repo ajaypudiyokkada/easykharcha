@@ -117,3 +117,45 @@ def reopen_token(token: Token, user) -> Token:
         locked.closed_by = None
         locked.save(update_fields=["status", "closed_at", "closed_by"])
     return locked
+
+
+def mark_token_delivered(token: Token, user) -> tuple[Token, bool]:
+    """Front of house: the finished (Closed) token reached the customer. Returns (token, already);
+    `already` is True when it was delivered before, and nothing changes. Only a Done token can be
+    delivered; a cancelled one cannot."""
+    with transaction.atomic():
+        locked = Token.objects.select_for_update().get(id=token.id)
+        if locked.delivered_at is not None:
+            return locked, True
+        if locked.status == TokenStatus.CANCELLED:
+            raise ValueError("This token was cancelled, so it cannot be delivered.")
+        if locked.status != TokenStatus.CLOSED:
+            raise ValueError("The kitchen has not marked this order done yet.")
+        locked.delivered_at = timezone.now()
+        locked.delivered_by = user
+        locked.save(update_fields=["delivered_at", "delivered_by"])
+    return locked, False
+
+
+def undeliver_token(token: Token, user) -> Token:
+    """Takes a delivered token back to Ready. The person who delivered it may do so within
+    UNDO_SECONDS; the Owner or a Manager any time."""
+    access = Access.objects.filter(user=user, business_id=token.business_id).first()
+    if access is None:
+        raise PermissionDenied()
+    with transaction.atomic():
+        locked = Token.objects.select_for_update().get(id=token.id)
+        if access.role not in (AccessRole.OWNER, AccessRole.MANAGER):
+            own_recent = (
+                locked.delivered_by_id == user.id
+                and locked.delivered_at is not None
+                and timezone.now() - locked.delivered_at <= timedelta(seconds=UNDO_SECONDS)
+            )
+            if not own_recent:
+                raise PermissionDenied()
+        if locked.delivered_at is None:
+            return locked
+        locked.delivered_at = None
+        locked.delivered_by = None
+        locked.save(update_fields=["delivered_at", "delivered_by"])
+    return locked

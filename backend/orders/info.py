@@ -15,7 +15,13 @@ def order_info(invoice) -> dict:
         "order_id": order.id,
         "order_label": order.label,
         "tokens": [
-            {"id": token.id, "display": token.display, "status": token.status}
+            {
+                "id": token.id,
+                "display": token.display,
+                "status": token.status,
+                "delivered": token.delivered_at is not None,
+                "delivered_at": token.delivered_at.isoformat() if token.delivered_at else None,
+            }
             for token in order.tokens.all()
         ],
     }
