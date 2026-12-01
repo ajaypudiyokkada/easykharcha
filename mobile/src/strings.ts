@@ -468,8 +468,10 @@ export const strings = {
     deleteConfirmBody: 'This sales entry will be deleted. This cannot be undone.',
     deletedToast: 'Sales entry deleted',
     // Step 93: the order-level view.
-    byOrder: 'By order',
-    byItem: 'By item',
+    dailySummary: 'Daily summary',
+    beforeTax: 'Before tax',
+    inOrders: (n: number) => `in ${n} orders`,
+    byInvoice: 'By invoice',
     noSalesYet: 'No sales yet',
     billChip: 'Bill',
     noProof: 'No proof',

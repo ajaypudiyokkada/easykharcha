@@ -15,7 +15,7 @@ type Props = {
   timezone: string;
   /** Manual entries only, and only when the person may delete. Invoices never show a delete. */
   canDelete: boolean;
-  onOpenInvoice: (invoiceId: number) => void;
+  onOpenInvoice: (invoiceId: number | string) => void;
   onDelete: (order: SaleOrder) => void;
 };
 

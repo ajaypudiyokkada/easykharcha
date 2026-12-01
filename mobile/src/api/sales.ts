@@ -52,3 +52,29 @@ export type SaleLineDraft = {
   quantity: string;
   amount: string;
 };
+
+/** Step 93: GET sales/day/ — one dish per row for the whole day, plus the orders it came from. */
+export type SaleDayContribution = {
+  order_kind: 'invoice' | 'manual';
+  order_id: number | string;
+  label: string;
+  time: string;
+  quantity: string;
+  amount: string;
+};
+
+export type SaleDayItem = {
+  sell_item_id: number;
+  name: string;
+  quantity: string;
+  amount: string;
+  orders_count: number;
+  contributions: SaleDayContribution[];
+};
+
+export type SaleDay = {
+  date: string;
+  summary: { sales_total: string; items_sold: string; last_update: string | null };
+  items: SaleDayItem[];
+  orders: SaleOrder[];
+};

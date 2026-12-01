@@ -1130,5 +1130,5 @@ both say so in the UI.
 
 ## Step 93 part 3 — Sales at order level
 
-- `GET sales/orders/?date=` (`sales/orders.py`): one card per invoice (voided ones left out) or per manual save (`Sale.entry_group`, migration sales 0003; old rows group by user + minute); `POST sales/orders/delete/` removes a manual entry atomically. Invoices are never deleted from Sales.
-- Sales screen: By order (default) | By item toggle, `src/sales/OrderCard.tsx` (expand, Open invoice, manual delete), whole-number quantities via `formatSoldQty`. Column capped at 720px (was already centred).
+- `GET sales/day/?date=` (`sales/orders.py`): summary + one row per dish with its contributing orders + orders (one card per invoice, voided ones left out, or per manual save via `Sale.entry_group`, migration sales 0003; old rows group by user + minute); `POST sales/orders/delete/` removes a manual entry atomically. Invoices are never deleted from Sales.
+- Sales screen: Daily summary (default, per dish, "in N orders", tap to expand, contributions open the invoice) | By invoice toggle, `src/sales/OrderCard.tsx`, "Before tax" caption, whole-number quantities via `formatSoldQty`, 720px column.

@@ -1,12 +1,14 @@
-"""Step 93: the Sales screen at order level. One order = one invoice (all its recorded lines), or one
-manual "Record sales" save. Voided invoices are left out, and so are soft-deleted sale rows. No
-customer phone or name is ever returned."""
+"""Step 93: the Sales screen for one day, in two shapes from the same rows: a per-dish daily summary
+and a per-order (invoice-wise) list. One order = one invoice, or one manual "Record sales" save.
+Everything is built from the day's live Sale rows, so voided invoices (their rows are soft-deleted)
+and deleted entries never appear. No customer phone or name is ever returned. Amounts are before
+tax, as on every Sales number."""
 
 from datetime import date
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -17,7 +19,7 @@ from rest_framework.views import APIView
 from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
-from invoices.models import DocumentType, Invoice, InvoiceLine, InvoiceStatus
+from invoices.models import DocumentType, Invoice, InvoiceStatus
 
 from .models import Sale, SaleSource
 from .service import business_today
@@ -33,75 +35,143 @@ def _document(invoice: Invoice) -> str:
     return "bill"
 
 
-def _invoice_order(invoice: Invoice) -> dict | None:
-    items = []
-    for line in invoice.lines.all():
-        sale = line.sale
-        if line.kind != "item" or sale is None or sale.is_deleted:
-            continue
-        items.append(
-            {"name": line.name, "quantity": str(sale.quantity), "amount": str(sale.amount)}
-        )
-    if not items:
-        return None
-    gst = invoice.document_type != DocumentType.CUSTOMER_BILL and invoice.gst_number
+def _invoice_of(sale: Sale) -> Invoice | None:
+    line = getattr(sale, "invoice_line", None)
+    return line.invoice if line is not None else None
+
+
+def _new_order(sale: Sale, invoice: Invoice | None) -> dict:
+    if invoice is not None:
+        gst = invoice.document_type != DocumentType.CUSTOMER_BILL and invoice.gst_number
+        return {
+            "kind": "invoice",
+            "id": invoice.id,
+            "label": invoice.gst_number if gst else invoice.number,
+            "time": invoice.created_at.isoformat(),
+            "document": _document(invoice),
+            "source": invoice.source,
+            "payment_status": invoice.payment_status,
+            "payment_mode": invoice.payment_mode,
+            "payment_proof_attached": invoice.proof_id is not None,
+            "total": str(invoice.total),
+            "items": [],
+            "sale_ids": [],
+        }
     return {
-        "kind": "invoice",
-        "id": invoice.id,
-        "label": invoice.gst_number if gst else invoice.number,
-        "time": invoice.created_at.isoformat(),
-        "document": _document(invoice),
-        "source": invoice.source,
-        "payment_status": invoice.payment_status,
-        "payment_mode": invoice.payment_mode,
-        "payment_proof_attached": invoice.proof_id is not None,
-        "total": str(invoice.total),
-        "items": items,
+        "kind": "manual",
+        "id": f"m{sale.id}",
+        "label": "Manual entry",
+        "time": sale.created_at.isoformat(),
+        "document": None,
+        "source": None,
+        "payment_status": None,
+        "payment_mode": None,
+        "payment_proof_attached": False,
+        "total": "0",
+        "items": [],
         "sale_ids": [],
     }
 
 
-def _manual_orders(business: Business, day: date) -> list[dict]:
-    sales = (
-        Sale.objects.filter(
-            business=business, business_date=day, is_deleted=False, source=SaleSource.MANUAL
-        )
-        .select_related("sell_item")
+def build_day(business: Business, day: date) -> dict:
+    sales = list(
+        Sale.objects.filter(business=business, business_date=day, is_deleted=False)
+        .select_related("sell_item", "invoice_line__invoice")
         .order_by("created_at", "id")
     )
-    groups: dict = {}
+    orders: dict = {}
+    dishes: dict = {}
     for sale in sales:
-        if sale.entry_group is not None:
+        invoice = _invoice_of(sale)
+        if invoice is not None and invoice.status != InvoiceStatus.POSTED:
+            continue
+        if invoice is not None:
+            key = ("i", invoice.id)
+        elif sale.entry_group is not None:
             key = ("g", sale.entry_group)
         else:
-            # Older rows: the same person and the same minute count as one entry.
+            # Older manual rows: the same person and the same minute count as one entry.
             key = ("m", sale.recorded_by_id, sale.created_at.replace(second=0, microsecond=0))
-        groups.setdefault(key, []).append(sale)
-    orders = []
-    for rows in groups.values():
-        orders.append(
+        order = orders.get(key)
+        if order is None:
+            order = orders[key] = _new_order(sale, invoice)
+        order["items"].append(
             {
-                "kind": "manual",
-                "id": f"m{rows[0].id}",
-                "label": "Manual entry",
-                "time": rows[0].created_at.isoformat(),
-                "document": None,
-                "source": None,
-                "payment_status": None,
-                "payment_mode": None,
-                "payment_proof_attached": False,
-                "total": str(sum((r.amount for r in rows), start=ZERO)),
-                "items": [
-                    {"name": r.sell_item.name, "quantity": str(r.quantity), "amount": str(r.amount)}
-                    for r in rows
-                ],
-                "sale_ids": [r.id for r in rows],
+                "sell_item_id": sale.sell_item_id,
+                "name": sale.sell_item.name,
+                "quantity": sale.quantity,
+                "amount": sale.amount,
             }
         )
-    return orders
+        if invoice is None:
+            order["sale_ids"].append(sale.id)
+            order["total"] = Decimal(order["total"]) + sale.amount
+
+        dish = dishes.setdefault(
+            sale.sell_item_id,
+            {"name": sale.sell_item.name, "quantity": ZERO, "amount": ZERO, "by_order": {}},
+        )
+        dish["quantity"] += sale.quantity
+        dish["amount"] += sale.amount
+        part = dish["by_order"].setdefault(key, {"quantity": ZERO, "amount": ZERO})
+        part["quantity"] += sale.quantity
+        part["amount"] += sale.amount
+
+    items = []
+    for sell_item_id, dish in dishes.items():
+        contributions = []
+        for key, part in dish["by_order"].items():
+            order = orders[key]
+            contributions.append(
+                {
+                    "order_kind": order["kind"],
+                    "order_id": order["id"],
+                    "label": order["label"],
+                    "time": order["time"],
+                    "quantity": str(part["quantity"]),
+                    "amount": str(part["amount"]),
+                }
+            )
+        contributions.sort(key=lambda c: c["time"], reverse=True)
+        items.append(
+            {
+                "sell_item_id": sell_item_id,
+                "name": dish["name"],
+                "quantity": str(dish["quantity"]),
+                "amount": str(dish["amount"]),
+                "orders_count": len(contributions),
+                "contributions": contributions,
+            }
+        )
+    items.sort(key=lambda row: Decimal(row["amount"]), reverse=True)
+
+    order_list = list(orders.values())
+    for order in order_list:
+        order["total"] = str(order["total"])
+        for item in order["items"]:
+            item["quantity"] = str(item["quantity"])
+            item["amount"] = str(item["amount"])
+    order_list.sort(key=lambda o: o["time"], reverse=True)
+
+    day_qs = Sale.objects.filter(business=business, business_date=day, is_deleted=False)
+    last_sale = (
+        Sale.objects.filter(business=business, is_deleted=False)
+        .order_by("-created_at", "-id")
+        .first()
+    )
+    return {
+        "date": day.isoformat(),
+        "summary": {
+            "sales_total": str(day_qs.aggregate(t=Sum("amount"))["t"] or ZERO),
+            "items_sold": str(day_qs.aggregate(t=Sum("quantity"))["t"] or ZERO),
+            "last_update": last_sale.created_at.isoformat() if last_sale else None,
+        },
+        "items": items,
+        "orders": order_list,
+    }
 
 
-class SaleOrdersView(APIView):
+class SaleDayView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, business_id):
@@ -112,21 +182,7 @@ class SaleOrdersView(APIView):
             day = date.fromisoformat(raw) if raw else business_today(business)
         except ValueError:
             raise ValidationError({"date": "Use a date like 2026-05-31."}) from None
-
-        invoices = (
-            Invoice.objects.filter(business=business, sale_date=day, status=InvoiceStatus.POSTED)
-            .select_related("proof")
-            .prefetch_related(
-                Prefetch(
-                    "lines",
-                    queryset=InvoiceLine.objects.select_related("sale").order_by("position", "id"),
-                )
-            )
-        )
-        orders = [o for o in (_invoice_order(inv) for inv in invoices) if o is not None]
-        orders += _manual_orders(business, day)
-        orders.sort(key=lambda o: o["time"], reverse=True)
-        return Response({"date": day.isoformat(), "orders": orders})
+        return Response(build_day(business, day))
 
 
 class SaleOrdersDeleteView(APIView):
