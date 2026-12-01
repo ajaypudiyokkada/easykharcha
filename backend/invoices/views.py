@@ -41,8 +41,8 @@ class InvoiceListCreateView(APIView):
         require_permission(business, request.user, "sales.create")
         qs = (
             Invoice.objects.filter(business=business)
-            .select_related("business", "proof", "invoice_import__image")
-            .prefetch_related("lines")
+            .select_related("business", "proof", "invoice_import__image", "order")
+            .prefetch_related("lines", "order__tokens")
         )
         params = request.query_params
         if params.get("source"):
@@ -57,6 +57,9 @@ class InvoiceListCreateView(APIView):
             if params["status"] not in InvoiceStatus.values:
                 raise InvoiceValidationError({"status": "Use posted or void."})
             qs = qs.filter(status=params["status"])
+        if params.get("open_tokens") == "1":
+            # Step 2: only invoices whose order still has a token in the kitchen.
+            qs = qs.filter(order__tokens__status="open").distinct()
         for param, lookup in (
             ("date", "sale_date"),
             ("date_from", "sale_date__gte"),

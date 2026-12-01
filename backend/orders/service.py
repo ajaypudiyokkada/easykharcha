@@ -87,7 +87,8 @@ def close_token(token: Token, user) -> Token:
 
 
 def reopen_token(token: Token, user) -> Token:
-    """Puts a Closed token back to Open. Only the business's Owner or Manager may do this."""
+    """Puts a Closed token back to Open. Only the business's Owner or Manager may do this. Allowed while
+    the order is open or closed; refused only when the order was cancelled."""
     access = Access.objects.filter(user=user, business_id=token.business_id).first()
     if access is None or access.role not in (AccessRole.OWNER, AccessRole.MANAGER):
         raise PermissionDenied()
@@ -97,6 +98,8 @@ def reopen_token(token: Token, user) -> Token:
             return locked
         if locked.status != TokenStatus.CLOSED:
             raise ValueError("Only a closed token can be reopened.")
+        if Order.objects.get(id=locked.order_id).status == OrderStatus.CANCELLED:
+            raise ValueError("This order was cancelled, so its token can't be reopened.")
         locked.status = TokenStatus.OPEN
         locked.closed_at = None
         locked.closed_by = None

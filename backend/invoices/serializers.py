@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from accounts.contact import MOBILE_MESSAGE, clean_mobile
 from businesses.gst import GSTIN_MESSAGE, clean_gstin, state_code_of
+from orders.info import order_info
 from sales.service import business_today
 
 from .models import Invoice, InvoiceLine
@@ -88,6 +89,9 @@ class InvoiceSerializer(serializers.ModelSerializer):
     lines_total = serializers.SerializerMethodField()
     bill_photo_available = serializers.SerializerMethodField()
     bill_photo_removed = serializers.SerializerMethodField()
+    order_id = serializers.SerializerMethodField()
+    order_label = serializers.SerializerMethodField()
+    tokens = serializers.SerializerMethodField()
 
     class Meta:
         model = Invoice
@@ -133,8 +137,21 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "legal_note",
             "bill_photo_available",
             "bill_photo_removed",
+            "order_id",
+            "order_label",
+            "tokens",
             "lines",
         )
+
+    def get_order_id(self, obj):
+        """Step 2: the order behind this invoice, or null (also for order_label and tokens)."""
+        return order_info(obj)["order_id"]
+
+    def get_order_label(self, obj):
+        return order_info(obj)["order_label"]
+
+    def get_tokens(self, obj) -> list:
+        return order_info(obj)["tokens"]
 
     def get_lines_recorded(self, obj) -> int:
         """Lines that became a sale (kind item), out of lines_total."""

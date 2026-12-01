@@ -20,6 +20,7 @@ from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
 from invoices.models import DocumentType, Invoice, InvoiceStatus
+from orders.info import order_info
 
 from .models import Sale, SaleSource
 from .service import business_today
@@ -56,6 +57,7 @@ def _new_order(sale: Sale, invoice: Invoice | None) -> dict:
             "total": str(invoice.total),
             "items": [],
             "sale_ids": [],
+            **order_info(invoice),
         }
     return {
         "kind": "manual",
@@ -70,13 +72,17 @@ def _new_order(sale: Sale, invoice: Invoice | None) -> dict:
         "total": "0",
         "items": [],
         "sale_ids": [],
+        "order_id": None,
+        "order_label": None,
+        "tokens": [],
     }
 
 
 def build_day(business: Business, day: date) -> dict:
     sales = list(
         Sale.objects.filter(business=business, business_date=day, is_deleted=False)
-        .select_related("sell_item", "invoice_line__invoice")
+        .select_related("sell_item", "invoice_line__invoice__order")
+        .prefetch_related("invoice_line__invoice__order__tokens")
         .order_by("created_at", "id")
     )
     orders: dict = {}
