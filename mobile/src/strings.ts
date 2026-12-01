@@ -1366,6 +1366,8 @@ export const strings = {
     noTable: 'No table',
     pickTable: 'Choose a table',
     labelPlaceholder: 'e.g. Table 4',
+    namePlaceholder: 'e.g. Rahul',
+    done: 'Done',
     defaultLabel: 'Counter',
     recentLabels: 'Recent',
     typeLabel: 'Order type',
