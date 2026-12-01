@@ -1,0 +1,158 @@
+"""Step 1: the Orders and Kitchen Tokens add-on, foundation. Only Order exists so far; its items,
+tokens and the token counter come in the next step. Nothing here is reachable from an endpoint yet."""
+
+from django.conf import settings
+from django.db import models
+
+from businesses.models import Business
+from invoices.models import Invoice
+
+
+class OrderType(models.TextChoices):
+    DINE_IN = "dine_in", "Dine-in"
+    TAKEAWAY = "takeaway", "Takeaway"
+    DELIVERY = "delivery", "Delivery"
+
+
+class OrderMode(models.TextChoices):
+    OPEN = "open", "Open"
+    PREPAID = "prepaid", "Prepaid"
+
+
+class OrderStatus(models.TextChoices):
+    OPEN = "open", "Open"
+    CLOSED = "closed", "Closed"
+    CANCELLED = "cancelled", "Cancelled"
+
+
+class Order(models.Model):
+    """One customer order: a table, a counter sale or a delivery. A prepaid order is paid and closed
+    at once. At most one invoice per order; voiding that invoice leaves the order Closed."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="orders")
+    label = models.CharField(max_length=60, blank=True, default="")
+    order_type = models.CharField(max_length=10, choices=OrderType.choices)
+    mode = models.CharField(max_length=10, choices=OrderMode.choices)
+    status = models.CharField(max_length=10, choices=OrderStatus.choices, default=OrderStatus.OPEN)
+    invoice = models.OneToOneField(
+        Invoice, on_delete=models.PROTECT, null=True, blank=True, related_name="order"
+    )
+    opened_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    opened_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="orders_opened"
+    )
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="orders_closed",
+    )
+    cancel_reason = models.CharField(max_length=200, blank=True, default="")
+
+    class Meta:
+        ordering = ("-opened_at", "-id")
+        indexes = [models.Index(fields=["business", "status", "-opened_at"])]
+
+    def __str__(self) -> str:
+        return f"Order {self.id} ({self.status})"
+
+
+class TokenStatus(models.TextChoices):
+    OPEN = "open", "Open"
+    CLOSED = "closed", "Closed"  # the Kitchen screen says "Done"
+    CANCELLED = "cancelled", "Cancelled"
+
+
+def format_token(number: int) -> str:
+    """T-042; zero padded to 3 digits and simply longer past 999 (T-1000)."""
+    return f"T-{number:03d}"
+
+
+class Token(models.Model):
+    """A batch of items sent to the kitchen. `number` restarts every business day (see
+    orders/service.py::next_token_number); shown as T-042. One order can have many tokens;
+    `is_addon` marks one raised after the first."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="tokens")
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="tokens")
+    number = models.PositiveIntegerField()
+    business_day = models.DateField()
+    status = models.CharField(max_length=10, choices=TokenStatus.choices, default=TokenStatus.OPEN)
+    is_addon = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="tokens_created"
+    )
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tokens_closed",
+    )
+
+    class Meta:
+        ordering = ("created_at", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "business_day", "number"], name="unique_token_number_per_day"
+            )
+        ]
+        indexes = [models.Index(fields=["business", "status"])]
+
+    @property
+    def display(self) -> str:
+        return format_token(self.number)
+
+    def __str__(self) -> str:
+        return self.display
+
+
+class TokenSequence(models.Model):
+    """The per-business, per-business-day counter. Row-locked (select_for_update) while a token takes
+    its number, the same pattern as InvoiceSequence."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="token_sequences")
+    business_day = models.DateField()
+    last_number = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "business_day"], name="unique_token_sequence_per_day"
+            )
+        ]
+
+
+class OrderItemStatus(models.TextChoices):
+    ACTIVE = "active", "Active"
+    CANCELLED = "cancelled", "Cancelled"
+
+
+class OrderItem(models.Model):
+    """One line on an order. name and rate are snapshots, so a later menu edit never changes it.
+    `token` is empty until the item is sent to the kitchen; it is the only link between items and
+    tokens (there is no separate TokenItem)."""
+
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="items")
+    sell_item = models.ForeignKey(
+        "stock.SellItem", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    name = models.CharField(max_length=120)
+    rate = models.DecimalField(max_digits=10, decimal_places=2)
+    quantity = models.DecimalField(max_digits=10, decimal_places=3)
+    note = models.CharField(max_length=120, blank=True, default="")
+    status = models.CharField(
+        max_length=10, choices=OrderItemStatus.choices, default=OrderItemStatus.ACTIVE
+    )
+    token = models.ForeignKey(
+        Token, on_delete=models.SET_NULL, null=True, blank=True, related_name="items"
+    )
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancel_reason = models.CharField(max_length=200, blank=True, default="")
+
+    class Meta:
+        ordering = ("id",)

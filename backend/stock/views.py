@@ -192,7 +192,7 @@ class StockItemDetailView(APIView):
     def patch(self, request, business_id, item_id):
         business = get_object_or_404(Business, id=business_id)
         access = access_or_403(business, request.user)
-        perms = permissions_for(access.role)
+        perms = permissions_for(access)
         item = get_object_or_404(
             _with_last_count_info(_with_last_purchase_info(business.stock_items)), id=item_id
         )
@@ -459,7 +459,7 @@ class SellItemListView(APIView):
     def get(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
         access = access_or_403(business, request.user)
-        permissions = permissions_for(access.role)
+        permissions = permissions_for(access)
         can_manage = "sellitems.manage" in permissions
         can_record_sales = "sales.view" in permissions or "sales.create" in permissions
         if not (can_manage or can_record_sales):
@@ -672,7 +672,7 @@ class LowStockListView(APIView):
     def get(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
         access = access_or_403(business, request.user)
-        perms = permissions_for(access.role)
+        perms = permissions_for(access)
         can_see_money = "stockitems.thresholds_manage" in perms or "alerts.view" in perms
         if not (can_see_money or "stock.low_stock_view" in perms):
             raise PermissionDenied()

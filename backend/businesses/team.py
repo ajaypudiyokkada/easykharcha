@@ -38,6 +38,8 @@ def serialize_team_member(access: Access) -> dict:
         "name": access.user.name,
         "mobile": mask_mobile(access.user.mobile),
         "role": access.role,
+        # Owner and Manager always have the Kitchen board; the flag is what Head chef/Helper need.
+        "can_use_kitchen": access.can_use_kitchen,
         "last_login_at": access.user.last_login.isoformat() if access.user.last_login else None,
         "added_at": access.created_at.isoformat(),
     }
@@ -85,7 +87,7 @@ class TeamListCreateView(APIView):
         access = access_or_403(business, request.user)
         # Owner (team.manage) and Manager (team.view) can both see the list — PATCH/DELETE/reset
         # below are team.manage only, so this is the one endpoint that accepts either permission.
-        if not {"team.manage", "team.view"} & permissions_for(access.role):
+        if not {"team.manage", "team.view"} & permissions_for(access):
             raise PermissionDenied()
         rows = business.access.select_related("user").order_by("created_at")
         return Response([serialize_team_member(access) for access in rows])
@@ -155,6 +157,23 @@ class TeamMemberDetailView(APIView):
 
         if access.role == AccessRole.OWNER:
             raise CannotChangeOwnerRole()
+
+        # Step 1: the Owner can also grant or take back "Can use the Kitchen board" on its own, with no
+        # role in the body.
+        if "can_use_kitchen" in request.data and "role" not in request.data:
+            flag = request.data["can_use_kitchen"]
+            if not isinstance(flag, bool):
+                raise ValidationError({"can_use_kitchen": "Choose on or off."})
+            access.can_use_kitchen = flag
+            access.save(update_fields=["can_use_kitchen"])
+            log_action(
+                user=request.user,
+                action="team.kitchen_access",
+                business=business,
+                access_id=access.id,
+                can_use_kitchen=flag,
+            )
+            return Response(serialize_team_member(access))
 
         new_role = request.data.get("role")
         if new_role not in (AccessRole.MANAGER, AccessRole.HEAD_CHEF, AccessRole.HELPER):

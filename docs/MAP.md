@@ -625,3 +625,4 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
 
 - Step 93: `mobile/src/invoices/refusal.ts` (4xx -> plain reason; `failureMessage` for settings screens), `useRequireProof.ts`; `BusinessSettings.require_payment_proof` (businesses migration 0014, `invoice-settings/`); `scripts/check_proof_rules.py`.
 - Step 93 part 3: `backend/sales/orders.py` (`sales/day/` + manual delete endpoints), `mobile/src/sales/OrderCard.tsx`, `formatSoldQty` in `src/format.ts`, `app/sales.tsx` Daily summary/By invoice toggle.
+- `orders/` (Orders add-on Step 1): models.py `Order` only; no endpoints yet. `businesses/permissions.py::permissions_for(access)` adds `kitchen.use` from `Access.can_use_kitchen`; team PATCH `{can_use_kitchen}` (Owner); `invoices/service.py::create_invoice_from_lines` is the shared invoice core.

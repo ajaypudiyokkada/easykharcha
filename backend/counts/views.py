@@ -286,7 +286,7 @@ class TodayView(APIView):
     def get(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
         access = access_or_403(business, request.user)
-        permissions = permissions_for(access.role)
+        permissions = permissions_for(access)
 
         now = timezone.now()
         today_status = status_for(business, now)
@@ -350,7 +350,7 @@ class CountsTodayStatusView(APIView):
     def get(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
         access = access_or_403(business, request.user)
-        if not permissions_for(access.role) & {"counts.create", "counts.review"}:
+        if not permissions_for(access) & {"counts.create", "counts.review"}:
             raise PermissionDenied()
 
         return Response(status_for(business))
