@@ -5,7 +5,7 @@ import { ApiError } from '../api/client';
 import { cleanMobile } from '../forms/contact';
 import type { TeamMember } from '../api/team';
 import { useAuth } from '../auth/AuthContext';
-import { roleLabel } from '../labels';
+import { roleDescription, roleLabel } from '../labels';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Banner, PasswordField, Sheet } from '../ui';
@@ -15,7 +15,7 @@ import { TextField } from '../ui/TextField';
 import { Small } from '../ui/Text';
 
 const s = strings.teamAddSheet;
-const ROLES = ['manager', 'head_chef', 'helper'] as const;
+const ROLES = ['manager', 'head_chef', 'helper', 'service'] as const;
 type Role = (typeof ROLES)[number];
 
 type Props = {
@@ -124,6 +124,7 @@ export function TeamAddSheet({ visible, onClose, onSaved }: Props) {
               );
             })}
           </View>
+          {role === 'service' ? <Small style={styles.hint}>{roleDescription(role)}</Small> : null}
           {errors.role ? <Small style={styles.errorText}>{errors.role}</Small> : null}
         </View>
 
@@ -165,6 +166,9 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: fonts.bodyExtraBold,
+  },
+  hint: {
+    color: colours.muted,
   },
   roleChips: {
     flexDirection: 'row',

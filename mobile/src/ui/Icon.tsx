@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  ConciergeBell,
   FileText,
   Image as ImageIcon,
   Info,
@@ -71,6 +72,7 @@ const REGISTRY = {
   scan: Sparkles,
   invoice: ReceiptText,
   kitchen: ChefHat,
+  floor: ConciergeBell,
 } as const;
 
 export type IconName = keyof typeof REGISTRY;

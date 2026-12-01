@@ -7,6 +7,8 @@ import { useAuth } from '../auth/AuthContext';
 import { can, isLimitedRole } from '../auth/permissions';
 import { useMinWidth } from '../hooks/useMinWidth';
 import { badgeText, dismissNotice } from '../kitchen/kitchenStore';
+import { dismissFloorNotice } from '../kitchen/floorStore';
+import { useFloorNav } from '../kitchen/useFloorNav';
 import { useKitchenNav } from '../kitchen/useKitchenNav';
 import { roleLabel } from '../labels';
 import { ProfileSheet } from '../screens/ProfileSheet';
@@ -49,7 +51,8 @@ export type NavKey =
   | 'alerts'
   | 'team'
   | 'settings'
-  | 'kitchen';
+  | 'kitchen'
+  | 'floor';
 
 type NavItem = {
   key: NavKey;
@@ -149,6 +152,7 @@ export function AppShell({ active, children }: Props) {
   const permissions = business?.permissions ?? [];
   const limited = isLimitedRole(permissions);
   const kitchen = useKitchenNav();
+  const floor = useFloorNav();
   const { primary: basePrimary, more: baseMore } = navItems(strings.nav, limited);
   // Kitchen (only with kitchen.use and the add-on on). The two-item bar of a Head chef or Helper has
   // room, so it goes there; the full bar already has four tabs plus More, so it goes first in More
@@ -160,9 +164,21 @@ export function AppShell({ active, children }: Props) {
     href: '/kitchen',
     badge: kitchen.count,
   };
-  const primary = kitchen.show && limited ? [...basePrimary, kitchenItem] : basePrimary;
-  const more = kitchen.show && !limited ? [kitchenItem, ...baseMore] : baseMore;
-  const moreBadge = kitchen.show && !limited ? kitchen.count : 0;
+  // Floor (floor.view and the add-on on): same placement rule, after Kitchen, and the badge is the
+  // number of orders ready to deliver.
+  const floorItem: NavItem = {
+    key: 'floor',
+    label: strings.nav.floor,
+    icon: 'floor',
+    href: '/floor',
+    badge: floor.ready,
+  };
+  const extras = [...(kitchen.show ? [kitchenItem] : []), ...(floor.show ? [floorItem] : [])];
+  const primary = limited ? [...basePrimary, ...extras] : basePrimary;
+  const more = limited ? baseMore : [...extras, ...baseMore];
+  const moreBadge = limited
+    ? 0
+    : (kitchen.show ? kitchen.count : 0) + (floor.show ? floor.ready : 0);
   const visiblePrimary = primary.filter((item) => hasNavPermission(permissions, item.permission));
   const visibleMore = more.filter((item) => hasNavPermission(permissions, item.permission));
 
@@ -171,6 +187,21 @@ export function AppShell({ active, children }: Props) {
     router.push(href as Parameters<typeof router.push>[0]);
   }
 
+  const floorNotice =
+    floor.show && floor.noticeAt !== null && active !== 'floor' ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={strings.floor.noticeLabel}
+        onPress={() => {
+          dismissFloorNotice();
+          go('/floor');
+        }}
+        style={[styles.notice, { top: insets.top + spacing.sm }]}
+      >
+        <Icon name="floor" size={20} colour={colours.card} />
+        <Body style={styles.noticeText}>{strings.floor.noticeLabel}</Body>
+      </Pressable>
+    ) : null;
   const notice =
     kitchen.show && kitchen.noticeAt !== null && active !== 'kitchen' ? (
       <Pressable
@@ -185,7 +216,9 @@ export function AppShell({ active, children }: Props) {
         <Icon name="kitchen" size={20} colour={colours.card} />
         <Body style={styles.noticeText}>{strings.kitchen.noticeLabel}</Body>
       </Pressable>
-    ) : null;
+    ) : (
+      floorNotice
+    );
 
   if (isWide) {
     return (

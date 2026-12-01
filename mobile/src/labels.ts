@@ -13,7 +13,7 @@ export function headChefLabel(businessType: string): string {
   return sectorCopyFor(businessType).roleLabels.headChef;
 }
 
-export type TeamRole = 'owner' | 'manager' | 'head_chef' | 'helper';
+export type TeamRole = 'owner' | 'manager' | 'head_chef' | 'helper' | 'service';
 
 export function roleLabel(role: string, businessType: string): string {
   switch (role) {
@@ -25,6 +25,8 @@ export function roleLabel(role: string, businessType: string): string {
       return headChefLabel(businessType);
     case 'helper':
       return 'Helper';
+    case 'service':
+      return 'Service staff';
     default:
       return role;
   }
@@ -38,6 +40,8 @@ export function roleDescription(role: string): string {
       return "Counts stock and sees today's numbers.";
     case 'manager':
       return 'Runs the day-to-day.';
+    case 'service':
+      return 'Takes orders and serves. No billing or stock.';
     default:
       return '';
   }

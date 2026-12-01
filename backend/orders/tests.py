@@ -291,3 +291,66 @@ class PrepaidFlowTests(_Base):
         self.assertFalse(gone.json()["is_active"])
         self.assertEqual(len(self.client.get(base).json()), 14)
         self.assertEqual(Order.objects.get().label, "Table 4")  # history keeps its label
+
+    def test_deliver_flow_and_service_staff(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        from rest_framework.test import APIClient
+
+        from businesses.models import Access
+
+        self._enable()
+        self.client.post(self.url, self._body(), format="json")
+        token = Token.objects.get()
+        biz = f"/api/v1/businesses/{self.business.id}/"
+        base = f"{biz}floor/tokens/{token.id}/"
+
+        service = User.objects.create_user(mobile="9876500004", name="Server", password="1234")
+        Access.objects.create(user=service, business=self.business, role="service")
+        helper = User.objects.create_user(mobile="9876500005", name="Helper", password="1234")
+        Access.objects.create(user=helper, business=self.business, role="helper")
+        server_client = APIClient()
+        server_client.force_authenticate(service)
+        helper_client = APIClient()
+        helper_client.force_authenticate(helper)
+
+        # Not Done yet: cannot be delivered.
+        early = server_client.post(base + "deliver/")
+        self.assertEqual(early.status_code, 400)
+        self.assertEqual(server_client.get(biz + "floor/count/").json(), {"ready": 0})
+        floor = server_client.get(biz + "floor/").json()["orders"]
+        self.assertEqual([o["group"] for o in floor], ["preparing"])
+
+        self.client.post(f"{biz}kitchen/tokens/{token.id}/close/")
+        self.assertEqual(server_client.get(biz + "floor/count/").json(), {"ready": 1})
+        one = server_client.post(base + "deliver/")
+        self.assertEqual((one.status_code, one.json()["already_delivered"]), (200, False))
+        two = server_client.post(base + "deliver/")
+        self.assertEqual((two.status_code, two.json()["already_delivered"]), (200, True))
+        self.assertEqual(two.json()["delivered_by_name"], "Server")
+        floor = server_client.get(biz + "floor/").json()["orders"]
+        self.assertEqual([o["group"] for o in floor], ["delivered"])
+
+        # Undo: the deliverer within the minute, not after it; the Owner any time.
+        self.assertEqual(server_client.post(base + "undeliver/").status_code, 200)
+        server_client.post(base + "deliver/")
+        Token.objects.filter(id=token.id).update(
+            delivered_at=timezone.now() - timedelta(seconds=90)
+        )
+        self.assertEqual(server_client.post(base + "undeliver/").status_code, 403)
+        self.assertEqual(self.client.post(base + "undeliver/").status_code, 200)
+
+        # Service staff can deliver but cannot bill or place orders; a Helper cannot see the Floor.
+        self.assertEqual(server_client.post(self.url, self._body(), format="json").status_code, 403)
+        self.assertEqual(
+            server_client.post(
+                f"{biz}invoices/",
+                {"sale_date": "2026-01-01", "lines": []},
+                format="json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(helper_client.get(biz + "floor/").status_code, 403)
+        self.assertEqual(helper_client.get(biz + "floor/count/").status_code, 403)
+        self.assertEqual(helper_client.post(base + "deliver/").status_code, 403)

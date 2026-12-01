@@ -1161,3 +1161,6 @@ Backend: `DiningTable` + `Order.table` (migration `orders 0003_dining_tables`); 
 
 ## Orders add-on Step 6b
 New order: placeholder follows the order type ("e.g. Rahul" for takeaway/delivery); the "Order placed" screen has a back arrow and a Done button that replace the history entry with the Record sales hub. The invoice success screen already has a Done exit; unchanged.
+
+## Orders add-on Step 6c (Floor, delivered, Service staff)
+Backend: `Token.delivered_at/by` (`orders 0004_floor_and_service`), new role `Access.role = service` ("Service staff", `businesses 0016_floor_and_service`; roles are the `AccessRole` choices + the table in `businesses/permissions.py`), permissions `floor.view`/`orders.deliver` (Owner, Manager, anyone with `sales.create`; Service staff gets just those two, kitchen.use via the flag). `floor/`, `floor/count/`, `floor/tokens/<id>/deliver|undeliver/`. Mobile: `/floor` screen, Floor nav entry + ready badge + "An order is ready" banner, Service staff on the team screens. Token chips ("Delivered") not built: no token chips exist yet; the payloads carry `delivered`/`delivered_at`. Tests: `manage.py test orders` (13). Next deploy adds businesses 0016, orders 0003, 0004.

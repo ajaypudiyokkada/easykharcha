@@ -132,10 +132,13 @@ class AccessRole(models.TextChoices):
     MANAGER = "manager", "Manager"
     HEAD_CHEF = "head_chef", "Head chef"
     HELPER = "helper", "Helper"
+    SERVICE = "service", "Service staff"
 
 
-TEAM_ROLES = frozenset({AccessRole.MANAGER, AccessRole.HEAD_CHEF, AccessRole.HELPER})
-PIN_ROLES = frozenset({AccessRole.HEAD_CHEF, AccessRole.HELPER})
+TEAM_ROLES = frozenset(
+    {AccessRole.MANAGER, AccessRole.HEAD_CHEF, AccessRole.HELPER, AccessRole.SERVICE}
+)
+PIN_ROLES = frozenset({AccessRole.HEAD_CHEF, AccessRole.HELPER, AccessRole.SERVICE})
 
 
 class Access(models.Model):

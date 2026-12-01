@@ -121,6 +121,15 @@ class Token(models.Model):
         blank=True,
         related_name="tokens_closed",
     )
+    # Front of house: set when the finished (closed) token reaches the customer.
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    delivered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="tokens_delivered",
+    )
 
     class Meta:
         ordering = ("created_at", "id")

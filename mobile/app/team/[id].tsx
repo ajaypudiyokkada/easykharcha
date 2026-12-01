@@ -32,7 +32,7 @@ import {
 import { HOME_CONTENT_WIDTH } from '../../src/ui/constants';
 
 const s = strings.memberDetail;
-const PIN_ROLES = new Set(['head_chef', 'helper']);
+const PIN_ROLES = new Set(['head_chef', 'helper', 'service']);
 
 export default function MemberDetail() {
   const router = useRouter();
