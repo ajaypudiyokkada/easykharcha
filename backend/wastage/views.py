@@ -71,7 +71,7 @@ class WastageListCreateView(APIView):
     def get(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
         access = access_or_403(business, request.user)
-        permissions = permissions_for(access.role)
+        permissions = permissions_for(access)
         can_value = "wastage.view_value" in permissions
         can_view_all = "wastage.view_all" in permissions
         can_view_own = "wastage.view_own" in permissions
@@ -142,7 +142,7 @@ class WastageListCreateView(APIView):
             reason=entry.reason,
         )
 
-        can_value = "wastage.view_value" in permissions_for(access.role)
+        can_value = "wastage.view_value" in permissions_for(access)
         item_data = WastageEntrySerializer(entry).data
         if not can_value:
             item_data.pop("value", None)

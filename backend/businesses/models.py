@@ -119,6 +119,14 @@ class Business(models.Model):
         return self.name
 
 
+class OrderMode(models.TextChoices):
+    """default_order_mode: how New order starts. `ask` = the person chooses each time."""
+
+    OPEN = "open", "Open"
+    PREPAID = "prepaid", "Prepaid"
+    ASK = "ask", "Ask"
+
+
 class AccessRole(models.TextChoices):
     OWNER = "owner", "Owner"
     MANAGER = "manager", "Manager"
@@ -140,6 +148,8 @@ class Access(models.Model):
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="access")
     role = models.CharField(max_length=20, choices=AccessRole.choices, default=AccessRole.OWNER)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Step 1: granted by the Owner. Owner and Manager have the Kitchen board regardless.
+    can_use_kitchen = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
@@ -221,6 +231,15 @@ class BusinessSettings(models.Model):
     bill_gstin = models.CharField(max_length=20, blank=True, default="")
     # Step 93: Owner-only. Off = a proof photo is optional for upi/card/bank transfer; on = required.
     require_payment_proof = models.BooleanField(default=False)
+    # Step 1 (Orders and Kitchen Tokens add-on). Both switches off = the add-on does nothing.
+    kitchen_tokens_enabled = models.BooleanField(default=False)
+    open_orders_enabled = models.BooleanField(default=False)
+    default_order_mode = models.CharField(
+        max_length=10, choices=OrderMode.choices, default=OrderMode.PREPAID
+    )
+    show_token_on_bill = models.BooleanField(default=True)
+    wait_amber_minutes = models.PositiveSmallIntegerField(default=10)
+    wait_red_minutes = models.PositiveSmallIntegerField(default=20)
 
     def __str__(self) -> str:
         return f"Settings for {self.business_id}"

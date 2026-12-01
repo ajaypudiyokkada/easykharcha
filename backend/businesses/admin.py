@@ -6,6 +6,7 @@ from audit.log import log_action
 from counts.models import StockCount
 from invoices.images import delete_file
 from invoices.models import Invoice, StoredImage
+from orders.models import Order
 from purchases.models import Purchase
 from sales.models import Sale
 from stock.models import SellItem, StockItem
@@ -38,6 +39,7 @@ def delete_business_and_its_data(business: Business) -> None:
     # Invoices first: an InvoiceLine PROTECTs its Sale. The private image files (payment proofs,
     # imported bill photos) are deleted only once the whole delete has committed.
     image_paths = list(StoredImage.objects.filter(business=business))
+    Order.objects.filter(business=business).delete()  # an Order PROTECTs its invoice
     Invoice.objects.filter(business=business).delete()
     Sale.objects.filter(business=business).delete()
     WastageEntry.objects.filter(business=business).delete()

@@ -21,6 +21,12 @@ FIELDS = (
     "rate_creep_pct",
     "gap_alert_pct",
     "expiry_warn_days",
+    "kitchen_tokens_enabled",
+    "open_orders_enabled",
+    "default_order_mode",
+    "show_token_on_bill",
+    "wait_amber_minutes",
+    "wait_red_minutes",
 )
 
 
@@ -73,6 +79,17 @@ class BusinessSettingsSerializer(serializers.ModelSerializer):
     expiry_warn_days = serializers.IntegerField(
         min_value=_range("expiry_warn_days")[0], max_value=_range("expiry_warn_days")[1]
     )
+
+    wait_amber_minutes = serializers.IntegerField(min_value=1, max_value=240)
+    wait_red_minutes = serializers.IntegerField(min_value=1, max_value=240)
+
+    def validate(self, attrs):
+        current = self.instance
+        amber = attrs.get("wait_amber_minutes", getattr(current, "wait_amber_minutes", None))
+        red = attrs.get("wait_red_minutes", getattr(current, "wait_red_minutes", None))
+        if amber is not None and red is not None and red <= amber:
+            raise serializers.ValidationError({"wait_red_minutes": "Red must be later than amber."})
+        return attrs
 
     class Meta:
         model = BusinessSettings

@@ -163,6 +163,48 @@ def create_invoice(*, business: Business, user, data) -> tuple[Invoice, bool]:
     lines, row_errors, line_field_errors = _clean_lines(business, data.get("lines"))
     field_errors.update(line_field_errors)
 
+    return create_invoice_from_lines(
+        business=business,
+        user=user,
+        lines=lines,
+        sale_date=sale_date,
+        customer_name=header.get("customer_name", ""),
+        customer_phone=header.get("customer_phone", ""),
+        payment=payment,
+        idempotency_key=key,
+        client_totals={name: header.get(name) for name in ("subtotal", "tax_amount", "total")},
+        field_errors=field_errors,
+        row_errors=row_errors,
+    )
+
+
+def create_invoice_from_lines(
+    *,
+    business: Business,
+    user,
+    lines: list[dict],
+    sale_date,
+    customer_name: str = "",
+    customer_phone: str = "",
+    payment: dict | None = None,
+    idempotency_key: str | None = None,
+    client_totals: dict | None = None,
+    field_errors: dict | None = None,
+    row_errors: list | None = None,
+) -> tuple[Invoice, bool]:
+    """The core of a save: GST/tax, totals, the invoice number, the Invoice, its Sale rows and lines.
+
+    `lines` are already cleaned (`_clean_lines`: `sell_item`, `quantity`, `rate`, `amount`), `payment`
+    is already parsed (`parse_payment`), `sale_date` is checked. `field_errors`/`row_errors` are any
+    problems the caller already found; they are raised together with this function's own at the end,
+    so nothing is written. It opens a plain `transaction.atomic()`, which nests as a savepoint when
+    the caller is already inside one (an order's own transaction), so nothing commits early. The
+    audit entries are ordinary rows written in the caller's transaction and roll back with it.
+    `idempotency_key` is claimed by the unique constraint; on a race the winner is returned."""
+    key = idempotency_key or None
+    field_errors = dict(field_errors or {})
+    row_errors = list(row_errors or [])
+    header = client_totals or {}
     settings_row = business.settings
     subtotal = sum((line["amount"] for line in lines), start=ZERO)
     document_type = DocumentType.CUSTOMER_BILL
@@ -242,8 +284,8 @@ def create_invoice(*, business: Business, user, data) -> tuple[Invoice, bool]:
                 number=format_number(business.id, sequence_no),
                 sequence_no=sequence_no,
                 sale_date=sale_date,
-                customer_name=header.get("customer_name", ""),
-                customer_phone=header.get("customer_phone", ""),
+                customer_name=customer_name,
+                customer_phone=customer_phone,
                 subtotal=subtotal,
                 tax_rate=tax_rate,
                 tax_amount=tax_amount,

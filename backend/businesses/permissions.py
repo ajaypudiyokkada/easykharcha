@@ -47,8 +47,12 @@ ALL_PERMISSIONS: frozenset[str] = frozenset(
         "alerts.view",
         "alerts.check",
         "reports.view",
+        "kitchen.use",
     }
 )
+
+# Granted to Head chef / Helper only through Access.can_use_kitchen (Owner and Manager always have it).
+KITCHEN_PERMISSION = "kitchen.use"
 
 _LOWER_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     AccessRole.MANAGER: frozenset(
@@ -68,6 +72,7 @@ _LOWER_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "alerts.view",
             "alerts.check",
             "reports.view",
+            "kitchen.use",
         }
     ),
     AccessRole.HEAD_CHEF: frozenset(
@@ -100,10 +105,14 @@ PERMISSIONS: dict[str, frozenset[str]] = {
 }
 
 
-def permissions_for(role: str | None) -> frozenset[str]:
-    if role is None:
+def permissions_for(access: Access | None) -> frozenset[str]:
+    """Takes the access row (not just the role) because one permission, kitchen.use, is per person."""
+    if access is None:
         return frozenset()
-    return PERMISSIONS.get(role, frozenset())
+    perms = PERMISSIONS.get(access.role, frozenset())
+    if access.can_use_kitchen:
+        perms = perms | {KITCHEN_PERMISSION}
+    return perms
 
 
 def access_or_403(business: Business, user) -> Access:
@@ -119,6 +128,6 @@ def require_permission(business: Business, user, permission: str) -> Access:
     access to the business at all, and when their role doesn't carry this permission — the response
     is identical either way, so a non-member can't tell a permission from a nonexistent one."""
     access = access_or_403(business, user)
-    if permission not in permissions_for(access.role):
+    if permission not in permissions_for(access):
         raise PermissionDenied()
     return access

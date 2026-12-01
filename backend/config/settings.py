@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "wastage",
     "sales",
     "invoices",
+    "orders",
     "countimport",
     "alerts",
     "reports",

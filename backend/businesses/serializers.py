@@ -221,4 +221,4 @@ class BusinessSerializer(serializers.ModelSerializer):
         access = obj.access.filter(user=request.user).first()
         if not access:
             return []
-        return sorted(permissions_for(access.role))
+        return sorted(permissions_for(access))

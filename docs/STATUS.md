@@ -1136,3 +1136,6 @@ both say so in the UI.
 ## Step 95 — proof hidden unless required, add proof later, clear everywhere
 
 - `PaymentPicker` renders the proof section only when `require_payment_proof` is ON (loading/failed = OFF). Paid non-cash invoice with no proof: detail screen shows "Add proof photo" (`AddProofAction.tsx`, `POST invoices/<iid>/payment-proof/`, `payment.attach_proof`, audit `invoice.proof_attached`). `clearable` is on every search TextField. No migration.
+
+## Orders add-on Step 1 (backend foundation)
+`create_invoice_from_lines` split out of `invoices/service.py` (no behaviour change); 6 add-on fields on `BusinessSettings` (Owner via `settings/`); `Access.can_use_kitchen` + `kitchen.use` (Owner/Manager always; `permissions_for` now takes the access row); new `orders` app with `Order` only. Prompt was cut off at "OrderItem: order, sell_item": OrderItem/Token/TokenItem/token counter NOT built. No unit tests exist; smoke not run (policy).
