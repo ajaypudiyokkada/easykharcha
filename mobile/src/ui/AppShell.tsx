@@ -153,7 +153,10 @@ export function AppShell({ active, children }: Props) {
   const limited = isLimitedRole(permissions);
   const kitchen = useKitchenNav();
   const floor = useFloorNav();
-  const { primary: basePrimary, more: baseMore } = navItems(strings.nav, limited);
+  const isService = business?.role === 'service';
+  const { primary: navPrimary, more: baseMore } = navItems(strings.nav, limited);
+  // Service staff have no Today: Floor (and Kitchen only with kitchen.use) is their whole menu.
+  const basePrimary = isService ? [] : navPrimary;
   // Kitchen (only with kitchen.use and the add-on on). The two-item bar of a Head chef or Helper has
   // room, so it goes there; the full bar already has four tabs plus More, so it goes first in More
   // (the More tab carries the badge) and, on a wide screen, simply in the side menu.
@@ -173,7 +176,9 @@ export function AppShell({ active, children }: Props) {
     href: '/floor',
     badge: floor.ready,
   };
-  const extras = [...(kitchen.show ? [kitchenItem] : []), ...(floor.show ? [floorItem] : [])];
+  const extras = isService
+    ? [...(floor.show ? [floorItem] : []), ...(kitchen.show ? [kitchenItem] : [])]
+    : [...(kitchen.show ? [kitchenItem] : []), ...(floor.show ? [floorItem] : [])];
   const primary = limited ? [...basePrimary, ...extras] : basePrimary;
   const more = limited ? baseMore : [...extras, ...baseMore];
   const moreBadge = limited

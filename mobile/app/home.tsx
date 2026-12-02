@@ -115,6 +115,10 @@ export default function Home() {
     return <Redirect href="/login" />;
   }
 
+  // Service staff only ever need the Floor: a Today or Home link goes straight there.
+  if (business?.role === 'service') {
+    return <Redirect href="/floor" />;
+  }
   if (isLimitedRole(permissions)) {
     return <TodayHome />;
   }
@@ -130,6 +134,11 @@ function TodayHome() {
   const permissions = business?.permissions ?? [];
   const canRecordWastage = can(permissions, 'wastage.create');
   const canSeeLowStock = can(permissions, 'stock.low_stock_view');
+  // The count card and the entries list belong to people who can count / see wastage entries; a
+  // role without them used to get an empty card built from a refused request.
+  const canCount = can(permissions, 'counts.create') || can(permissions, 'counts.status');
+  const canSeeEntries =
+    can(permissions, 'wastage.view_own') || can(permissions, 'wastage.view_all');
   const timezone = business?.timezone ?? 'Asia/Kolkata';
 
   const [today, setToday] = useState<TodayStatus | null>(null);
@@ -142,23 +151,23 @@ function TodayHome() {
   const load = useCallback(() => {
     if (!business) return;
     setLoading(true);
-    Promise.all([
-      authedFetch<TodayStatus>(`/businesses/${business.id}/today/`),
-      authedFetch<WastageListResponse>(`/businesses/${business.id}/wastage/`),
-    ])
-      .then(([todayRes, wastageRes]) => {
-        setToday(todayRes);
-        setWastage(wastageRes);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    const jobs: Promise<unknown>[] = [];
+    if (canCount) {
+      jobs.push(authedFetch<TodayStatus>(`/businesses/${business.id}/today/`).then(setToday));
+    }
+    if (canSeeEntries) {
+      jobs.push(
+        authedFetch<WastageListResponse>(`/businesses/${business.id}/wastage/`).then(setWastage),
+      );
+    }
+    Promise.all(jobs.map((job) => job.catch(() => undefined))).finally(() => setLoading(false));
     if (canSeeLowStock) {
       authedFetch<LowStockListResponse>(`/businesses/${business.id}/stock/low-stock/`)
         .then((response) => setLowStockCount(response.results.length))
         .catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [business, authedFetch, canSeeLowStock]);
+  }, [business, authedFetch, canSeeLowStock, canCount, canSeeEntries]);
 
   useEffect(() => {
     load();
@@ -187,30 +196,32 @@ function TodayHome() {
           <Body style={styles.todayHeroSubtitle}>{t.subtitle}</Body>
         </View>
 
-        <Card style={styles.todayCountCard}>
-          {(['opening', 'closing'] as const).map((kind) => {
-            const row = countRowInfo(kind, today?.[kind], timezone);
-            return (
-              <View key={kind} style={styles.countStateRow}>
-                <Icon name={row.icon} size={18} colour={row.colour} />
-                <View style={styles.countStateTextWrap}>
-                  <Body style={[styles.deadlineTitle, { color: row.colour }]}>{row.label}</Body>
-                  {row.detail ? <Small style={styles.deadlineSub}>{row.detail}</Small> : null}
+        {canCount ? (
+          <Card style={styles.todayCountCard}>
+            {(['opening', 'closing'] as const).map((kind) => {
+              const row = countRowInfo(kind, today?.[kind], timezone);
+              return (
+                <View key={kind} style={styles.countStateRow}>
+                  <Icon name={row.icon} size={18} colour={row.colour} />
+                  <View style={styles.countStateTextWrap}>
+                    <Body style={[styles.deadlineTitle, { color: row.colour }]}>{row.label}</Body>
+                    {row.detail ? <Small style={styles.deadlineSub}>{row.detail}</Small> : null}
+                  </View>
                 </View>
-              </View>
-            );
-          })}
-          {isHeadChef && today?.team_progress ? (
-            <Small style={styles.deadlineSub}>
-              {t.teamProgress(today.team_progress.counted, today.team_progress.total)}
-            </Small>
-          ) : null}
-          {startLabel ? (
-            <Button label={startLabel} variant="primary" onPress={() => router.push('/count')} />
-          ) : (
-            <Small style={styles.deadlineSub}>{t.bothDoneTitle}</Small>
-          )}
-        </Card>
+              );
+            })}
+            {isHeadChef && today?.team_progress ? (
+              <Small style={styles.deadlineSub}>
+                {t.teamProgress(today.team_progress.counted, today.team_progress.total)}
+              </Small>
+            ) : null}
+            {startLabel ? (
+              <Button label={startLabel} variant="primary" onPress={() => router.push('/count')} />
+            ) : (
+              <Small style={styles.deadlineSub}>{t.bothDoneTitle}</Small>
+            )}
+          </Card>
+        ) : null}
 
         {canSeeLowStock && lowStockCount > 0 ? (
           <Pressable
@@ -246,40 +257,42 @@ function TodayHome() {
           </View>
         ) : null}
 
-        <View>
-          <Small style={styles.sectionLabel}>
-            {isHeadChef ? t.entriesHeading : t.entriesHeadingMine}
-          </Small>
-          <Small style={styles.sectionSub}>{isHeadChef ? t.entriesSub : t.entriesSubMine}</Small>
-          {loading ? (
-            <SkeletonList count={2} height={60} />
-          ) : wastage && wastage.results.length > 0 ? (
-            <View style={styles.entryList}>
-              {wastage.results.map((entry) => (
-                <View key={entry.id} style={styles.entryRow}>
-                  <View style={styles.entryIcon}>
-                    <Icon name="wastage" size={20} colour={colours.primary} />
+        {canSeeEntries ? (
+          <View>
+            <Small style={styles.sectionLabel}>
+              {isHeadChef ? t.entriesHeading : t.entriesHeadingMine}
+            </Small>
+            <Small style={styles.sectionSub}>{isHeadChef ? t.entriesSub : t.entriesSubMine}</Small>
+            {loading ? (
+              <SkeletonList count={2} height={60} />
+            ) : wastage && wastage.results.length > 0 ? (
+              <View style={styles.entryList}>
+                {wastage.results.map((entry) => (
+                  <View key={entry.id} style={styles.entryRow}>
+                    <View style={styles.entryIcon}>
+                      <Icon name="wastage" size={20} colour={colours.primary} />
+                    </View>
+                    <View style={styles.entryMain}>
+                      <Body style={styles.entryTitle}>
+                        {entry.stock_item_name} ·{' '}
+                        {formatQty(entry.quantity, entry.unit, {
+                          quantity: entry.display_quantity,
+                          unit: entry.display_unit,
+                        })}
+                      </Body>
+                      <Small style={styles.entryMeta}>
+                        {strings.wastageForm.reasons[entry.reason] ?? entry.reason} ·{' '}
+                        {formatDateTime(entry.recorded_at, timezone)}
+                      </Small>
+                    </View>
                   </View>
-                  <View style={styles.entryMain}>
-                    <Body style={styles.entryTitle}>
-                      {entry.stock_item_name} ·{' '}
-                      {formatQty(entry.quantity, entry.unit, {
-                        quantity: entry.display_quantity,
-                        unit: entry.display_unit,
-                      })}
-                    </Body>
-                    <Small style={styles.entryMeta}>
-                      {strings.wastageForm.reasons[entry.reason] ?? entry.reason} ·{' '}
-                      {formatDateTime(entry.recorded_at, timezone)}
-                    </Small>
-                  </View>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Body style={styles.emptyText}>{t.entriesEmpty}</Body>
-          )}
-        </View>
+                ))}
+              </View>
+            ) : (
+              <Body style={styles.emptyText}>{t.entriesEmpty}</Body>
+            )}
+          </View>
+        ) : null}
       </Screen>
 
       <RecordWastageSheet
