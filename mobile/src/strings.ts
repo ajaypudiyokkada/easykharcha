@@ -1,4 +1,11 @@
 /** All user-facing text in one place — screens import from here, nothing is inline. */
+const GREETING_WORDS = {
+  morning: 'Good morning',
+  afternoon: 'Good afternoon',
+  evening: 'Good evening',
+  hello: 'Hello',
+} as const;
+
 export const strings = {
   // Step 91: GST documents (tax invoice / bill of supply) on invoices, bills and Bill settings.
   gstInvoice: {
@@ -195,7 +202,8 @@ export const strings = {
     },
   },
   home: {
-    greeting: (name: string) => `Hello, ${name}`,
+    greeting: (name: string, period: keyof typeof GREETING_WORDS) =>
+      `${GREETING_WORDS[period]}, ${name}`,
     subtitle: 'Your EasyKharcha account is ready.',
     placeholderMessage: "Your tasks aren't set up yet — check back soon.",
     checklistTitle: 'Finish setting up',
@@ -346,7 +354,8 @@ export const strings = {
     },
   },
   today: {
-    greeting: (name: string) => `Good evening, ${name}`,
+    greeting: (name: string, period: keyof typeof GREETING_WORDS) =>
+      `${GREETING_WORDS[period]}, ${name}`,
     subtitle: "Here's what needs your attention today.",
     recordWastage: 'Record wastage',
     recordWastageHint: 'Record what was wasted and why.',
