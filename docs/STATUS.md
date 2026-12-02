@@ -1167,3 +1167,6 @@ Backend: `Token.delivered_at/by` (`orders 0004_floor_and_service`), new role `Ac
 
 ## Orders add-on Step 6d (slip, bill token, chips)
 `GET orders/<id>/`; kitchen slip (`printSlip` in `src/invoices/print.ts`, 58mm, from New order success and "Reprint slip" in invoice detail); "Order: Table 4 · Token T-042" line in all four bill builders (`billText.ts`, set by `InvoiceActions` when `show_token_on_bill`); token chips + Open tokens filter in Recent invoices, Sales by invoice and invoice detail (Owner/Manager Close/Reopen; reopen now also clears delivered); void note. **Migrations to deploy (last confirmed deploy not recorded here):** businesses 0012-0016, invoices 0008, sales 0003, orders 0001-0004.
+
+## Step 7 (pre-deploy test round)
+Results and the deploy checklist: `docs/design/orders_predeploy_test.md`. Backend 27 `orders` tests pass; browser pass 34/34; Postgres not testable here. Three small fixes: Undo hidden behind the phone tab bar, compact Kitchen cards, slip quantity. Migrations to deploy: businesses 0012-0016, invoices 0008, orders 0001-0004, sales 0003.
