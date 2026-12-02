@@ -8,6 +8,7 @@ import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { formatRupees } from '../../src/format';
 import { refreshFloorCount, setFloorOpen, setReadyFromFloor } from '../../src/kitchen/floorStore';
+import { useMinWidth } from '../../src/hooks/useMinWidth';
 import { useAppVisible } from '../../src/kitchen/useAppVisible';
 import { strings } from '../../src/strings';
 import { colours, fonts, radii, spacing, type } from '../../src/theme/tokens';
@@ -22,7 +23,7 @@ import {
   Screen,
   Small,
 } from '../../src/ui';
-import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
+import { MIN_TOUCH_TARGET, NAV_SIDE_BREAKPOINT } from '../../src/ui/constants';
 
 const s = strings.floor;
 const REFRESH_MS = 5000;
@@ -46,6 +47,7 @@ export default function FloorScreen() {
   const allowed = can(business?.permissions ?? [], 'floor.view');
   const canDeliver = can(business?.permissions ?? [], 'orders.deliver');
   const visible = useAppVisible();
+  const isWide = useMinWidth(NAV_SIDE_BREAKPOINT);
 
   const [focused, setFocused] = useState(false);
   const [data, setData] = useState<FloorResponse | null>(null);
@@ -292,7 +294,7 @@ export default function FloorScreen() {
       </Screen>
 
       {bar ? (
-        <View style={styles.bar}>
+        <View style={[styles.bar, isWide ? null : styles.barAbovePhoneNav]}>
           <Body style={styles.barText}>{bar.text}</Body>
           {bar.undo && bar.undo.ids.length > 0 ? (
             <Pressable
@@ -439,6 +441,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   deliverText: { color: colours.card, fontFamily: fonts.headingBold, fontSize: type.lg },
+  // On a phone the bottom tab bar sits at the foot of the screen: lift the message above it.
+  barAbovePhoneNav: { bottom: spacing.lg + 64 },
   bar: {
     position: 'absolute',
     left: spacing.lg,

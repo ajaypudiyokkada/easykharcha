@@ -300,7 +300,7 @@ export default function KitchenBoardScreen() {
       </Screen>
 
       {bar ? (
-        <View style={styles.bar}>
+        <View style={[styles.bar, isWide ? null : styles.barAbovePhoneNav]}>
           <Body style={styles.barText}>{bar.text}</Body>
           {bar.undo ? (
             <Pressable
@@ -341,7 +341,9 @@ function TokenCard({
       style={[styles.card, compact ? styles.cardCompact : null, fresh ? styles.cardFresh : null]}
     >
       <View style={styles.cardTop}>
-        <Body style={styles.tokenNumber}>{token.display}</Body>
+        <Body style={styles.tokenNumber} numberOfLines={1}>
+          {token.display}
+        </Body>
         <View style={[styles.timer, { borderColor: colour }]}>
           <Icon name="clock" size={16} colour={colour} />
           <Small style={[styles.timerText, { color: colour }]}>
@@ -420,7 +422,14 @@ const styles = StyleSheet.create({
   },
   cardCompact: { padding: spacing.sm, gap: spacing.xs },
   cardFresh: { borderColor: colours.success, backgroundColor: colours.mint },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  // Wraps, so in a narrow compact column the timer drops under the token number instead of squeezing it.
+  cardTop: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   tokenNumber: { fontFamily: fonts.headingBold, fontSize: 48, lineHeight: 54 },
   timer: {
     flexDirection: 'row',
@@ -457,6 +466,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   doneText: { color: colours.card, fontFamily: fonts.headingBold, fontSize: type.lg },
+  // On a phone the bottom tab bar sits at the foot of the screen: lift the message above it.
+  barAbovePhoneNav: { bottom: spacing.lg + 64 },
   bar: {
     position: 'absolute',
     left: spacing.lg,
