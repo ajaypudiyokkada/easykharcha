@@ -3,18 +3,25 @@
 
 import { displayPricePerMajorUnit, displayQuantity } from './units';
 
-const RUPEE_FORMATTER = new Intl.NumberFormat('en-IN', {
+const RUPEE_WHOLE = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',
   maximumFractionDigits: 0,
 });
+const RUPEE_PAISE = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
-/** `"1280.00"` (a decimal string from the API) -> `"₹1,280"`. Rounds to the nearest rupee — paise
- * aren't shown anywhere in this app. */
+/** The one money formatter: `"1280.00"` -> `"₹1,280"`, `"1280.5"` -> `"₹1,280.50"`. Indian grouping
+ * (₹12,34,567); no decimals when the amount is whole, two when it is not. */
 export function formatRupees(amount: string | number): string {
   const value = typeof amount === 'string' ? Number(amount) : amount;
-  if (!Number.isFinite(value)) return RUPEE_FORMATTER.format(0);
-  return RUPEE_FORMATTER.format(value);
+  if (!Number.isFinite(value)) return RUPEE_WHOLE.format(0);
+  const paise = Math.round(value * 100);
+  return paise % 100 === 0 ? RUPEE_WHOLE.format(paise / 100) : RUPEE_PAISE.format(paise / 100);
 }
 
 /** A sold quantity for a person: whole numbers show as "7", fractions up to 2 places with the

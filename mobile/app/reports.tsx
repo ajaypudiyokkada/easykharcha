@@ -15,7 +15,7 @@ import type {
 } from '../src/api/reports';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
-import { formatDate, formatRupees } from '../src/format';
+import { formatDate, formatRupees, formatSoldQty } from '../src/format';
 import { strings } from '../src/strings';
 import { colours, fonts, radii, spacing } from '../src/theme/tokens';
 import {
@@ -526,7 +526,7 @@ function BiggestGapsCard({
             >
               <Body style={styles.gapName}>{item.name}</Body>
               <Small style={styles.muted}>
-                {item.quantity} {item.unit}
+                {formatSoldQty(item.quantity)} {item.unit}
               </Small>
               <Body style={styles.gapValue}>{formatRupees(item.value)}</Body>
             </Pressable>
