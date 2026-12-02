@@ -9,7 +9,7 @@ class DuplicateMobile(APIException):
 
 class InvalidCredentials(APIException):
     status_code = 401
-    default_detail = "Mobile number or password is not right."
+    default_detail = "Mobile number or password or PIN is not right."
     default_code = "invalid_credentials"
 
 
