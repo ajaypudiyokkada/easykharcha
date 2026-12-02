@@ -1168,8 +1168,12 @@ Backend: `Token.delivered_at/by` (`orders 0004_floor_and_service`), new role `Ac
 ## Orders add-on Step 6d (slip, bill token, chips)
 `GET orders/<id>/`; kitchen slip (`printSlip` in `src/invoices/print.ts`, 58mm, from New order success and "Reprint slip" in invoice detail); "Order: Table 4 · Token T-042" line in all four bill builders (`billText.ts`, set by `InvoiceActions` when `show_token_on_bill`); token chips + Open tokens filter in Recent invoices, Sales by invoice and invoice detail (Owner/Manager Close/Reopen; reopen now also clears delivered); void note. **Migrations to deploy (last confirmed deploy not recorded here):** businesses 0012-0016, invoices 0008, sales 0003, orders 0001-0004.
 
+## Step 6e: desktop side menu
+The wide-screen side menu is now a fixed top block (logo, business, account), a list that scrolls on its own, and Settings pinned at the bottom, so nothing is cut off at any window height. Cause: the menu was a plain column with no scrolling, so the last items (Settings) fell below the window once Kitchen and Floor were added. The side list and the phone More list come from the same items, so none were missing.
 ## Step 7 (pre-deploy test round)
 Results and the deploy checklist: `docs/design/orders_predeploy_test.md`. Backend 27 `orders` tests pass; browser pass 34/34; Postgres not testable here. Three small fixes: Undo hidden behind the phone tab bar, compact Kitchen cards, slip quantity. Migrations to deploy: businesses 0012-0016, invoices 0008, orders 0001-0004, sales 0003.
 
 ## Service staff home
 Service staff land on the Floor after login, at the app root and on any Today/Home link; their menu is Floor (+ Kitchen with the flag), no Today. The Today count card and "My entries" list now show only to people who can count / see wastage entries (the card came from a refused `today/` request, so it rendered empty rows); Head chef and Helper are unchanged.
+## Fix: team PIN login
+One login page ("Log in", "Password or PIN", generic "Mobile number or password or PIN is not right."). Cause: adding a number that already had an account (for example someone removed and added again) kept their old login and silently ignored the PIN the Owner typed. Now an account with no business gets the new PIN/password; an account in another business, or platform staff, keeps its own login (`keeps_own_login` in the response). A number in two businesses gets a business picker right after login. Tests: `manage.py test accounts.test_team_pin_login`.

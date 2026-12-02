@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '../auth/AuthContext';
@@ -225,42 +225,66 @@ export function AppShell({ active, children }: Props) {
       floorNotice
     );
 
+  const sideItems = [...visiblePrimary, ...visibleMore];
+
   if (isWide) {
     return (
       <View style={styles.wideRoot}>
         <View style={styles.sideNav}>
-          <Wordmark size="bar" style={styles.sideWordmark} />
-          {business ? (
-            <View style={styles.sideBrand}>
-              <BusinessMark name={business.name} logo={business.logo} />
-              <Body style={styles.sideBrandName} numberOfLines={1}>
-                {business.name}
-              </Body>
+          <View>
+            <Wordmark size="bar" style={styles.sideWordmark} />
+            {business ? (
+              <View style={styles.sideBrand}>
+                <BusinessMark name={business.name} logo={business.logo} />
+                <Body style={styles.sideBrandName} numberOfLines={1}>
+                  {business.name}
+                </Body>
+              </View>
+            ) : null}
+            {user ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.profileSheet.openLabel}
+                onPress={() => setProfileOpen(true)}
+                style={styles.sideUserBlock}
+              >
+                <Avatar name={user.name} size={36} />
+                <View style={styles.sideUserText}>
+                  <Body style={styles.sideUserName} numberOfLines={1}>
+                    {user.name}
+                  </Body>
+                  {business ? (
+                    <Small style={styles.sideUserRole} numberOfLines={1}>
+                      {roleLabel(business.role ?? '', business.business_type)}
+                    </Small>
+                  ) : null}
+                </View>
+              </Pressable>
+            ) : null}
+          </View>
+          {/* The list scrolls on its own when it is taller than the window, so no item is ever cut
+              off; the business and account block above and Settings below stay in view. */}
+          <ScrollView style={styles.sideScroll} contentContainerStyle={styles.sideList}>
+            {sideItems
+              .filter((item) => item.key !== 'settings')
+              .map((item) => (
+                <SideNavItem key={item.key} item={item} active={active === item.key} onPress={go} />
+              ))}
+          </ScrollView>
+          {sideItems.some((item) => item.key === 'settings') ? (
+            <View style={styles.sideBottom}>
+              {sideItems
+                .filter((item) => item.key === 'settings')
+                .map((item) => (
+                  <SideNavItem
+                    key={item.key}
+                    item={item}
+                    active={active === item.key}
+                    onPress={go}
+                  />
+                ))}
             </View>
           ) : null}
-          {user ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.profileSheet.openLabel}
-              onPress={() => setProfileOpen(true)}
-              style={styles.sideUserBlock}
-            >
-              <Avatar name={user.name} size={36} />
-              <View style={styles.sideUserText}>
-                <Body style={styles.sideUserName} numberOfLines={1}>
-                  {user.name}
-                </Body>
-                {business ? (
-                  <Small style={styles.sideUserRole} numberOfLines={1}>
-                    {roleLabel(business.role ?? '', business.business_type)}
-                  </Small>
-                ) : null}
-              </View>
-            </Pressable>
-          ) : null}
-          {[...visiblePrimary, ...visibleMore].map((item) => (
-            <SideNavItem key={item.key} item={item} active={active === item.key} onPress={go} />
-          ))}
         </View>
         <View style={styles.wideContent}>{children}</View>
         {notice}
@@ -554,6 +578,20 @@ const styles = StyleSheet.create({
     backgroundColor: colours.card,
     padding: spacing.lg,
     gap: spacing.xs,
+    // Bounded to the window so the list below can scroll inside it.
+    minHeight: 0,
+  },
+  sideScroll: {
+    flex: 1,
+    minHeight: 0,
+  },
+  sideList: {
+    gap: spacing.xs,
+  },
+  sideBottom: {
+    borderTopWidth: 2,
+    borderTopColor: colours.mint,
+    paddingTop: spacing.sm,
   },
   sideWordmark: {
     marginLeft: spacing.sm,
