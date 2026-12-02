@@ -2366,7 +2366,7 @@ def check_auth_flow() -> None:
     status, body, _ = request(
         "POST", "/auth/login/", {"mobile": mobile, "secret": "wrong-password"}
     )
-    expected_message = "Mobile number or password is not right."
+    expected_message = "Mobile number or password or PIN is not right."
     if status != 401 or body.get("error", {}).get("message") != expected_message:
         fail(
             f"wrong password: expected 401 with generic message, got {status} ({body})"

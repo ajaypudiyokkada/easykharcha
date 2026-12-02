@@ -110,6 +110,40 @@ class TeamListCreateView(APIView):
             # Never touch an existing person's credential — only attach them to this business.
             if Access.objects.filter(user=existing_user, business=business).exists():
                 raise AlreadyTeamMember()
+            # A number that already has an account. If that account belongs to no business at all
+            # (for example someone removed earlier and added again), the PIN or password the Owner
+            # just typed becomes their login: before, it was silently ignored and the old one kept
+            # working, so "the PIN the owner gave" failed. An account that also belongs to another
+            # business, or a platform-staff account, keeps its own login and is never overwritten.
+            has_other_business = (
+                Access.objects.filter(user=existing_user).exists()
+                or existing_user.is_staff
+                or existing_user.is_superuser
+            )
+            if not has_other_business:
+                uses_pin = role in PIN_ROLES
+                secret = request.data.get("secret", "")
+                _validate_secret(
+                    secret,
+                    mobile,
+                    existing_user.name or (request.data.get("name") or "").strip(),
+                    uses_pin,
+                )
+                existing_user.set_password(secret)
+                existing_user.uses_pin = uses_pin
+                existing_user.must_change_password = role == AccessRole.MANAGER
+                existing_user.failed_login_count = 0
+                existing_user.locked_until = None
+                existing_user.save(
+                    update_fields=[
+                        "password",
+                        "uses_pin",
+                        "must_change_password",
+                        "failed_login_count",
+                        "locked_until",
+                    ]
+                )
+                _blacklist_outstanding_tokens(existing_user)
             access = Access.objects.create(user=existing_user, business=business, role=role)
             log_action(
                 user=request.user,
@@ -117,8 +151,12 @@ class TeamListCreateView(APIView):
                 business=business,
                 mobile=mask_mobile(mobile),
                 role=role,
+                credential_set=not has_other_business,
             )
-            return Response(serialize_team_member(access), status=201)
+            body = serialize_team_member(access)
+            # True when the person logs in with their own existing password, not the one just typed.
+            body["keeps_own_login"] = has_other_business
+            return Response(body, status=201)
 
         name = (request.data.get("name") or "").strip()
         if not name:

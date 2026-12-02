@@ -1170,3 +1170,6 @@ Backend: `Token.delivered_at/by` (`orders 0004_floor_and_service`), new role `Ac
 
 ## Step 7 (pre-deploy test round)
 Results and the deploy checklist: `docs/design/orders_predeploy_test.md`. Backend 27 `orders` tests pass; browser pass 34/34; Postgres not testable here. Three small fixes: Undo hidden behind the phone tab bar, compact Kitchen cards, slip quantity. Migrations to deploy: businesses 0012-0016, invoices 0008, orders 0001-0004, sales 0003.
+
+## Fix: team PIN login
+One login page ("Log in", "Password or PIN", generic "Mobile number or password or PIN is not right."). Cause: adding a number that already had an account (for example someone removed and added again) kept their old login and silently ignored the PIN the Owner typed. Now an account with no business gets the new PIN/password; an account in another business, or platform staff, keeps its own login (`keeps_own_login` in the response). A number in two businesses gets a business picker right after login. Tests: `manage.py test accounts.test_team_pin_login`.
