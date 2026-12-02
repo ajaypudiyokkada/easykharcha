@@ -5,13 +5,13 @@ import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-nat
 import type { Alert, AlertListResponse } from '../src/api/alerts';
 import type { PurchaseListResponse } from '../src/api/purchases';
 import type { TodayStatus } from '../src/api/counts';
-import type { SaleListResponse } from '../src/api/sales';
+import type { SaleDay } from '../src/api/sales';
 import type { ReportsSummary } from '../src/api/reports';
 import type { LowStockListResponse, SellItem } from '../src/api/stock';
 import type { WastageListResponse } from '../src/api/wastage';
 import { useAuth } from '../src/auth/AuthContext';
 import { can, isLimitedRole } from '../src/auth/permissions';
-import { formatDateTime, formatQty, formatRupees } from '../src/format';
+import { formatDateTime, formatQty, formatRupees, formatSoldQty } from '../src/format';
 import { greetingPeriod } from '../src/greeting';
 import { ekAppliedCoverageStorage } from '../src/screens/ekSetupStore';
 import { RecordPurchaseSheet } from '../src/screens/RecordPurchaseSheet';
@@ -321,7 +321,7 @@ function OwnerHome() {
   const [purchaseSummary, setPurchaseSummary] = useState<PurchaseListResponse['summary'] | null>(
     null,
   );
-  const [salesSummary, setSalesSummary] = useState<SaleListResponse['summary'] | null>(null);
+  const [salesSummary, setSalesSummary] = useState<SaleDay['summary'] | null>(null);
   const [needsIngredientsCount, setNeedsIngredientsCount] = useState(0);
   const [lowStockCount, setLowStockCount] = useState(0);
   const [recipeCoveragePct, setRecipeCoveragePct] = useState<string | null>(null);
@@ -352,9 +352,8 @@ function OwnerHome() {
     }
     if (canSeeSales) {
       const today_ = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date());
-      authedFetch<SaleListResponse>(
-        `/businesses/${business.id}/sales/?date_from=${today_}&date_to=${today_}`,
-      )
+      // The same call as the Sales screen's Daily summary, so the two always show the same total.
+      authedFetch<SaleDay>(`/businesses/${business.id}/sales/day/?date=${today_}`)
         .then((response) => setSalesSummary(response.summary))
         .catch(() => {});
     }
@@ -600,7 +599,38 @@ function OwnerHome() {
           </Pressable>
         ) : null}
 
-        {(canSeePurchases && purchaseSummary) || (canSeeSales && salesSummary) ? (
+        {canSeeSales && salesSummary ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={s.salesToday}
+            onPress={() => router.push('/sales')}
+          >
+            <Card style={styles.salesCard}>
+              <Small style={styles.statLabel}>{s.salesToday}</Small>
+              <Heading level={1}>{formatRupees(salesSummary.sales_total)}</Heading>
+              <Small style={styles.deadlineSub}>
+                {salesSummary.invoices + salesSummary.manual_entries === 0
+                  ? s.salesNone
+                  : [
+                      salesSummary.invoices > 0 ? s.salesInvoices(salesSummary.invoices) : null,
+                      salesSummary.manual_entries > 0
+                        ? s.salesManual(salesSummary.manual_entries)
+                        : null,
+                      s.salesItems(formatSoldQty(salesSummary.items_sold)),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+              </Small>
+              {Number(salesSummary.unpaid_total) > 0 ? (
+                <Small style={styles.deadlineSub}>
+                  {s.salesUnpaid(formatRupees(salesSummary.unpaid_total))}
+                </Small>
+              ) : null}
+            </Card>
+          </Pressable>
+        ) : null}
+
+        {canSeePurchases && purchaseSummary ? (
           <View>
             <Small style={styles.sectionLabel}>{s.moneyToday}</Small>
             <View style={styles.statRow}>
@@ -608,12 +638,6 @@ function OwnerHome() {
                 <Card style={styles.statCard}>
                   <Small style={styles.statLabel}>{s.boughtToday}</Small>
                   <Heading level={3}>{formatRupees(purchaseSummary.bought_today)}</Heading>
-                </Card>
-              ) : null}
-              {canSeeSales && salesSummary ? (
-                <Card style={styles.statCard}>
-                  <Small style={styles.statLabel}>{s.salesToday}</Small>
-                  <Heading level={3}>{formatRupees(salesSummary.sales_today)}</Heading>
                 </Card>
               ) : null}
               {canSeePurchases && purchaseSummary ? (
@@ -668,13 +692,6 @@ function OwnerHome() {
               <Heading level={3}>{s.wastageEntriesCount(today.wastage_entries_today)}</Heading>
             </Card>
           </View>
-        ) : null}
-
-        {canSeeSales && salesSummary ? (
-          <Card>
-            <Small style={styles.statLabel}>{strings.sales.title}</Small>
-            <Heading level={3}>{s.itemsSoldToday(salesSummary.items_sold_today)}</Heading>
-          </Card>
         ) : null}
 
         <View>
@@ -822,6 +839,9 @@ const styles = StyleSheet.create({
     color: colours.primary,
     fontFamily: fonts.bodyExtraBold,
     textDecorationLine: 'underline',
+  },
+  salesCard: {
+    gap: spacing.xs,
   },
   statRow: {
     flexDirection: 'row',

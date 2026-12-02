@@ -78,7 +78,15 @@ export type SaleDayItem = {
 
 export type SaleDay = {
   date: string;
-  summary: { sales_total: string; items_sold: string; last_update: string | null };
+  summary: {
+    sales_total: string;
+    items_sold: string;
+    last_update: string | null;
+    /** Invoices and manual entries behind the total, and the unpaid part (before tax). */
+    invoices: number;
+    manual_entries: number;
+    unpaid_total: string;
+  };
   items: SaleDayItem[];
   orders: SaleOrder[];
 };

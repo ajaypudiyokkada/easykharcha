@@ -87,10 +87,13 @@ def build_day(business: Business, day: date) -> dict:
     )
     orders: dict = {}
     dishes: dict = {}
+    unpaid_total = ZERO
     for sale in sales:
         invoice = _invoice_of(sale)
         if invoice is not None and invoice.status != InvoiceStatus.POSTED:
             continue
+        if invoice is not None and invoice.payment_status == "unpaid":
+            unpaid_total += sale.amount
         if invoice is not None:
             key = ("i", invoice.id)
         elif sale.entry_group is not None:
@@ -171,6 +174,11 @@ def build_day(business: Business, day: date) -> dict:
             "sales_total": str(day_qs.aggregate(t=Sum("amount"))["t"] or ZERO),
             "items_sold": str(day_qs.aggregate(t=Sum("quantity"))["t"] or ZERO),
             "last_update": last_sale.created_at.isoformat() if last_sale else None,
+            # Home's Sales card: how many invoices and manual entries make up the total, and how much
+            # of it (before tax, like every Sales number) is on invoices not yet paid.
+            "invoices": sum(1 for o in order_list if o["kind"] == "invoice"),
+            "manual_entries": sum(1 for o in order_list if o["kind"] == "manual"),
+            "unpaid_total": str(unpaid_total),
         },
         "items": items,
         "orders": order_list,
