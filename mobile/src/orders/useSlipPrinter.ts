@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 
 import { ApiError } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { formatTimeOnly } from '../format';
+import { formatSoldQty, formatTimeOnly } from '../format';
 import { printSlip } from '../invoices/print';
 import { strings } from '../strings';
 
@@ -47,7 +47,7 @@ export function useSlipPrinter(): (orderId: number, tokenId: number) => Promise<
           time: formatTimeOnly(token.created_at, business.timezone ?? 'Asia/Kolkata'),
           typeText: s.slip[order.order_type],
           addonText: token.is_addon ? s.slip.addon : null,
-          items: token.items,
+          items: token.items.map((item) => ({ ...item, quantity: formatSoldQty(item.quantity) })),
         });
         return printed ? null : s.slipUnavailable;
       } catch (err) {
