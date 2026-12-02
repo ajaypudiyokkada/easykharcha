@@ -12,6 +12,7 @@ import type { WastageListResponse } from '../src/api/wastage';
 import { useAuth } from '../src/auth/AuthContext';
 import { can, isLimitedRole } from '../src/auth/permissions';
 import { formatDateTime, formatQty, formatRupees } from '../src/format';
+import { greetingPeriod } from '../src/greeting';
 import { ekAppliedCoverageStorage } from '../src/screens/ekSetupStore';
 import { RecordPurchaseSheet } from '../src/screens/RecordPurchaseSheet';
 import { RecordWastageSheet } from '../src/screens/RecordWastageSheet';
@@ -182,7 +183,7 @@ function TodayHome() {
       <Screen maxWidth={HOME_CONTENT_WIDTH}>
         <View style={styles.todayHero}>
           <Heading level={1} style={styles.todayHeroTitle}>
-            {t.greeting(user.name)}
+            {t.greeting(user.name, greetingPeriod(timezone))}
           </Heading>
           <Body style={styles.todayHeroSubtitle}>{t.subtitle}</Body>
         </View>
@@ -441,7 +442,7 @@ function OwnerHome() {
           </View>
         ) : (
           <View>
-            <Heading level={1}>{s.greeting(user!.name)}</Heading>
+            <Heading level={1}>{s.greeting(user!.name, greetingPeriod(timezone))}</Heading>
             <Muted>{business.name}</Muted>
           </View>
         )}
