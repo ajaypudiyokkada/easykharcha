@@ -1173,6 +1173,8 @@ The wide-screen side menu is now a fixed top block (logo, business, account), a 
 ## Step 7 (pre-deploy test round)
 Results and the deploy checklist: `docs/design/orders_predeploy_test.md`. Backend 27 `orders` tests pass; browser pass 34/34; Postgres not testable here. Three small fixes: Undo hidden behind the phone tab bar, compact Kitchen cards, slip quantity. Migrations to deploy: businesses 0012-0016, invoices 0008, orders 0001-0004, sales 0003.
 
+## Service staff home
+Service staff land on the Floor after login, at the app root and on any Today/Home link; their menu is Floor (+ Kitchen with the flag), no Today. The Today count card and "My entries" list now show only to people who can count / see wastage entries (the card came from a refused `today/` request, so it rendered empty rows); Head chef and Helper are unchanged.
 ## Fix: greeting
 The Today and Home greetings were fixed text ("Good evening" always, "Hello" on the owner home), with no clock at all. Now `mobile/src/greeting.ts` picks Good morning 5:00-11:59, afternoon 12:00-16:59, evening 17:00-20:59, else Hello, from the business time zone (Intl, default Asia/Kolkata). Pinned by `scripts/check_greeting.mjs` (in `npm run check`). Not changed: `RecordPurchaseSheet` default date/time uses the device clock; `businesses/gst.py` (`date.today()` fallback) and `ai/ek_apply.py` use the server's date.
 ## Fix: team PIN login

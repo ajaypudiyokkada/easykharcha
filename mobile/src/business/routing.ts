@@ -14,7 +14,8 @@ const QUICK_PATH_COUNT_PENDING_STEP = 4;
 export function nextRouteAfterAuth(businesses: Business[]): string {
   if (businesses.length === 0) return '/setup/1';
   const incomplete = businesses.find((b) => !b.onboarding_completed_at);
-  if (!incomplete) return '/home';
+  // Service staff have no Today screen: their working screen is the Floor.
+  if (!incomplete) return businesses[0].role === 'service' ? '/floor' : '/home';
 
   // Once step 6 itself is done or skipped, onboarding_step stays at 6 (there's no step 7 slot) —
   // the per-step status is what actually says "the wizard itself is finished, just needs the
