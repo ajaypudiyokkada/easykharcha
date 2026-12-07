@@ -7,6 +7,7 @@ from .models import (
     BASE_UNIT_FAMILY_CHOICES,
     Base,
     BaseIngredient,
+    FoodType,
     LowStockCategory,
     SellItem,
     SellItemBase,
@@ -33,6 +34,17 @@ MIN_POSITIVE_YIELD = Decimal("0.001")
 
 def _clean_group(value: str) -> str:
     return value.strip()
+
+
+SHORT_CODE_ERROR = "Use up to 6 letters or digits for the code."
+
+
+def _clean_short_code(value: str) -> str:
+    """Lowercase, letters and digits only, up to 6. Blank means no code."""
+    value = value.strip().lower()
+    if len(value) > 6 or not value.isascii() or not value.isalnum() and value != "":
+        raise serializers.ValidationError(SHORT_CODE_ERROR)
+    return value
 
 
 def _resolve_unit_and_family(attrs: dict) -> None:
@@ -333,6 +345,10 @@ class SellItemCreateSerializer(serializers.Serializer):
         max_length=40, required=False, allow_blank=True, default=""
     )
     group = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+    short_code = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+    food_type = serializers.ChoiceField(
+        choices=FoodType.choices, required=False, allow_blank=True, default=""
+    )
     ingredients = IngredientRowSerializer(many=True, required=False, default=list)
     bases = BaseUsageRowSerializer(many=True, required=False, default=list)
 
@@ -347,6 +363,9 @@ class SellItemCreateSerializer(serializers.Serializer):
 
     def validate_portion_label(self, value: str) -> str:
         return _clean_portion_label(value)
+
+    def validate_short_code(self, value: str) -> str:
+        return _clean_short_code(value)
 
     def validate_ingredients(self, value: list[dict]) -> list[dict]:
         return _validate_ingredient_rows(value, required=False)
@@ -375,6 +394,8 @@ class SellItemUpdateSerializer(serializers.Serializer):
     )
     portion_label = serializers.CharField(max_length=40, required=False, allow_blank=True)
     group = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    short_code = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    food_type = serializers.ChoiceField(choices=FoodType.choices, required=False, allow_blank=True)
     ingredients = IngredientRowSerializer(many=True, required=False)
     bases = BaseUsageRowSerializer(many=True, required=False)
     active = serializers.BooleanField(required=False)
@@ -390,6 +411,9 @@ class SellItemUpdateSerializer(serializers.Serializer):
 
     def validate_portion_label(self, value: str) -> str:
         return _clean_portion_label(value)
+
+    def validate_short_code(self, value: str) -> str:
+        return _clean_short_code(value)
 
     def validate_ingredients(self, value: list[dict]) -> list[dict]:
         return _validate_ingredient_rows(value, required=False)
@@ -473,6 +497,8 @@ class SellItemSerializer(serializers.ModelSerializer):
             "ingredients",
             "bases",
             "group",
+            "short_code",
+            "food_type",
             "active",
             "created_at",
         )

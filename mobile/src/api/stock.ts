@@ -74,6 +74,8 @@ export type SellItemBaseLink = {
   display_unit: string;
 };
 
+export type FoodType = '' | 'veg' | 'non_veg' | 'egg';
+
 export type SellItem = {
   id: number;
   name: string;
@@ -89,6 +91,10 @@ export type SellItem = {
   bases: SellItemBaseLink[];
   /** Its own namespace, not shared with stock-item groups. */
   group: string;
+  /** Step F2: optional, lowercase letters and digits, up to 6, unique in the business. */
+  short_code: string;
+  /** Step F2: the food mark; blank means not set. */
+  food_type: FoodType;
   active: boolean;
   created_at: string;
 };

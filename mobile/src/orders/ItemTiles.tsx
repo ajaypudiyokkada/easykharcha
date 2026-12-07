@@ -6,8 +6,10 @@ import { groupItems } from '../invoices/AddItemSheet';
 import { formatPaise, parseScaled } from '../invoices/money';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing, type } from '../theme/tokens';
-import { Body, Small } from '../ui';
+import { Body, Icon, Small } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
+import { orderCategories } from './categoryOrder';
+import { FoodMark } from './FoodMark';
 import { tapSearch } from './tapSearch';
 
 const s = strings.order.tap;
@@ -18,7 +20,7 @@ function priceText(item: SellItem): string {
   return formatPaise(parseScaled(item.selling_price, 2) ?? 0);
 }
 
-/** Search + category list + item tiles. One tap on a tile adds the "next tap" quantity. On wide
+/** Search + category list + item tiles. One tap on a tile adds one. On wide
  * screens the categories sit in a column on the left; on a phone they are chips above two columns. */
 export function ItemTiles({
   items,
@@ -26,20 +28,30 @@ export function ItemTiles({
   counts,
   onAdd,
   wide,
+  groupOrder,
+  tipVisible,
+  onCloseTip,
 }: {
   items: SellItem[];
   popularIds: number[];
   counts: Map<number, number>;
   onAdd: (item: SellItem) => void;
   wide: boolean;
+  /** The Owner's category order (names not listed go after, A to Z). */
+  groupOrder: string[];
+  tipVisible: boolean;
+  onCloseTip: () => void;
 }) {
   const active = useMemo(() => items.filter((item) => item.active !== false), [items]);
   const categories = useMemo(() => {
-    const list = groupItems(active).map((c) => ({ key: c.key, title: c.title, items: c.items }));
+    const list = orderCategories(
+      groupItems(active).map((c) => ({ key: c.key, title: c.title, items: c.items })),
+      groupOrder,
+    );
     const byId = new Map(active.map((item) => [item.id, item]));
     const top = popularIds.map((id) => byId.get(id)).filter((i): i is SellItem => Boolean(i));
     return top.length > 0 ? [{ key: POPULAR_KEY, title: s.popular, items: top }, ...list] : list;
-  }, [active, popularIds]);
+  }, [active, popularIds, groupOrder]);
 
   const [picked, setPicked] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -118,6 +130,20 @@ export function ItemTiles({
 
   const tiles = (
     <View style={styles.tilesBox}>
+      {tipVisible ? (
+        <View style={styles.tip}>
+          <Small style={styles.tipText}>{s.tip}</Small>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={s.closeTip}
+            onPress={onCloseTip}
+            hitSlop={8}
+            style={styles.tipClose}
+          >
+            <Icon name="close" size={18} colour={colours.muted} />
+          </Pressable>
+        </View>
+      ) : null}
       {shown.length === 0 && !searching ? <Small style={styles.muted}>{s.noItems}</Small> : null}
       <View style={styles.grid}>
         {shown.map((item) => {
@@ -134,6 +160,16 @@ export function ItemTiles({
                 count > 0 ? styles.tileOn : null,
               ]}
             >
+              {item.short_code || item.food_type ? (
+                <View style={styles.tileTop}>
+                  <FoodMark type={item.food_type ?? ''} />
+                  {item.short_code ? (
+                    <Small style={styles.tileCode} numberOfLines={1}>
+                      {item.short_code}
+                    </Small>
+                  ) : null}
+                </View>
+              ) : null}
               <Body style={styles.tileName} numberOfLines={2}>
                 {item.name}
               </Body>
@@ -238,6 +274,24 @@ const styles = StyleSheet.create({
   tileWide: { flexBasis: 150, flexGrow: 1, maxWidth: 220 },
   tileOn: { borderColor: colours.primary, backgroundColor: colours.mint },
   tileName: { fontFamily: fonts.bodyExtraBold, color: colours.text, paddingRight: spacing.lg },
+  tileTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  tileCode: { color: colours.muted, fontFamily: fonts.bodyBold, fontSize: type.xs },
+  tip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingLeft: spacing.md,
+    borderRadius: radii.sm,
+    backgroundColor: colours.mint,
+  },
+  tipText: { flex: 1, color: colours.text },
+  tipClose: {
+    width: MIN_TOUCH_TARGET,
+    height: MIN_TOUCH_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   tilePrice: { color: colours.muted },
   badge: {
     position: 'absolute',

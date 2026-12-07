@@ -14,6 +14,7 @@ from businesses.models import Business
 from businesses.permissions import require_permission
 from sales.models import Sale
 from sales.service import business_today
+from stock.views import ordered_groups
 
 POPULAR_DAYS = 30
 POPULAR_LIMIT = 12
@@ -37,4 +38,9 @@ class PopularItemsView(APIView):
             .annotate(total=Sum("quantity"))
             .order_by("-total", "sell_item_id")[:POPULAR_LIMIT]
         )
-        return Response({"item_ids": [row["sell_item_id"] for row in rows]})
+        return Response(
+            {
+                "item_ids": [row["sell_item_id"] for row in rows],
+                "group_order": ordered_groups(business),
+            }
+        )

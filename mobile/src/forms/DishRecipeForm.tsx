@@ -10,6 +10,8 @@ import { MIN_TOUCH_TARGET } from '../ui/constants';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { displayQuantity, parseDecimalInput } from '../units';
 import { groupItems } from './groupItems';
+import { FoodMark } from '../orders/FoodMark';
+import type { FoodType } from '../api/stock';
 import { defaultEntryUnit, QuantityInput } from './QuantityInput';
 import { emptyStockItemDraft, StockItemForm, type StockItemDraft } from './StockItemForm';
 
@@ -36,11 +38,15 @@ export type DishBaseDraft = {
   amount: string;
 };
 
+const FOOD_TYPES: FoodType[] = ['', 'veg', 'non_veg', 'egg'];
+
 export type DishDraft = {
   name: string;
   sellingPrice: string;
   portionLabel: string;
   group: string;
+  shortCode: string;
+  foodType: FoodType;
   ingredients: DishIngredientDraft[];
   bases: DishBaseDraft[];
   active: boolean;
@@ -51,6 +57,8 @@ export const EMPTY_DISH_DRAFT: DishDraft = {
   sellingPrice: '',
   portionLabel: '',
   group: '',
+  shortCode: '',
+  foodType: '',
   ingredients: [],
   bases: [],
   active: true,
@@ -79,6 +87,8 @@ export function dishToDraft(item: SellItem): DishDraft {
     sellingPrice: item.selling_price,
     portionLabel: item.portion_label,
     group: item.group,
+    shortCode: item.short_code ?? '',
+    foodType: item.food_type ?? '',
     active: item.active,
     // Every saved ingredient — whether typed by hand, imported from a menu, or AI-estimated — is
     // already stored in the stock item's base unit, so it's shown rolled up for display, same as
@@ -565,6 +575,43 @@ export function DishRecipeForm({
         </View>
       </View>
 
+      <View style={styles.field}>
+        <TextField
+          label={sd.shortCodeLabel}
+          value={value.shortCode}
+          onChangeText={(shortCode) =>
+            onChange({ shortCode: shortCode.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) })
+          }
+          hint={sd.shortCodeHint}
+          maxLength={6}
+        />
+      </View>
+
+      <View style={styles.field}>
+        <Small style={styles.sectionLabel}>{sd.foodTypeLabel}</Small>
+        <View style={styles.unitRow}>
+          {FOOD_TYPES.map((type) => (
+            <Pressable
+              key={type || 'none'}
+              accessibilityRole="button"
+              accessibilityState={{ selected: value.foodType === type }}
+              onPress={() => onChange({ foodType: type })}
+              style={[styles.groupChip, value.foodType === type ? styles.foodChipOn : null]}
+            >
+              <FoodMark type={type} />
+              <Small
+                style={[
+                  styles.groupChipText,
+                  value.foodType === type ? styles.foodChipTextOn : null,
+                ]}
+              >
+                {sd.foodTypes[type]}
+              </Small>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
       {showActive ? (
         <Toggle
           title={sd.activeToggle}
@@ -663,6 +710,8 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: colours.card,
   },
+  foodChipOn: { backgroundColor: colours.primary, borderColor: colours.primary },
+  foodChipTextOn: { color: colours.card },
   groupChipText: {
     color: colours.muted,
   },

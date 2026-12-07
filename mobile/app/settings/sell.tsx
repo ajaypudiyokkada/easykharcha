@@ -8,6 +8,7 @@ import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { groupItems } from '../../src/forms/groupItems';
 import { sellItemLabel } from '../../src/labels';
+import { CategoryOrderSheet } from '../../src/screens/CategoryOrderSheet';
 import { SellItemSheet } from '../../src/screens/SellItemSheet';
 import { sectorCopyFor } from '../../src/sectorCopy';
 import { strings } from '../../src/strings';
@@ -51,6 +52,7 @@ export default function SellItemsSettings() {
     params.filter === 'needs_ingredients',
   );
   const [sheetVisible, setSheetVisible] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<SellItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [openedEditFromParam, setOpenedEditFromParam] = useState(false);
@@ -143,6 +145,14 @@ export default function SellItemsSettings() {
           />
         ) : null}
 
+        {can(permissions, 'sellitems.manage') && activeItems.length > 1 ? (
+          <Button
+            label={strings.categoryOrder.button}
+            variant="secondary"
+            onPress={() => setOrderOpen(true)}
+          />
+        ) : null}
+
         <TextField
           label={ss.searchPlaceholder}
           value={search}
@@ -216,6 +226,18 @@ export default function SellItemsSettings() {
           </>
         )}
       </Screen>
+
+      {business ? (
+        <CategoryOrderSheet
+          visible={orderOpen}
+          businessId={business.id}
+          onClose={() => setOrderOpen(false)}
+          onSaved={() => {
+            setOrderOpen(false);
+            setToast(strings.categoryOrder.saved);
+          }}
+        />
+      ) : null}
 
       <SellItemSheet
         visible={sheetVisible}

@@ -449,6 +449,49 @@ def _resolve_base_rows(
     return resolved
 
 
+def check_short_code_free(business, code: str, exclude_id: int | None = None) -> None:
+    """A short code is unique within the business (blank is always fine)."""
+    if not code:
+        return
+    clash = business.sell_items.filter(short_code=code)
+    if exclude_id is not None:
+        clash = clash.exclude(id=exclude_id)
+    other = clash.first()
+    if other is not None:
+        raise ValidationError({"short_code": f"Code '{code}' is already used by {other.name}."})
+
+
+def ordered_groups(business) -> list[str]:
+    """Every category name this business uses, in the Owner's order: listed names first (only the
+    ones still in use), then the rest A to Z with Other (the blank group) left to the screens."""
+    from .group_order import order_groups
+
+    used = {g for g in business.sell_items.values_list("group", flat=True) if g}
+    return order_groups(used, business.settings.menu_group_order)
+
+
+class SellItemGroupOrderView(APIView):
+    """GET the categories in their current order; PUT {order: [...]} to save the Owner's order."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, business_id):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "sellitems.manage")
+        return Response({"order": ordered_groups(business)})
+
+    def put(self, request, business_id):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "sellitems.manage")
+        order = request.data.get("order")
+        if not isinstance(order, list) or not all(isinstance(g, str) for g in order):
+            raise ValidationError({"order": "Send the categories as a list."})
+        row = business.settings
+        row.menu_group_order = [g.strip() for g in order if g.strip()][:200]
+        row.save(update_fields=["menu_group_order"])
+        return Response({"order": ordered_groups(business)})
+
+
 class SellItemListView(APIView):
     """Settings' "What you sell" (Owner, `sellitems.manage`, can ask for inactive items too) and the
     Record sales sheet (Owner/Manager, `sales.view`/`sales.create`, active items only) both read
@@ -486,6 +529,7 @@ class SellItemListView(APIView):
 
         if business.sell_items.filter(name__iexact=data["name"]).exists():
             raise ValidationError({"name": "An item with this name already exists."})
+        check_short_code_free(business, data["short_code"])
 
         ingredient_rows = _resolve_ingredient_rows(
             data.pop("ingredients"), _linkable_stock_items(business)
@@ -596,6 +640,9 @@ class SellItemDetailView(APIView):
             clash = business.sell_items.exclude(id=item.id).filter(name__iexact=data["name"])
             if clash.exists():
                 raise ValidationError({"name": "An item with this name already exists."})
+
+        if "short_code" in data:
+            check_short_code_free(business, data["short_code"], exclude_id=item.id)
 
         if data.get("group"):
             data["group"] = _canonical_group(

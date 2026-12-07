@@ -124,6 +124,14 @@ class StockItem(models.Model):
         return self.name
 
 
+class FoodType(models.TextChoices):
+    """The Indian food mark on a menu item. Blank means not set."""
+
+    VEG = "veg", "Veg"
+    NON_VEG = "non_veg", "Non-veg"
+    EGG = "egg", "Egg"
+
+
 class RecipeStatus(models.TextChoices):
     """Step 22a: how complete and trustworthy a dish's ingredient list is. `NONE` is the default for
     anything created without ingredients (e.g. the no-ingredients bulk endpoint); `CONFIRMED` is set
@@ -151,6 +159,10 @@ class SellItem(models.Model):
     )
     # Step 19: same as StockItem.group — its own namespace, not shared with stock-item groups.
     group = models.CharField(max_length=40, blank=True, default="")
+    # Step F2: an optional short code for fast order punching (lowercase letters and digits, up to 6,
+    # unique within the business when set) and an optional food mark.
+    short_code = models.CharField(max_length=6, blank=True, default="")
+    food_type = models.CharField(max_length=8, choices=FoodType.choices, blank=True, default="")
     active = models.BooleanField(default=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="sell_items_created"
@@ -167,7 +179,13 @@ class SellItem(models.Model):
         constraints = [
             models.UniqueConstraint(
                 Lower("name"), "business", name="unique_sell_item_name_per_business"
-            )
+            ),
+            models.UniqueConstraint(
+                "business",
+                "short_code",
+                condition=~models.Q(short_code=""),
+                name="unique_sell_item_short_code_per_business",
+            ),
         ]
 
     def __str__(self) -> str:
