@@ -145,6 +145,8 @@ export type DishRowErrors = { stockItem?: string; amount?: string };
 export type DishFieldErrors = {
   name?: string;
   price?: string;
+  /** Shown under the Short code field (for example a code another item already uses). */
+  shortCode?: string;
   /** A general message shown under the ingredient list — "add at least one" or "fix the rows
    * below" — the per-row detail lives in `rows`. */
   ingredients?: string;
@@ -583,6 +585,7 @@ export function DishRecipeForm({
             onChange({ shortCode: shortCode.replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) })
           }
           hint={sd.shortCodeHint}
+          error={errors?.shortCode}
           maxLength={6}
         />
       </View>

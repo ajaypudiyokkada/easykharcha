@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -21,6 +21,7 @@ from purchases.serializers import PurchaseSerializer
 from .exceptions import (
     BaseInUse,
     BulkValidationError,
+    ShortCodeTaken,
     StockItemHasHistory,
     StockItemInUse,
     StockItemUnitLocked,
@@ -458,7 +459,7 @@ def check_short_code_free(business, code: str, exclude_id: int | None = None) ->
         clash = clash.exclude(id=exclude_id)
     other = clash.first()
     if other is not None:
-        raise ValidationError({"short_code": f"Code '{code}' is already used by {other.name}."})
+        raise ShortCodeTaken(code, other.name)
 
 
 def ordered_groups(business) -> list[str]:
@@ -538,16 +539,21 @@ class SellItemListView(APIView):
         data["group"] = _canonical_group(_group_resolver(business.sell_items), data["group"])
         data["recipe_status"] = RecipeStatus.CONFIRMED
 
-        with transaction.atomic():
-            item = SellItem.objects.create(business=business, created_by=request.user, **data)
-            SellItemIngredient.objects.bulk_create(
-                SellItemIngredient(sell_item=item, stock_item=stock_item, quantity=quantity)
-                for stock_item, quantity in ingredient_rows
-            )
-            SellItemBase.objects.bulk_create(
-                SellItemBase(sell_item=item, base=base, quantity=quantity)
-                for base, quantity in base_rows
-            )
+        try:
+            with transaction.atomic():
+                item = SellItem.objects.create(business=business, created_by=request.user, **data)
+                SellItemIngredient.objects.bulk_create(
+                    SellItemIngredient(sell_item=item, stock_item=stock_item, quantity=quantity)
+                    for stock_item, quantity in ingredient_rows
+                )
+                SellItemBase.objects.bulk_create(
+                    SellItemBase(sell_item=item, base=base, quantity=quantity)
+                    for base, quantity in base_rows
+                )
+        except IntegrityError:
+            # Two saves at once took the same code: the database constraint refused the second.
+            check_short_code_free(business, data.get("short_code", ""))
+            raise
 
         log_action(
             user=request.user,
@@ -678,7 +684,12 @@ class SellItemDetailView(APIView):
         before = {f: jsonable(getattr(item, f)) for f in changed}
         for field, value in data.items():
             setattr(item, field, value)
-        item.save()
+        try:
+            with transaction.atomic():
+                item.save()
+        except IntegrityError:
+            check_short_code_free(business, data.get("short_code", ""), exclude_id=item.id)
+            raise
         after = {f: jsonable(getattr(item, f)) for f in changed}
 
         if ingredient_rows is not None:
