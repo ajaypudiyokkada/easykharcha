@@ -180,6 +180,60 @@ export function buildBillText(business: BillBusiness, invoice: BillInvoice): str
   return buildBillLines(business, invoice).join('\n');
 }
 
+/** The same bill as structured parts, for the A5/A4 printed document (print.ts). Same words and
+ * numbers as the WhatsApp text and the roll receipt; only the layout differs. */
+export type BillDocument = {
+  header: string[];
+  title: string | null;
+  meta: string[];
+  rows: { name: string; quantity: string; rate: string; amount: string }[];
+  totals: { label: string; value: string; strong?: boolean }[];
+  notes: string[];
+  payment: string;
+};
+
+export function buildBillDocument(business: BillBusiness, invoice: BillInvoice): BillDocument {
+  const gst = isGst(invoice);
+  const rows = invoice.lines.map((line) => ({
+    name: line.name,
+    quantity: quantity(line.quantity),
+    rate: money(line.rate),
+    amount: money(line.amount),
+  }));
+  const totals: BillDocument['totals'] = [];
+  const notes: string[] = [];
+  if (gst) {
+    for (const group of invoice.tax_summary ?? []) {
+      const rate = String(Number(group.rate) / 2);
+      totals.push({ label: g.taxableValue, value: money(group.taxable) });
+      totals.push({ label: g.cgst(rate), value: money(group.cgst) });
+      totals.push({ label: g.sgst(rate), value: money(group.sgst) });
+    }
+    const sac = sacOnce(invoice);
+    if (sac) notes.push(sac);
+    if (invoice.document_type === 'bill_of_supply') {
+      notes.push(invoice.legal_note || g.compositionNote);
+    }
+  } else if (chargedTax(invoice)) {
+    totals.push({ label: 'Subtotal', value: money(invoice.subtotal) });
+    totals.push({ label: taxLabel(invoice), value: money(invoice.tax_amount) });
+  }
+  totals.push({ label: 'Total', value: money(invoice.total), strong: true });
+  return {
+    header: gst ? gstHeader(business, invoice) : headerLines(business),
+    title: gst ? gstTitle(invoice) : null,
+    meta: [
+      gst ? `Number: ${invoice.gst_number}` : `Invoice: ${invoice.number}`,
+      `Date: ${billDate(invoice.sale_date)}`,
+      ...orderLines(invoice),
+    ],
+    rows,
+    totals,
+    notes,
+    payment: paymentLine(invoice),
+  };
+}
+
 /** Greedy word wrap; a single word longer than `width` is cut. */
 function wrap(text: string, width: number): string[] {
   const out: string[] = [];
