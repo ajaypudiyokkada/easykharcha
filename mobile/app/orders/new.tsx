@@ -123,6 +123,7 @@ export default function NewOrder() {
   const [popularIds, setPopularIds] = useState<number[]>([]);
   const [groupOrder, setGroupOrder] = useState<string[]>([]);
   const hint = useTapHint(strings.order.tap.firstAdd);
+  const slipPrinter = useSlipPrinter();
   const [tapHistory, setTapHistory] = useState<{ id: number; qty: number }[]>([]);
   const savingRef = useRef(false);
   const refusedSig = useRef<string | null>(null);
@@ -442,6 +443,8 @@ export default function NewOrder() {
         void saveOrderPrefs(businessId, remembered);
       }
       setStage({ kind: 'success', placed });
+      // Step F3: the print step opens by itself when the business asked for it (the browser still asks).
+      if (settings?.auto_print_token) void slipPrinter(placed.order_id, placed.token_id);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'GST_SETUP_INCOMPLETE') {
         setGstError('setup');

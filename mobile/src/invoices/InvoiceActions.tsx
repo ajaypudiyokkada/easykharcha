@@ -6,8 +6,14 @@ import { useAuth } from '../auth/AuthContext';
 import { strings } from '../strings';
 import { colours, spacing } from '../theme/tokens';
 import { Banner, Body, Button, MobileField, Sheet } from '../ui';
-import { buildBillText, buildReceiptLines, orderBillLine, type BillBusiness } from './billText';
-import { printReceipt } from './print';
+import {
+  buildBillDocument,
+  buildBillText,
+  buildReceiptLines,
+  orderBillLine,
+  type BillBusiness,
+} from './billText';
+import { printBillDocument, printReceipt, ROLL_COLUMNS, type BillSize } from './print';
 import { normaliseIndianMobile } from './validate';
 
 const s = strings.invoice.manage;
@@ -38,7 +44,9 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
     };
   }
 
-  async function billBusiness(): Promise<(BillBusiness & { showToken: boolean }) | null> {
+  async function billBusiness(): Promise<
+    (BillBusiness & { showToken: boolean; size: BillSize }) | null
+  > {
     if (!business) return null;
     try {
       const row = await authedFetch<InvoiceSettings>(
@@ -50,6 +58,7 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
         phone: row.bill_phone,
         gstin: row.bill_gstin,
         showToken: row.show_token_on_bill === true,
+        size: row.bill_print_size ?? '80',
       };
     } catch {
       setError(s.actionFailed);
@@ -97,8 +106,12 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
     const details = await billBusiness();
     setBusy(false);
     if (!details) return;
-    if (!printReceipt(buildReceiptLines(details, withOrderLine(invoice, details.showToken))))
-      setError(s.printUnavailable);
+    const bill = withOrderLine(invoice, details.showToken);
+    const printed =
+      details.size === 'a4' || details.size === 'a5'
+        ? printBillDocument(buildBillDocument(details, bill), details.size)
+        : printReceipt(buildReceiptLines(details, bill, ROLL_COLUMNS[details.size]), details.size);
+    if (!printed) setError(s.printUnavailable);
   }
 
   return (
