@@ -2,6 +2,8 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
 import { ApiError } from '../../src/api/client';
 import type { Invoice } from '../../src/api/invoices';
 import type { SellItem } from '../../src/api/stock';
@@ -47,6 +49,7 @@ import {
   MobileField,
   NoAccess,
   Screen,
+  Sheet,
   Small,
   TextField,
 } from '../../src/ui';
@@ -106,6 +109,8 @@ export default function NewOrder() {
   const [itemsFailed, setItemsFailed] = useState(false);
   const [settings, setSettings] = useState<InvoiceSettings | null>(null);
   const [addVisible, setAddVisible] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
   const [discardVisible, setDiscardVisible] = useState(false);
   const [removed, setRemoved] = useState<{ line: InvoiceLineDraft; index: number } | null>(null);
   const [key, setKey] = useState(newIdempotencyKey);
@@ -616,6 +621,7 @@ export default function NewOrder() {
   }
 
   const counts = new Map(lines.map((l) => [l.sellItemId, parseScaled(l.quantity, 0) ?? 0]));
+  const itemCount = [...counts.values()].reduce((sum, q) => sum + q, 0);
   const picker = (
     <ItemTiles
       items={sellItems ?? []}
@@ -624,12 +630,82 @@ export default function NewOrder() {
       nextQty={nextQty}
       onAdd={tapAdd}
       wide={wide}
+      aboveTiles={<NextTapBar value={nextQty} onChange={setNextQty} compact />}
+      onBrowse={() => setAddVisible(true)}
     />
   );
 
-  const orderPanel = (
+  // Order type and table (or name): inline on wide screens, in a small sheet on a phone.
+  const setupBlock = (
     <>
-      <Heading level={3}>{inv.itemsTitle}</Heading>
+      <Small style={styles.muted}>{s.typeLabel}</Small>
+      <View style={styles.chipRow}>
+        {ORDER_TYPES.map((value) => (
+          <Pressable
+            key={value}
+            accessibilityRole="button"
+            accessibilityLabel={s.types[value]}
+            onPress={() => setOrderType(value)}
+            style={[styles.chip, orderType === value ? styles.chipOn : null]}
+          >
+            <Small style={[styles.chipText, orderType === value ? styles.chipTextOn : null]}>
+              {s.types[value]}
+            </Small>
+          </Pressable>
+        ))}
+      </View>
+
+      {tableMode ? (
+        <View style={styles.gap}>
+          <Small style={styles.muted}>{s.tableLabel}</Small>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${s.tableLabel}: ${selectedTable?.name ?? s.noTable}`}
+            onPress={() => {
+              setSetupOpen(false);
+              setPickerOpen(true);
+            }}
+            style={styles.dropdown}
+          >
+            <Body style={styles.bold}>{selectedTable?.name ?? s.noTable}</Body>
+            <Icon name="chevronDown" size={20} colour={colours.muted} />
+          </Pressable>
+        </View>
+      ) : (
+        <>
+          <TextField
+            label={orderType === 'dine_in' ? s.labelLabel : s.nameOptional}
+            value={label}
+            onChangeText={(value) => setLabel(value.slice(0, LABEL_MAX))}
+            placeholder={orderType === 'dine_in' ? s.labelPlaceholder : s.namePlaceholder}
+            maxLength={LABEL_MAX}
+          />
+          {prefs.labels.length > 0 ? (
+            <View style={styles.chipRow}>
+              {prefs.labels.map((recent) => (
+                <Pressable
+                  key={recent}
+                  accessibilityRole="button"
+                  accessibilityLabel={recent}
+                  onPress={() => setLabel(recent)}
+                  style={[styles.chip, label === recent ? styles.chipOn : null]}
+                >
+                  <Small style={[styles.chipText, label === recent ? styles.chipTextOn : null]}>
+                    {recent}
+                  </Small>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+        </>
+      )}
+    </>
+  );
+
+  // The order's lines (and Undo last, only when there is something to undo), used beside the tiles on
+  // wide screens and inside the order sheet on a phone.
+  const orderLinesBlock = (
+    <>
       {lines.length === 0 ? (
         <View style={[styles.card, styles.emptyCard]}>
           <View style={styles.emptyIcon}>
@@ -661,21 +737,32 @@ export default function NewOrder() {
           <Button label={inv.undo} variant="link" onPress={undoRemove} />
         </View>
       ) : null}
-      <Button label={inv.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
-
-      {lines.length > 0 ? (
-        <View style={styles.card}>
-          <TotalsBlock
-            totals={totals}
-            taxEnabled={taxEnabled}
-            taxRateLabel={taxRateLabel}
-            gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
-            note={gstCompositionNote}
-          />
-        </View>
+      {tapHistory.length > 0 ? (
+        <Button label={strings.order.tap.undoLast} variant="secondary" onPress={undoLastAdd} />
       ) : null}
-      <Small style={styles.muted}>{s.prepaidLine}</Small>
+    </>
+  );
 
+  const totalsBlock =
+    lines.length > 0 ? (
+      <View style={styles.card}>
+        <TotalsBlock
+          totals={totals}
+          taxEnabled={taxEnabled}
+          taxRateLabel={taxRateLabel}
+          gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
+          note={gstCompositionNote}
+        />
+      </View>
+    ) : null;
+
+  const orderPanel = (
+    <>
+      <Heading level={3}>{inv.itemsTitle}</Heading>
+      {orderLinesBlock}
+      <Button label={inv.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
+      {totalsBlock}
+      <Small style={styles.muted}>{s.prepaidLine}</Small>
       <Button
         label={s.takePayment}
         variant="primary"
@@ -686,91 +773,96 @@ export default function NewOrder() {
     </>
   );
 
+  const setupSummary = `${s.types[orderType]} · ${
+    tableMode ? (selectedTable?.name ?? s.noTable) : effectiveLabel
+  }`;
+
   // --- the form ---
   return (
-    <Screen maxWidth={wide ? WIDE_MAX_WIDTH : undefined}>
+    <Screen
+      maxWidth={wide ? WIDE_MAX_WIDTH : undefined}
+      bottomBar={
+        wide ? undefined : (
+          <OrderBar
+            summary={
+              lines.length === 0
+                ? strings.order.tap.noneYet
+                : `${strings.order.tap.items(itemCount)} · ${formatPaise(totals.total)}`
+            }
+            label={s.takePayment}
+            disabled={lines.length === 0}
+            onOpen={() => setOrderOpen(true)}
+            onPay={takePayment}
+          />
+        )
+      }
+    >
       <View style={styles.page}>
         <Header title={s.title} onBack={cancel} />
-        <Small style={styles.muted}>{s.subtitle}</Small>
+        {wide ? <Small style={styles.muted}>{s.subtitle}</Small> : null}
         {itemsFailed ? <Banner kind="error">{inv.errors.loadItems}</Banner> : null}
 
-        <Small style={styles.muted}>{s.typeLabel}</Small>
-        <View style={styles.chipRow}>
-          {ORDER_TYPES.map((value) => (
-            <Pressable
-              key={value}
-              accessibilityRole="button"
-              accessibilityLabel={s.types[value]}
-              onPress={() => setOrderType(value)}
-              style={[styles.chip, orderType === value ? styles.chipOn : null]}
-            >
-              <Small style={[styles.chipText, orderType === value ? styles.chipTextOn : null]}>
-                {s.types[value]}
-              </Small>
-            </Pressable>
-          ))}
-        </View>
-
-        {tableMode ? (
-          <View style={styles.gap}>
-            <Small style={styles.muted}>{s.tableLabel}</Small>
+        {wide ? (
+          <>
+            {setupBlock}
+            <NextTapBar value={nextQty} onChange={setNextQty} />
+            <View style={styles.wideForm}>
+              <View style={styles.wideItems}>{picker}</View>
+              <View style={styles.widePanel}>{orderPanel}</View>
+            </View>
+          </>
+        ) : (
+          <>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${s.tableLabel}: ${selectedTable?.name ?? s.noTable}`}
-              onPress={() => setPickerOpen(true)}
-              style={styles.dropdown}
+              accessibilityLabel={strings.order.tap.setupTitle}
+              onPress={() => setSetupOpen(true)}
+              style={styles.summaryLine}
             >
-              <Body style={styles.bold}>{selectedTable?.name ?? s.noTable}</Body>
+              <Body style={styles.bold} numberOfLines={1}>
+                {setupSummary}
+              </Body>
               <Icon name="chevronDown" size={20} colour={colours.muted} />
             </Pressable>
-          </View>
-        ) : (
-          <>
-            <TextField
-              label={orderType === 'dine_in' ? s.labelLabel : s.nameOptional}
-              value={label}
-              onChangeText={(value) => setLabel(value.slice(0, LABEL_MAX))}
-              placeholder={orderType === 'dine_in' ? s.labelPlaceholder : s.namePlaceholder}
-              maxLength={LABEL_MAX}
-            />
-            {prefs.labels.length > 0 ? (
-              <View style={styles.chipRow}>
-                {prefs.labels.map((recent) => (
-                  <Pressable
-                    key={recent}
-                    accessibilityRole="button"
-                    accessibilityLabel={recent}
-                    onPress={() => setLabel(recent)}
-                    style={[styles.chip, label === recent ? styles.chipOn : null]}
-                  >
-                    <Small style={[styles.chipText, label === recent ? styles.chipTextOn : null]}>
-                      {recent}
-                    </Small>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-          </>
-        )}
-
-        <NextTapBar
-          value={nextQty}
-          onChange={setNextQty}
-          canUndo={tapHistory.length > 0}
-          onUndo={undoLastAdd}
-        />
-        {wide ? (
-          <View style={styles.wideForm}>
-            <View style={styles.wideItems}>{picker}</View>
-            <View style={styles.widePanel}>{orderPanel}</View>
-          </View>
-        ) : (
-          <>
             {picker}
-            {orderPanel}
           </>
         )}
       </View>
+
+      <Sheet
+        visible={setupOpen}
+        onClose={() => setSetupOpen(false)}
+        title={strings.order.tap.setupTitle}
+      >
+        <View style={styles.gap}>
+          {setupBlock}
+          <Button
+            label={strings.order.tap.setupDone}
+            variant="primary"
+            onPress={() => setSetupOpen(false)}
+          />
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={orderOpen && !wide}
+        onClose={() => setOrderOpen(false)}
+        title={strings.order.tap.orderTitle}
+      >
+        <View style={styles.gap}>
+          {orderLinesBlock}
+          {totalsBlock}
+          <Button
+            label={s.takePayment}
+            variant="primary"
+            onPress={() => {
+              setOrderOpen(false);
+              takePayment();
+            }}
+            disabled={lines.length === 0}
+          />
+        </View>
+      </Sheet>
 
       <AddItemSheet
         visible={addVisible}
@@ -811,6 +903,41 @@ export default function NewOrder() {
         onCancel={() => setDiscardVisible(false)}
       />
     </Screen>
+  );
+}
+
+/** Phone only: always visible at the bottom. The left part opens the order; the button takes payment. */
+function OrderBar({
+  summary,
+  label,
+  disabled,
+  onOpen,
+  onPay,
+}: {
+  summary: string;
+  label: string;
+  disabled: boolean;
+  onOpen: () => void;
+  onPay: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.stickyBar, { paddingBottom: spacing.sm + insets.bottom }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={summary}
+        onPress={onOpen}
+        style={styles.stickyLeft}
+      >
+        <Body style={styles.bold} numberOfLines={1}>
+          {summary}
+        </Body>
+        <Icon name="chevronDown" size={20} colour={colours.muted} />
+      </Pressable>
+      <View style={styles.stickyButton}>
+        <Button label={label} variant="primary" onPress={onPay} disabled={disabled} />
+      </View>
+    </View>
   );
 }
 
@@ -907,6 +1034,36 @@ const styles = StyleSheet.create({
     backgroundColor: colours.background,
   },
   page: { gap: spacing.md },
+  summaryLine: {
+    minHeight: MIN_TOUCH_TARGET,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.sm,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    backgroundColor: colours.card,
+  },
+  stickyBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.sm,
+    backgroundColor: colours.card,
+    borderTopWidth: 2,
+    borderTopColor: colours.mint,
+  },
+  stickyLeft: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: MIN_TOUCH_TARGET,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  stickyButton: { flexShrink: 0 },
   wideForm: { flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start' },
   wideItems: { flex: 1, minWidth: 0 },
   widePanel: { width: 380, gap: spacing.md },

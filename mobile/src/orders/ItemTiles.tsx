@@ -12,6 +12,7 @@ import { tapSearch } from './tapSearch';
 
 const s = strings.order.tap;
 const POPULAR_KEY = '__popular__';
+const CHIP_HEIGHT = 40;
 const QUANTITIES = [1, 2, 3, 4, 5];
 
 function priceText(item: SellItem): string {
@@ -22,13 +23,11 @@ function priceText(item: SellItem): string {
 export function NextTapBar({
   value,
   onChange,
-  canUndo,
-  onUndo,
+  compact,
 }: {
   value: number;
   onChange: (quantity: number) => void;
-  canUndo: boolean;
-  onUndo: () => void;
+  compact?: boolean;
 }) {
   return (
     <View style={styles.nextRow}>
@@ -41,13 +40,16 @@ export function NextTapBar({
             accessibilityLabel={`${s.nextTap} ${q}`}
             accessibilityState={{ selected: value === q }}
             onPress={() => onChange(q)}
-            style={[styles.qtyBtn, value === q ? styles.qtyBtnOn : null]}
+            style={[
+              styles.qtyBtn,
+              compact ? styles.qtyBtnCompact : null,
+              value === q ? styles.qtyBtnOn : null,
+            ]}
           >
             <Small style={[styles.qtyText, value === q ? styles.qtyTextOn : null]}>×{q}</Small>
           </Pressable>
         ))}
       </View>
-      <Button label={s.undoLast} variant="link" onPress={onUndo} disabled={!canUndo} />
     </View>
   );
 }
@@ -61,6 +63,8 @@ export function ItemTiles({
   nextQty,
   onAdd,
   wide,
+  aboveTiles,
+  onBrowse,
 }: {
   items: SellItem[];
   popularIds: number[];
@@ -68,6 +72,10 @@ export function ItemTiles({
   nextQty: number;
   onAdd: (item: SellItem) => void;
   wide: boolean;
+  /** Phone only: drawn between the category chips and the tiles (the Next tap adds row). */
+  aboveTiles?: React.ReactNode;
+  /** Phone only: a small link next to the search box that opens the full Add item sheet. */
+  onBrowse?: () => void;
 }) {
   const active = useMemo(() => items.filter((item) => item.active !== false), [items]);
   const categories = useMemo(() => {
@@ -134,23 +142,33 @@ export function ItemTiles({
     </View>
   );
 
-  const grid = (
-    <View style={styles.flex}>
-      <TextInput
-        ref={input}
-        accessibilityLabel={s.searchLabel}
-        value={query}
-        onChangeText={setQuery}
-        onSubmitEditing={submit}
-        blurOnSubmit={false}
-        autoFocus={wide}
-        placeholder={s.searchPlaceholder}
-        placeholderTextColor={colours.muted}
-        returnKeyType="done"
-        autoCorrect={false}
-        style={styles.search}
-      />
+  const searchBox = (
+    <View style={styles.searchBox}>
+      <View style={styles.searchRow}>
+        <TextInput
+          ref={input}
+          accessibilityLabel={s.searchLabel}
+          value={query}
+          onChangeText={setQuery}
+          onSubmitEditing={submit}
+          blurOnSubmit={false}
+          autoFocus={wide}
+          placeholder={s.searchPlaceholder}
+          placeholderTextColor={colours.muted}
+          returnKeyType="done"
+          autoCorrect={false}
+          style={[styles.search, styles.flexInput]}
+        />
+        {!wide && onBrowse ? (
+          <Button label={s.browseAll} variant="link" onPress={onBrowse} />
+        ) : null}
+      </View>
       <Small style={styles.muted}>{hint}</Small>
+    </View>
+  );
+
+  const tiles = (
+    <View style={styles.tilesBox}>
       {shown.length === 0 && !searching ? <Small style={styles.muted}>{s.noItems}</Small> : null}
       <View style={styles.grid}>
         {shown.map((item) => {
@@ -187,16 +205,26 @@ export function ItemTiles({
     return (
       <View style={styles.wideRow}>
         <ScrollView style={styles.sideScroll}>{categoryList}</ScrollView>
-        {grid}
+        <View style={styles.flex}>
+          {searchBox}
+          {tiles}
+        </View>
       </View>
     );
   }
   return (
     <View style={styles.gap}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      {searchBox}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.chipScroll}
+        contentContainerStyle={styles.chipScrollContent}
+      >
         {categoryList}
       </ScrollView>
-      {grid}
+      {aboveTiles}
+      {tiles}
     </View>
   );
 }
@@ -204,6 +232,12 @@ export function ItemTiles({
 const styles = StyleSheet.create({
   flex: { flex: 1, minWidth: 0, gap: spacing.sm },
   gap: { gap: spacing.sm },
+  searchBox: { gap: spacing.xs },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  flexInput: { flex: 1, minWidth: 0 },
+  tilesBox: { gap: spacing.sm },
+  chipScroll: { flexGrow: 0, flexShrink: 0, height: CHIP_HEIGHT },
+  chipScrollContent: { alignItems: 'flex-start' },
   muted: { color: colours.muted },
   nextRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
   qtyRow: { flexDirection: 'row', gap: spacing.xs },
@@ -217,6 +251,7 @@ const styles = StyleSheet.create({
     borderColor: colours.mint,
     backgroundColor: colours.card,
   },
+  qtyBtnCompact: { minWidth: 40, minHeight: 40 },
   qtyBtnOn: { backgroundColor: colours.primary, borderColor: colours.primary },
   qtyText: { fontFamily: fonts.bodyExtraBold, color: colours.text },
   qtyTextOn: { color: colours.card },
@@ -234,9 +269,10 @@ const styles = StyleSheet.create({
     backgroundColor: colours.card,
   },
   chip: {
-    minHeight: MIN_TOUCH_TARGET,
+    height: CHIP_HEIGHT,
+    maxWidth: 200,
     justifyContent: 'center',
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: 14,
     borderRadius: radii.pill,
     borderWidth: 2,
     borderColor: colours.mint,
@@ -266,7 +302,7 @@ const styles = StyleSheet.create({
     borderColor: colours.mint,
     backgroundColor: colours.card,
   },
-  tilePhone: { flexBasis: '48%', flexGrow: 1 },
+  tilePhone: { flexBasis: '47%', flexGrow: 1, minHeight: 88 },
   tileWide: { flexBasis: 150, flexGrow: 1, maxWidth: 220 },
   tileOn: { borderColor: colours.primary, backgroundColor: colours.mint },
   tileName: { fontFamily: fonts.bodyExtraBold, color: colours.text, paddingRight: spacing.lg },

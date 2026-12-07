@@ -1185,3 +1185,5 @@ Home's Sales card now reads `sales/day/` (the same call as the Sales Daily summa
 
 ## F1: Tap to add on New order
 New order shows item tiles (one tap adds), "Next tap adds" x1-x5, Undo last, and search by name or word initials ("cb"); wide screens get categories | tiles | order. Popular comes from `GET orders/popular/` (top 12 by quantity, 30 days, needs `sales.create`). Test: `orders.test_popular`.
+
+F1b: on a phone New order is now search, one chip row, Next tap adds and 2-column tiles, with a sticky "N items · total" bar and the order in a bottom sheet; order type and table moved into a small sheet; Undo last only shows when there is something to undo.
