@@ -1191,5 +1191,6 @@ F1b: on a phone New order is now search, one chip row, Next tap adds and 2-colum
 ## F2: Menu fields for fast punching
 Menu items get an optional short code (up to 6 letters/digits, unique per business) and a food type (Veg, Non-veg, Egg, Not set); the Owner can order the categories (Settings > What you sell > Order the categories). Tiles show the code and the food mark; a one-time tip and toast explain "tap again". Migrations: stock 0013, businesses 0017. Tests: `stock.test_menu_fast_fields`, `npm run check:tap-search`.
 
+Fix: a menu item short code already used by another item is refused with "Code 'ac' is already used by <name>." shown under the Short code field (sheet stays open); the database constraint is the backstop. `scripts/short_code_report.py` lists any duplicates in dev data (none found). Tests: `stock.test_menu_fast_fields`.
 ## F3: Print sizes
 Settings > Printing: Kitchen slip 58/80 mm (default 80), Bill 58/80 mm or A5/A4 (default 80), and an auto-open print step for a new token. Rolls use `@page` at the roll width with auto height; A5/A4 print a document layout. Migration businesses 0018. Tests: `invoices.test_print_settings`.

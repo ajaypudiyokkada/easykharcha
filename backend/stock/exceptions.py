@@ -14,6 +14,19 @@ class BulkValidationError(APIException):
         self.row_errors = row_errors
 
 
+class ShortCodeTaken(APIException):
+    """HTTP 400. The friendly sentence is the message, and `field_errors` names the Short code field
+    so a form can show it right under that field."""
+
+    status_code = 400
+    default_code = "SHORT_CODE_TAKEN"
+
+    def __init__(self, code: str, name: str):
+        message = f"Code '{code}' is already used by {name}."
+        super().__init__(detail=message)
+        self.field_errors = {"short_code": message}
+
+
 class TooManyRows(APIException):
     status_code = 422
     default_code = "TOO_MANY_ROWS"
