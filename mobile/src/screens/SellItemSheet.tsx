@@ -142,12 +142,19 @@ export function SellItemSheet({
   async function handleSave() {
     setFormError(null);
     setShortCodeError(undefined);
+    // An existing item with no recipe yet can be saved without one (the recipe is left as it is).
+    const recipeOptional =
+      !!editingItem && editingItem.ingredients.length === 0 && editingItem.bases.length === 0;
     const nextErrors = validateDishDraft(
       draft,
       existingItems.filter((item) => item.id !== editingItem?.id),
+      recipeOptional,
     );
     setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) setFormError(sd.errors.fixAbove);
     if (Object.keys(nextErrors).length > 0 || !business) return;
+    const leaveRecipe =
+      recipeOptional && draft.ingredients.length === 0 && draft.bases.length === 0;
 
     const body = {
       name: draft.name.trim(),
@@ -156,8 +163,12 @@ export function SellItemSheet({
       group: draft.group.trim(),
       short_code: draft.shortCode.trim().toLowerCase(),
       food_type: draft.foodType,
-      ingredients: ingredientsPayload(draft, stockItemsById),
-      bases: basesPayload(draft),
+      ...(leaveRecipe
+        ? {}
+        : {
+            ingredients: ingredientsPayload(draft, stockItemsById),
+            bases: basesPayload(draft),
+          }),
       ...(editingItem ? { active: draft.active } : {}),
     };
 

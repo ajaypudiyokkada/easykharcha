@@ -186,3 +186,12 @@ class ShortCodeDuplicateTests(MenuFastFieldsTests):
             format="json",
         )
         self.assertEqual(res.status_code, 201, res.content)
+
+    def test_an_item_without_a_recipe_can_get_a_code_without_one(self):
+        plain = self.bulk("No Recipe Yet")
+        res = self.api.patch(
+            self.base + f"sell-items/{plain['id']}/", {"short_code": "nr"}, format="json"
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        item = SellItem.objects.get(id=plain["id"])
+        self.assertEqual((item.short_code, item.recipe_status), ("nr", "none"))

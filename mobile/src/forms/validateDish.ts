@@ -16,6 +16,8 @@ const MAX_INGREDIENT_QTY = 100000;
 export function validateDishDraft(
   draft: DishDraft,
   existingItems: { name: string }[],
+  /** An existing item that has no recipe yet can be edited (for example its short code) without one. */
+  recipeOptional = false,
 ): DishFieldErrors {
   const errors: DishFieldErrors = {};
 
@@ -38,6 +40,7 @@ export function validateDishDraft(
   // recipe ("base") — not necessarily both.
   const hasAnyBase = draft.bases.some((row) => row.baseId !== null && row.amount.trim());
   if (draft.ingredients.length === 0 && !hasAnyBase) {
+    if (recipeOptional) return errors;
     errors.ingredients = sd.errors.ingredientsRequired;
     return errors;
   }

@@ -2018,6 +2018,7 @@ export const strings = {
       invalidNumber: 'Enter a valid number, like 12.50 (a comma works too).',
       negativeNumber: "This can't be negative.",
       ingredientsRequired: 'Add at least one ingredient.',
+      fixAbove: 'Some details need fixing. Check the fields marked in red above.',
       fixRows: 'Fix the ingredient rows below.',
       rowStockItemRequired: 'Choose an item.',
       rowDuplicate: 'Already added above.',
