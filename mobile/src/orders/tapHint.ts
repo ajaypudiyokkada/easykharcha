@@ -1,6 +1,6 @@
 /** First-use help on the tap-to-add screen, remembered on this device (not per business). The tip
- * banner shows until it is closed or any tile has been tapped 3 times in total; the "Added 1" toast
- * shows once, on the very first tap. Any storage failure just means "nothing remembered" (the tip
+ * banner stays until it is closed with the x button; the "Added 1" toast shows once, on the very
+ * first tap, for about 6 seconds. Any storage failure just means "nothing remembered" (the tip
  * may show again, never an error). Same platform split as orders/prefs.ts. */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -8,7 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 const KEY = 'easykharcha.tap_hint';
-export const TIP_TAPS = 3;
+const TOAST_MS = 6000;
 
 type Saved = { closed: boolean; taps: number; toastShown: boolean };
 const FRESH: Saved = { closed: false, taps: 0, toastShown: false };
@@ -67,7 +67,7 @@ export function useTapHint(toastText: string) {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3500);
+    const timer = setTimeout(() => setToast(null), TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -89,7 +89,7 @@ export function useTapHint(toastText: string) {
   }, [update]);
 
   return {
-    tipVisible: state !== null && !state.closed && state.taps < TIP_TAPS,
+    tipVisible: state !== null && !state.closed,
     close,
     onTap,
     toast,
