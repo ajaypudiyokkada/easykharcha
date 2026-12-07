@@ -42,6 +42,13 @@ const BUSINESS_ROWS: Row[] = [
     icon: 'sales',
     href: '/settings/orders-kitchen',
   },
+  {
+    key: 'printing',
+    label: s.printing,
+    sub: s.printingSub,
+    icon: 'invoice',
+    href: '/settings/printing',
+  },
 ];
 
 const STOCK_ROWS: Row[] = [

@@ -36,6 +36,7 @@ class OrderDetailView(APIView):
                 "status": order.status,
                 "invoice_id": order.invoice_id,
                 "invoice_number": order.invoice.number if order.invoice else None,
+                "slip_size": business.settings.kitchen_slip_size,
                 "tokens": [
                     {
                         "id": token.id,
