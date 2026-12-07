@@ -1190,3 +1190,5 @@ F1b: on a phone New order is now search, one chip row, Next tap adds and 2-colum
 
 ## F2: Menu fields for fast punching
 Menu items get an optional short code (up to 6 letters/digits, unique per business) and a food type (Veg, Non-veg, Egg, Not set); the Owner can order the categories (Settings > What you sell > Order the categories). Tiles show the code and the food mark; a one-time tip and toast explain "tap again". Migrations: stock 0013, businesses 0017. Tests: `stock.test_menu_fast_fields`, `npm run check:tap-search`.
+
+Tap tip: the "tap an item again" banner now stays until the user presses its x; the first-tap toast stays about 6 seconds.
