@@ -1462,6 +1462,9 @@ export const strings = {
       orderTitle: 'Your order',
       items: (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`,
       noneYet: 'No items yet',
+      tip: 'Tip: tap an item again to add one more.',
+      closeTip: 'Close tip',
+      firstAdd: 'Added 1. Tap again for more.',
     },
     cancel: 'Cancel',
     discardTitle: 'Discard this order?',
@@ -1957,12 +1960,28 @@ export const strings = {
   },
   /** Step 22a: the dish form shared by the manual "Add a dish" create and edit sheets (see
    * forms/DishRecipeForm.tsx) — name, price, portion, group and its ingredient list. */
+  categoryOrder: {
+    button: 'Order the categories',
+    title: 'Category order',
+    help: 'The tiles on New order follow this order. Popular always stays first.',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    save: 'Save order',
+    none: 'No categories yet. Give items a group first.',
+    error: 'The order could not be saved. Check your connection and try again.',
+    saved: 'Category order saved',
+  },
   dishForm: {
     nameLabel: 'Name',
     priceLabel: 'Selling price',
     pricePlaceholder: '0.00',
     portionLabel: 'Portion (optional)',
     groupLabel: 'Group (optional)',
+    shortCodeLabel: 'Short code (optional)',
+    shortCodeHint:
+      'Up to 6 letters or digits, e.g. cb. Type it in the order search to find this item.',
+    foodTypeLabel: 'Food type (optional)',
+    foodTypes: { '': 'Not set', veg: 'Veg', non_veg: 'Non-veg', egg: 'Egg' },
     addIngredient: '+ Add ingredient',
     pickIngredientTitle: 'Choose an item',
     searchStockItems: 'Search',

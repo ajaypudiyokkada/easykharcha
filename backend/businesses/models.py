@@ -235,6 +235,9 @@ class BusinessSettings(models.Model):
     # Step 93: Owner-only. Off = a proof photo is optional for upi/card/bank transfer; on = required.
     require_payment_proof = models.BooleanField(default=False)
     # Step 1 (Orders and Kitchen Tokens add-on). Both switches off = the add-on does nothing.
+    # Step F2: the Owner's order for the menu's category names (the free-text `group`). Names not
+    # listed go after these, A to Z, with Other last. Not part of the settings endpoint.
+    menu_group_order = models.JSONField(default=list, blank=True)
     kitchen_tokens_enabled = models.BooleanField(default=False)
     open_orders_enabled = models.BooleanField(default=False)
     default_order_mode = models.CharField(

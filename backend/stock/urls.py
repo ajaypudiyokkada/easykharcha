@@ -7,6 +7,7 @@ from .views import (
     LowStockListView,
     SellItemBulkCreateView,
     SellItemDetailView,
+    SellItemGroupOrderView,
     SellItemListView,
     StockItemBulkCreateView,
     StockItemBulkDeleteView,
@@ -44,6 +45,11 @@ urlpatterns = [
         "businesses/<int:business_id>/sell-items/",
         SellItemListView.as_view(),
         name="sell-item-list",
+    ),
+    path(
+        "businesses/<int:business_id>/sell-items/group-order/",
+        SellItemGroupOrderView.as_view(),
+        name="sell-item-group-order",
     ),
     path(
         "businesses/<int:business_id>/sell-items/bulk/",

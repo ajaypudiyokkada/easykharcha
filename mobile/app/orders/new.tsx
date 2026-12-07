@@ -10,6 +10,7 @@ import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { useMinWidth } from '../../src/hooks/useMinWidth';
+import { useTapHint } from '../../src/orders/tapHint';
 import { ItemTiles } from '../../src/orders/ItemTiles';
 import { gstSplit } from '../../src/invoices/gstMath';
 import { AddItemSheet } from '../../src/invoices/AddItemSheet';
@@ -120,6 +121,8 @@ export default function NewOrder() {
   const [gstError, setGstError] = useState<'setup' | 'rate' | null>(null);
   const wide = useMinWidth(BREAKPOINT_DESKTOP);
   const [popularIds, setPopularIds] = useState<number[]>([]);
+  const [groupOrder, setGroupOrder] = useState<string[]>([]);
+  const hint = useTapHint(strings.order.tap.firstAdd);
   const [tapHistory, setTapHistory] = useState<{ id: number; qty: number }[]>([]);
   const savingRef = useRef(false);
   const refusedSig = useRef<string | null>(null);
@@ -160,9 +163,17 @@ export default function NewOrder() {
   // Popular: this business's top sellers (a failed read just means no Popular category).
   useEffect(() => {
     if (!business) return;
-    authedFetch<{ item_ids: number[] }>(`/businesses/${business.id}/orders/popular/`)
-      .then((res) => setPopularIds(res.item_ids))
-      .catch(() => setPopularIds([]));
+    authedFetch<{ item_ids: number[]; group_order?: string[] }>(
+      `/businesses/${business.id}/orders/popular/`,
+    )
+      .then((res) => {
+        setPopularIds(res.item_ids);
+        setGroupOrder(res.group_order ?? []);
+      })
+      .catch(() => {
+        setPopularIds([]);
+        setGroupOrder([]);
+      });
   }, [authedFetch, business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -255,6 +266,7 @@ export default function NewOrder() {
   // One tap on a tile: the same add as the Add item sheet, one unit.
   function tapAdd(item: SellItem) {
     addItem(item, 1);
+    hint.onTap();
     setTapHistory((h) => [...h, { id: item.id, qty: 1 }]);
   }
 
@@ -626,6 +638,9 @@ export default function NewOrder() {
       counts={counts}
       onAdd={tapAdd}
       wide={wide}
+      groupOrder={groupOrder}
+      tipVisible={hint.tipVisible}
+      onCloseTip={hint.close}
     />
   );
 
@@ -767,6 +782,12 @@ export default function NewOrder() {
     </>
   );
 
+  const toastView = hint.toast ? (
+    <View accessibilityLiveRegion="polite" style={styles.toast}>
+      <Small style={styles.toastText}>{hint.toast}</Small>
+    </View>
+  ) : null;
+
   const setupSummary = `${s.types[orderType]} · ${
     tableMode ? (selectedTable?.name ?? s.noTable) : effectiveLabel
   }`;
@@ -777,17 +798,20 @@ export default function NewOrder() {
       maxWidth={wide ? WIDE_MAX_WIDTH : undefined}
       bottomBar={
         wide ? undefined : (
-          <OrderBar
-            summary={
-              lines.length === 0
-                ? strings.order.tap.noneYet
-                : `${strings.order.tap.items(itemCount)} · ${formatPaise(totals.total)}`
-            }
-            label={s.takePayment}
-            disabled={lines.length === 0}
-            onOpen={() => setOrderOpen(true)}
-            onPay={takePayment}
-          />
+          <>
+            {toastView}
+            <OrderBar
+              summary={
+                lines.length === 0
+                  ? strings.order.tap.noneYet
+                  : `${strings.order.tap.items(itemCount)} · ${formatPaise(totals.total)}`
+              }
+              label={s.takePayment}
+              disabled={lines.length === 0}
+              onOpen={() => setOrderOpen(true)}
+              onPay={takePayment}
+            />
+          </>
         )
       }
     >
@@ -801,7 +825,10 @@ export default function NewOrder() {
             {setupBlock}
             <View style={styles.wideForm}>
               <View style={styles.wideItems}>{picker}</View>
-              <View style={styles.widePanel}>{orderPanel}</View>
+              <View style={styles.widePanel}>
+                {toastView}
+                {orderPanel}
+              </View>
             </View>
           </>
         ) : (
@@ -1060,6 +1087,15 @@ const styles = StyleSheet.create({
   wideForm: { flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start' },
   wideItems: { flex: 1, minWidth: 0 },
   widePanel: { width: 380, gap: spacing.md },
+  toast: {
+    marginHorizontal: spacing.sm,
+    marginTop: spacing.sm,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.sm,
+    backgroundColor: colours.text,
+  },
+  toastText: { color: colours.card, fontFamily: fonts.bodyBold },
   flex: { flex: 1, minWidth: 0 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   backBtn: {

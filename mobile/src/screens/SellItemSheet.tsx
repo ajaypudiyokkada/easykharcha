@@ -137,6 +137,8 @@ export function SellItemSheet({
       selling_price: draft.sellingPrice.trim(),
       portion_label: draft.portionLabel.trim(),
       group: draft.group.trim(),
+      short_code: draft.shortCode.trim().toLowerCase(),
+      food_type: draft.foodType,
       ingredients: ingredientsPayload(draft, stockItemsById),
       bases: basesPayload(draft),
       ...(editingItem ? { active: draft.active } : {}),

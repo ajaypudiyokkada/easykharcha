@@ -1187,3 +1187,6 @@ Home's Sales card now reads `sales/day/` (the same call as the Sales Daily summa
 New order shows item tiles (one tap adds), "Next tap adds" x1-x5, Undo last, and search by name or word initials ("cb"); wide screens get categories | tiles | order. Popular comes from `GET orders/popular/` (top 12 by quantity, 30 days, needs `sales.create`). Test: `orders.test_popular`.
 
 F1b: on a phone New order is now search, one chip row, Next tap adds and 2-column tiles, with a sticky "N items · total" bar and the order in a bottom sheet; order type and table moved into a small sheet; Undo last only shows when there is something to undo.
+
+## F2: Menu fields for fast punching
+Menu items get an optional short code (up to 6 letters/digits, unique per business) and a food type (Veg, Non-veg, Egg, Not set); the Owner can order the categories (Settings > What you sell > Order the categories). Tiles show the code and the food mark; a one-time tip and toast explain "tap again". Migrations: stock 0013, businesses 0017. Tests: `stock.test_menu_fast_fields`, `npm run check:tap-search`.
