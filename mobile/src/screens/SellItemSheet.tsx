@@ -66,6 +66,7 @@ export function SellItemSheet({
   const [draft, setDraft] = useState<DishDraft>(EMPTY_DISH_DRAFT);
   const [errors, setErrors] = useState<ReturnType<typeof validateDishDraft>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [shortCodeError, setShortCodeError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
 
   const existingGroups = [...new Set(existingItems.map((item) => item.group).filter(Boolean))];
@@ -77,12 +78,27 @@ export function SellItemSheet({
 
   useEffect(() => {
     if (!visible) return;
+    setShortCodeError(undefined);
     setDraft(editingItem ? dishToDraft(editingItem) : EMPTY_DISH_DRAFT);
     setErrors({});
     setFormError(null);
   }, [visible, editingItem]);
 
+  /** The Short code message, when the save was refused because of the code, else null. The sheet
+   * stays open with everything typed kept; the message appears under the Short code field. */
+  function shortCodeMessage(err: unknown): string | null {
+    if (!(err instanceof ApiError)) return null;
+    const own = err.fieldErrors?.short_code;
+    if (own) return own;
+    return err.message.startsWith('short_code: ') ? err.message.slice('short_code: '.length) : null;
+  }
+
   function mapError(err: unknown) {
+    const codeMessage = shortCodeMessage(err);
+    if (codeMessage) {
+      setShortCodeError(codeMessage);
+      return;
+    }
     if (err instanceof ApiError && err.rowErrors && err.rowErrors[0]) {
       setFormError(err.rowErrors[0].message);
     } else if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'timeout')) {
@@ -125,6 +141,7 @@ export function SellItemSheet({
 
   async function handleSave() {
     setFormError(null);
+    setShortCodeError(undefined);
     const nextErrors = validateDishDraft(
       draft,
       existingItems.filter((item) => item.id !== editingItem?.id),
@@ -171,8 +188,11 @@ export function SellItemSheet({
       <View style={styles.formWrap}>
         <DishRecipeForm
           value={draft}
-          onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
-          errors={errors}
+          onChange={(patch) => {
+            if ('shortCode' in patch) setShortCodeError(undefined);
+            setDraft((current) => ({ ...current, ...patch }));
+          }}
+          errors={{ ...errors, shortCode: shortCodeError }}
           businessType={business?.business_type ?? ''}
           stockItems={stockItems}
           bases={bases}

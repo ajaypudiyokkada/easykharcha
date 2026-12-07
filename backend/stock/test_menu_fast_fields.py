@@ -96,3 +96,93 @@ class MenuFastFieldsTests(TestCase):
         url = self.base + "sell-items/group-order/"
         self.assertEqual(client.get(url).status_code, 403)
         self.assertEqual(client.put(url, {"order": []}, format="json").status_code, 403)
+
+
+class ShortCodeDuplicateTests(MenuFastFieldsTests):
+    """The same rule from every way a code can be set: dish create, dish edit, quick-setup items."""
+
+    def bulk(self, name):
+        res = self.api.post(
+            self.base + "sell-items/bulk/",
+            {"items": [{"name": name, "selling_price": "10"}]},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.content)
+        return res.json()[0]
+
+    def test_edit_cannot_take_a_code_another_dish_has(self):
+        first = self.make("Alpha Curry", short_code="ac").json()
+        second = self.make("Another Curry").json()
+        res = self.api.patch(
+            self.base + f"sell-items/{second['id']}/", {"short_code": "AC"}, format="json"
+        )
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn("Code 'ac' is already used by Alpha Curry.", res.content.decode())
+        # The Short code field is named, so a form can show it under that field.
+        self.assertEqual(
+            res.json()["field_errors"]["short_code"], "Code 'ac' is already used by Alpha Curry."
+        )
+        # Nothing was saved, and the first item keeps its own code when edited.
+        self.assertEqual(SellItem.objects.get(id=second["id"]).short_code, "")
+        keep = self.api.patch(
+            self.base + f"sell-items/{first['id']}/",
+            {"short_code": "ac", "name": "Alpha Curry 2"},
+            format="json",
+        )
+        self.assertEqual(keep.status_code, 200, keep.content)
+
+    def test_duplicate_across_a_dish_and_a_quick_setup_item(self):
+        self.make("Dish One", short_code="zz")
+        plain = self.bulk("Plain Item")
+        res = self.api.patch(
+            self.base + f"sell-items/{plain['id']}/",
+            {"short_code": "zz", "ingredients": [{"stock_item": self.stock.id, "quantity": "1"}]},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertIn("already used by Dish One", res.content.decode())
+        # And the other way round: a code held by a plain item blocks a new dish.
+        SellItem.objects.filter(id=plain["id"]).update(short_code="qq")
+        again = self.make("Dish Two", short_code="QQ")
+        self.assertEqual(again.status_code, 400)
+        self.assertIn("already used by Plain Item", again.content.decode())
+
+    def test_the_database_itself_refuses_a_duplicate(self):
+        from django.db import IntegrityError, transaction
+
+        SellItem.objects.create(
+            business=self.business,
+            name="A",
+            selling_price=Decimal("1"),
+            short_code="db",
+            created_by=self.owner,
+        )
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            SellItem.objects.create(
+                business=self.business,
+                name="B",
+                selling_price=Decimal("1"),
+                short_code="db",
+                created_by=self.owner,
+            )
+
+    def test_same_code_in_two_businesses_is_allowed(self):
+        self.assertEqual(self.make("Mine", short_code="ac").status_code, 201)
+        other_owner = User.objects.create_user(mobile="9100002010", name="P", password="x-Pass-1")
+        other = create_business(user=other_owner, name="Other Cafe", business_type="cafe")
+        theirs = StockItem.objects.create(
+            business=other, name="Rice", unit="g", created_by=other_owner
+        )
+        client = APIClient()
+        client.force_authenticate(other_owner)
+        res = client.post(
+            f"/api/v1/businesses/{other.id}/sell-items/",
+            {
+                "name": "Theirs",
+                "selling_price": "5",
+                "short_code": "ac",
+                "ingredients": [{"stock_item": theirs.id, "quantity": "1"}],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.content)
