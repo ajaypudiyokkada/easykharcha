@@ -1,4 +1,4 @@
-import { Redirect, useFocusEffect, useRouter } from 'expo-router';
+import { Redirect, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
@@ -41,7 +41,6 @@ function updatedText(receivedAt: number | null, now: number): string {
 }
 
 export default function FloorScreen() {
-  const router = useRouter();
   const { status, user, businesses, authedFetch } = useAuth();
   const business = businesses[0];
   const allowed = can(business?.permissions ?? [], 'floor.view');
@@ -228,7 +227,6 @@ export default function FloorScreen() {
       minutes={minutesSince(order.created_at)}
       canDeliver={canDeliver}
       error={cardErrors[order.id]}
-      onOpen={order.invoice_id ? () => router.push(`/invoices/${order.invoice_id}`) : undefined}
       onDeliver={() => void deliver(order)}
     />
   );
@@ -317,14 +315,12 @@ function OrderCard({
   minutes,
   canDeliver,
   error,
-  onOpen,
   onDeliver,
 }: {
   order: FloorOrder;
   minutes: number;
   canDeliver: boolean;
   error?: string;
-  onOpen?: () => void;
   onDeliver: () => void;
 }) {
   const isReady = order.group === 'ready';
@@ -345,12 +341,8 @@ function OrderCard({
         : colours.muted;
   return (
     <View style={[styles.card, isReady ? styles.cardReady : null]}>
-      <Pressable
-        accessibilityRole={onOpen ? 'button' : undefined}
-        disabled={!onOpen}
-        onPress={onOpen}
-        style={styles.cardBody}
-      >
+      {/* Plain content, no tap action: Floor is for delivery, never a way into the billing pages. */}
+      <View style={styles.cardBody}>
         <View style={styles.cardTop}>
           <Body style={styles.tokens}>{order.tokens.map((t) => t.display).join(' · ')}</Body>
           <View style={[styles.status, { borderColor: statusColour }]}>
@@ -367,7 +359,7 @@ function OrderCard({
           <Small style={styles.muted}>{s.waiting(minutes)}</Small>
           <Small style={styles.muted}>{formatRupees(order.total)}</Small>
         </View>
-      </Pressable>
+      </View>
       {error ? <Small style={styles.errorText}>{error}</Small> : null}
       {isReady && canDeliver ? (
         <Pressable
