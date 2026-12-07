@@ -10,14 +10,19 @@ export type SlipSize = '58' | '80';
 export type BillSize = '58' | '80' | 'a5' | 'a4';
 export type PrintSize = BillSize;
 
-/** Characters per line of the monospace bill on a roll. At 58 mm the printable width is about 48 mm
- * (10px type) and at 80 mm about 72 mm (11px type). */
-export const ROLL_COLUMNS: Record<'58' | '80', number> = { '58': 30, '80': 40 };
+/** Characters per line on a roll: about 32 at 58 mm and 48 at 80 mm. The printable width is 48 mm
+ * (58 mm roll) or 72 mm (80 mm roll), so a character is 1.5 mm wide on both: Courier New is 0.6em
+ * wide, which makes the type 9.4px on both rolls. */
+export const ROLL_COLUMNS: Record<'58' | '80', number> = { '58': 32, '80': 48 };
+const ROLL_WIDTH: Record<'58' | '80', string> = { '58': '48mm', '80': '72mm' };
 
-const ROLL: Record<'58' | '80', { width: string; font: number; token: number; item: number }> = {
-  '58': { width: '48mm', font: 10, token: 40, item: 16 },
-  '80': { width: '72mm', font: 11, token: 52, item: 18 },
-};
+/** Type sizes in px, shared with the preview so what you see is what prints. The kitchen items are
+ * larger than the receipt text but still short lines like "1 × Chicken Biryani" fit on one line. */
+export const PRINT_FONT = 9.4;
+export const SLIP_ITEM_FONT = 12;
+export const SLIP_LABEL_FONT = 16;
+export const SLIP_TOKEN_FONT = 48;
+export const MONO = "'Courier New',Courier,monospace";
 
 const isRoll = (size: PrintSize): size is '58' | '80' => size === '58' || size === '80';
 
@@ -51,20 +56,23 @@ function printCss(size: PrintSize): string {
   #${ROOT_ID} .thanks{margin-top:16px;text-align:center}
 }`;
   }
-  const r = ROLL[size];
+  const width = ROLL_WIDTH[size];
+  const slip = `#${ROOT_ID}.slip`;
   return `${base}
   @page{size:${size}mm auto;margin:2mm}
-  #${ROOT_ID}{width:${r.width};font-family:'Courier New',Courier,monospace;font-size:${r.font}px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere}
-  #${ROOT_ID}.slip{white-space:normal;font-family:Arial,Helvetica,sans-serif;font-size:${r.item - 4}px;line-height:1.25}
-  #${ROOT_ID}.slip .biz{font-size:${r.font}px;text-align:center}
-  #${ROOT_ID}.slip .tok{font-size:${r.token}px;font-weight:700;text-align:center;line-height:1.1}
-  #${ROOT_ID}.slip .lbl{font-size:${r.item + 2}px;font-weight:700;text-align:center;word-break:break-word}
-  #${ROOT_ID}.slip .meta{font-size:${r.font + 1}px;text-align:center;margin:2px 0}
-  #${ROOT_ID}.slip .type{font-size:${r.item - 3}px;font-weight:700;text-align:center}
-  #${ROOT_ID}.slip .addon{font-size:${r.item - 2}px;font-weight:700;text-align:center;border:2px solid #000;margin:3px 0}
-  #${ROOT_ID}.slip .item{font-size:${r.item}px;font-weight:700;margin-top:4px;word-break:break-word}
-  #${ROOT_ID}.slip .note{font-size:${r.item - 5}px;word-break:break-word}
-  #${ROOT_ID}.slip hr{border:0;border-top:1px dashed #000;margin:4px 0}
+  #${ROOT_ID}{width:${width};font-family:${MONO};font-size:${PRINT_FONT}px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere}
+  ${slip}{white-space:normal;line-height:1.3}
+  ${slip} .biz{font-size:${PRINT_FONT}px;text-align:center}
+  ${slip} .tok{font-family:Arial,Helvetica,sans-serif;font-size:${SLIP_TOKEN_FONT}px;font-weight:700;text-align:center;line-height:1.1}
+  ${slip} .lbl{font-size:${SLIP_LABEL_FONT}px;font-weight:700;text-align:center;overflow-wrap:anywhere}
+  ${slip} .meta{font-size:${PRINT_FONT}px;text-align:center;margin:2px 0}
+  ${slip} .type{font-size:${SLIP_ITEM_FONT}px;font-weight:700;text-align:center}
+  ${slip} .addon{font-size:${SLIP_ITEM_FONT}px;font-weight:700;text-align:center;border:2px solid #000;margin:3px 0}
+  ${slip} .item{display:flex;gap:0.6ch;font-size:${SLIP_ITEM_FONT}px;font-weight:700;margin-top:4px}
+  ${slip} .item .q{flex:none;white-space:nowrap}
+  ${slip} .item .n{flex:1;min-width:0;overflow-wrap:anywhere}
+  ${slip} .note{font-size:${PRINT_FONT + 1}px;padding-left:2ch;overflow-wrap:anywhere}
+  ${slip} hr{border:0;border-top:1px dashed #000;margin:4px 0}
 }`;
 }
 
@@ -131,7 +139,9 @@ export function printSlip(slip: SlipData, size: SlipSize = '80'): boolean {
   if (slip.addonText) add(root, 'div', 'addon', slip.addonText);
   root.appendChild(document.createElement('hr'));
   for (const item of slip.items) {
-    add(root, 'div', 'item', `${item.quantity} × ${item.name}`);
+    const line = add(root, 'div', 'item', '');
+    add(line, 'span', 'q', `${item.quantity} ×`);
+    add(line, 'span', 'n', item.name);
     if (item.note) add(root, 'div', 'note', item.note);
   }
   window.print();
