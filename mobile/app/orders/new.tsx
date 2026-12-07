@@ -10,7 +10,7 @@ import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { useMinWidth } from '../../src/hooks/useMinWidth';
-import { ItemTiles, NextTapBar } from '../../src/orders/ItemTiles';
+import { ItemTiles } from '../../src/orders/ItemTiles';
 import { gstSplit } from '../../src/invoices/gstMath';
 import { AddItemSheet } from '../../src/invoices/AddItemSheet';
 import {
@@ -120,7 +120,6 @@ export default function NewOrder() {
   const [gstError, setGstError] = useState<'setup' | 'rate' | null>(null);
   const wide = useMinWidth(BREAKPOINT_DESKTOP);
   const [popularIds, setPopularIds] = useState<number[]>([]);
-  const [nextQty, setNextQty] = useState(1);
   const [tapHistory, setTapHistory] = useState<{ id: number; qty: number }[]>([]);
   const savingRef = useRef(false);
   const refusedSig = useRef<string | null>(null);
@@ -253,11 +252,10 @@ export default function NewOrder() {
     touch();
   }
 
-  // One tap on a tile: the same add as the Add item sheet, at the "next tap" quantity, then back to x1.
+  // One tap on a tile: the same add as the Add item sheet, one unit.
   function tapAdd(item: SellItem) {
-    addItem(item, nextQty);
-    setTapHistory((h) => [...h, { id: item.id, qty: nextQty }]);
-    setNextQty(1);
+    addItem(item, 1);
+    setTapHistory((h) => [...h, { id: item.id, qty: 1 }]);
   }
 
   function undoLastAdd() {
@@ -466,7 +464,6 @@ export default function NewOrder() {
   function startAnother() {
     setLines([]);
     setTapHistory([]);
-    setNextQty(1);
     setLabel('');
     setPhone('');
     setName('');
@@ -627,11 +624,8 @@ export default function NewOrder() {
       items={sellItems ?? []}
       popularIds={popularIds}
       counts={counts}
-      nextQty={nextQty}
       onAdd={tapAdd}
       wide={wide}
-      aboveTiles={<NextTapBar value={nextQty} onChange={setNextQty} compact />}
-      onBrowse={() => setAddVisible(true)}
     />
   );
 
@@ -805,7 +799,6 @@ export default function NewOrder() {
         {wide ? (
           <>
             {setupBlock}
-            <NextTapBar value={nextQty} onChange={setNextQty} />
             <View style={styles.wideForm}>
               <View style={styles.wideItems}>{picker}</View>
               <View style={styles.widePanel}>{orderPanel}</View>

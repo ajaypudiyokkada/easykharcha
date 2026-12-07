@@ -6,52 +6,16 @@ import { groupItems } from '../invoices/AddItemSheet';
 import { formatPaise, parseScaled } from '../invoices/money';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing, type } from '../theme/tokens';
-import { Body, Button, Small } from '../ui';
+import { Body, Small } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
 import { tapSearch } from './tapSearch';
 
 const s = strings.order.tap;
 const POPULAR_KEY = '__popular__';
 const CHIP_HEIGHT = 40;
-const QUANTITIES = [1, 2, 3, 4, 5];
 
 function priceText(item: SellItem): string {
   return formatPaise(parseScaled(item.selling_price, 2) ?? 0);
-}
-
-/** "Next tap adds" x1..x5 and Undo last. After one add the parent resets the quantity to x1. */
-export function NextTapBar({
-  value,
-  onChange,
-  compact,
-}: {
-  value: number;
-  onChange: (quantity: number) => void;
-  compact?: boolean;
-}) {
-  return (
-    <View style={styles.nextRow}>
-      <Small style={styles.muted}>{s.nextTap}</Small>
-      <View style={styles.qtyRow}>
-        {QUANTITIES.map((q) => (
-          <Pressable
-            key={q}
-            accessibilityRole="button"
-            accessibilityLabel={`${s.nextTap} ${q}`}
-            accessibilityState={{ selected: value === q }}
-            onPress={() => onChange(q)}
-            style={[
-              styles.qtyBtn,
-              compact ? styles.qtyBtnCompact : null,
-              value === q ? styles.qtyBtnOn : null,
-            ]}
-          >
-            <Small style={[styles.qtyText, value === q ? styles.qtyTextOn : null]}>×{q}</Small>
-          </Pressable>
-        ))}
-      </View>
-    </View>
-  );
 }
 
 /** Search + category list + item tiles. One tap on a tile adds the "next tap" quantity. On wide
@@ -60,22 +24,14 @@ export function ItemTiles({
   items,
   popularIds,
   counts,
-  nextQty,
   onAdd,
   wide,
-  aboveTiles,
-  onBrowse,
 }: {
   items: SellItem[];
   popularIds: number[];
   counts: Map<number, number>;
-  nextQty: number;
   onAdd: (item: SellItem) => void;
   wide: boolean;
-  /** Phone only: drawn between the category chips and the tiles (the Next tap adds row). */
-  aboveTiles?: React.ReactNode;
-  /** Phone only: a small link next to the search box that opens the full Add item sheet. */
-  onBrowse?: () => void;
 }) {
   const active = useMemo(() => items.filter((item) => item.active !== false), [items]);
   const categories = useMemo(() => {
@@ -111,11 +67,7 @@ export function ItemTiles({
     if (wide) input.current?.focus();
   }
 
-  const hint = !searching
-    ? s.enterIdle
-    : top
-      ? `${s.enterHint}: ${top.name} × ${nextQty}`
-      : s.enterNone;
+  const hint = !searching ? s.enterIdle : top ? `${s.enterHint}: ${top.name}` : s.enterNone;
 
   const categoryList = (
     <View accessibilityLabel={s.categories} style={wide ? styles.sideList : styles.chipList}>
@@ -159,9 +111,6 @@ export function ItemTiles({
           autoCorrect={false}
           style={[styles.search, styles.flexInput]}
         />
-        {!wide && onBrowse ? (
-          <Button label={s.browseAll} variant="link" onPress={onBrowse} />
-        ) : null}
       </View>
       <Small style={styles.muted}>{hint}</Small>
     </View>
@@ -223,7 +172,6 @@ export function ItemTiles({
       >
         {categoryList}
       </ScrollView>
-      {aboveTiles}
       {tiles}
     </View>
   );
@@ -239,22 +187,6 @@ const styles = StyleSheet.create({
   chipScroll: { flexGrow: 0, flexShrink: 0, height: CHIP_HEIGHT },
   chipScrollContent: { alignItems: 'flex-start' },
   muted: { color: colours.muted },
-  nextRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: spacing.sm },
-  qtyRow: { flexDirection: 'row', gap: spacing.xs },
-  qtyBtn: {
-    minWidth: MIN_TOUCH_TARGET,
-    minHeight: MIN_TOUCH_TARGET,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radii.sm,
-    borderWidth: 2,
-    borderColor: colours.mint,
-    backgroundColor: colours.card,
-  },
-  qtyBtnCompact: { minWidth: 40, minHeight: 40 },
-  qtyBtnOn: { backgroundColor: colours.primary, borderColor: colours.primary },
-  qtyText: { fontFamily: fonts.bodyExtraBold, color: colours.text },
-  qtyTextOn: { color: colours.card },
   wideRow: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
   sideScroll: { width: 160, maxHeight: 560, flexGrow: 0 },
   sideList: { gap: spacing.xs },
@@ -282,7 +214,7 @@ const styles = StyleSheet.create({
   chipText: { fontFamily: fonts.bodyExtraBold, color: colours.text },
   chipTextOn: { color: colours.card },
   search: {
-    minHeight: MIN_TOUCH_TARGET,
+    minHeight: 46,
     paddingHorizontal: spacing.md,
     borderRadius: radii.sm,
     borderWidth: 2,
