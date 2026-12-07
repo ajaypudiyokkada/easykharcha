@@ -1182,3 +1182,6 @@ One login page ("Log in", "Password or PIN", generic "Mobile number or password 
 
 ## Home: Sales card and number formats
 Home's Sales card now reads `sales/day/` (the same call as the Sales Daily summary): total in rupees, "N invoices · N items" (manual entries counted too), unpaid part when above zero, "No sales yet today", tap opens Sales. The old "3.000 sold today" card is gone. `formatRupees` is the one money formatter: Indian grouping, no decimals when whole, two otherwise. The Reports "biggest gaps" quantity now uses the shared quantity helper. Test: `sales.test_day_summary`.
+
+## F1: Tap to add on New order
+New order shows item tiles (one tap adds), "Next tap adds" x1-x5, Undo last, and search by name or word initials ("cb"); wide screens get categories | tiles | order. Popular comes from `GET orders/popular/` (top 12 by quantity, 30 days, needs `sales.create`). Test: `orders.test_popular`.

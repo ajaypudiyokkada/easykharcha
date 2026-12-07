@@ -7,6 +7,8 @@ import type { Invoice } from '../../src/api/invoices';
 import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
+import { useMinWidth } from '../../src/hooks/useMinWidth';
+import { ItemTiles, NextTapBar } from '../../src/orders/ItemTiles';
 import { gstSplit } from '../../src/invoices/gstMath';
 import { AddItemSheet } from '../../src/invoices/AddItemSheet';
 import {
@@ -48,7 +50,7 @@ import {
   Small,
   TextField,
 } from '../../src/ui';
-import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
+import { BREAKPOINT_DESKTOP, MIN_TOUCH_TARGET } from '../../src/ui/constants';
 import type { InvoiceSettings } from '../../src/api/invoices';
 
 const s = strings.order;
@@ -77,6 +79,7 @@ type Errors = {
   rows: Record<number, { quantity?: string; rate?: string }>;
 };
 const NO_ERRORS: Errors = { rows: {} };
+const WIDE_MAX_WIDTH = 1280;
 const START_PAYMENT: PaymentValue = { paid: true, mode: '', proofId: null };
 
 export default function NewOrder() {
@@ -110,6 +113,10 @@ export default function NewOrder() {
   const [failedText, setFailedText] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [gstError, setGstError] = useState<'setup' | 'rate' | null>(null);
+  const wide = useMinWidth(BREAKPOINT_DESKTOP);
+  const [popularIds, setPopularIds] = useState<number[]>([]);
+  const [nextQty, setNextQty] = useState(1);
+  const [tapHistory, setTapHistory] = useState<{ id: number; qty: number }[]>([]);
   const savingRef = useRef(false);
   const refusedSig = useRef<string | null>(null);
 
@@ -145,6 +152,14 @@ export default function NewOrder() {
   useEffect(() => {
     loadItems();
   }, [loadItems]);
+
+  // Popular: this business's top sellers (a failed read just means no Popular category).
+  useEffect(() => {
+    if (!business) return;
+    authedFetch<{ item_ids: number[] }>(`/businesses/${business.id}/orders/popular/`)
+      .then((res) => setPopularIds(res.item_ids))
+      .catch(() => setPopularIds([]));
+  }, [authedFetch, business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!business) return;
@@ -231,6 +246,27 @@ export default function NewOrder() {
     });
     setErrors(NO_ERRORS);
     touch();
+  }
+
+  // One tap on a tile: the same add as the Add item sheet, at the "next tap" quantity, then back to x1.
+  function tapAdd(item: SellItem) {
+    addItem(item, nextQty);
+    setTapHistory((h) => [...h, { id: item.id, qty: nextQty }]);
+    setNextQty(1);
+  }
+
+  function undoLastAdd() {
+    const last = tapHistory[tapHistory.length - 1];
+    if (!last) return;
+    setTapHistory((h) => h.slice(0, -1));
+    setLines((current) => {
+      const at = current.findIndex((l) => l.sellItemId === last.id);
+      if (at < 0) return current;
+      const left = (parseScaled(current[at].quantity, 0) ?? 0) - last.qty;
+      if (left <= 0) return current.filter((_, i) => i !== at);
+      return current.map((l, i) => (i === at ? { ...l, quantity: String(left) } : l));
+    });
+    setErrors(NO_ERRORS);
   }
 
   function updateLine(index: number, patch: Partial<InvoiceLineDraft>) {
@@ -424,6 +460,8 @@ export default function NewOrder() {
 
   function startAnother() {
     setLines([]);
+    setTapHistory([]);
+    setNextQty(1);
     setLabel('');
     setPhone('');
     setName('');
@@ -577,9 +615,80 @@ export default function NewOrder() {
     );
   }
 
+  const counts = new Map(lines.map((l) => [l.sellItemId, parseScaled(l.quantity, 0) ?? 0]));
+  const picker = (
+    <ItemTiles
+      items={sellItems ?? []}
+      popularIds={popularIds}
+      counts={counts}
+      nextQty={nextQty}
+      onAdd={tapAdd}
+      wide={wide}
+    />
+  );
+
+  const orderPanel = (
+    <>
+      <Heading level={3}>{inv.itemsTitle}</Heading>
+      {lines.length === 0 ? (
+        <View style={[styles.card, styles.emptyCard]}>
+          <View style={styles.emptyIcon}>
+            <Icon name="plus" size={24} colour={colours.primary} />
+          </View>
+          <Body style={styles.bold}>{inv.emptyItems}</Body>
+          <Small style={errors.lines ? styles.errorText : styles.muted}>
+            {errors.lines ?? inv.emptyItemsHint}
+          </Small>
+        </View>
+      ) : (
+        lines.map((line, index) => (
+          <LineCard
+            key={line.sellItemId}
+            line={line}
+            amount={amounts[index]}
+            errors={errors.rows[index]}
+            onRate={(value) => updateLine(index, { rate: value })}
+            onQuantity={(value) => updateLine(index, { quantity: value })}
+            onStep={(delta) => step(index, delta)}
+            onRemove={() => removeWithUndo(index)}
+            onNote={(value) => updateLine(index, { note: value })}
+          />
+        ))
+      )}
+      {removed ? (
+        <View style={styles.undoBar}>
+          <Small style={styles.bold}>{inv.removedMessage}</Small>
+          <Button label={inv.undo} variant="link" onPress={undoRemove} />
+        </View>
+      ) : null}
+      <Button label={inv.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
+
+      {lines.length > 0 ? (
+        <View style={styles.card}>
+          <TotalsBlock
+            totals={totals}
+            taxEnabled={taxEnabled}
+            taxRateLabel={taxRateLabel}
+            gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
+            note={gstCompositionNote}
+          />
+        </View>
+      ) : null}
+      <Small style={styles.muted}>{s.prepaidLine}</Small>
+
+      <Button
+        label={s.takePayment}
+        variant="primary"
+        onPress={takePayment}
+        disabled={lines.length === 0}
+      />
+      <Button label={s.cancel} variant="secondary" onPress={cancel} />
+    </>
+  );
+
   // --- the form ---
   return (
-    <Screen>
+    <Screen maxWidth={wide ? WIDE_MAX_WIDTH : undefined}>
       <View style={styles.page}>
         <Header title={s.title} onBack={cancel} />
         <Small style={styles.muted}>{s.subtitle}</Small>
@@ -644,60 +753,23 @@ export default function NewOrder() {
           </>
         )}
 
-        <Heading level={3}>{inv.itemsTitle}</Heading>
-        {lines.length === 0 ? (
-          <View style={[styles.card, styles.emptyCard]}>
-            <View style={styles.emptyIcon}>
-              <Icon name="plus" size={24} colour={colours.primary} />
-            </View>
-            <Body style={styles.bold}>{inv.emptyItems}</Body>
-            <Small style={errors.lines ? styles.errorText : styles.muted}>
-              {errors.lines ?? inv.emptyItemsHint}
-            </Small>
+        <NextTapBar
+          value={nextQty}
+          onChange={setNextQty}
+          canUndo={tapHistory.length > 0}
+          onUndo={undoLastAdd}
+        />
+        {wide ? (
+          <View style={styles.wideForm}>
+            <View style={styles.wideItems}>{picker}</View>
+            <View style={styles.widePanel}>{orderPanel}</View>
           </View>
         ) : (
-          lines.map((line, index) => (
-            <LineCard
-              key={line.sellItemId}
-              line={line}
-              amount={amounts[index]}
-              errors={errors.rows[index]}
-              onRate={(value) => updateLine(index, { rate: value })}
-              onQuantity={(value) => updateLine(index, { quantity: value })}
-              onStep={(delta) => step(index, delta)}
-              onRemove={() => removeWithUndo(index)}
-              onNote={(value) => updateLine(index, { note: value })}
-            />
-          ))
+          <>
+            {picker}
+            {orderPanel}
+          </>
         )}
-        {removed ? (
-          <View style={styles.undoBar}>
-            <Small style={styles.bold}>{inv.removedMessage}</Small>
-            <Button label={inv.undo} variant="link" onPress={undoRemove} />
-          </View>
-        ) : null}
-        <Button label={inv.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
-
-        {lines.length > 0 ? (
-          <View style={styles.card}>
-            <TotalsBlock
-              totals={totals}
-              taxEnabled={taxEnabled}
-              taxRateLabel={taxRateLabel}
-              gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
-              note={gstCompositionNote}
-            />
-          </View>
-        ) : null}
-        <Small style={styles.muted}>{s.prepaidLine}</Small>
-
-        <Button
-          label={s.takePayment}
-          variant="primary"
-          onPress={takePayment}
-          disabled={lines.length === 0}
-        />
-        <Button label={s.cancel} variant="secondary" onPress={cancel} />
       </View>
 
       <AddItemSheet
@@ -835,6 +907,9 @@ const styles = StyleSheet.create({
     backgroundColor: colours.background,
   },
   page: { gap: spacing.md },
+  wideForm: { flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start' },
+  wideItems: { flex: 1, minWidth: 0 },
+  widePanel: { width: 380, gap: spacing.md },
   flex: { flex: 1, minWidth: 0 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   backBtn: {
