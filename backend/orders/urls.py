@@ -2,6 +2,7 @@ from django.urls import path
 
 from .detail import OrderDetailView
 from .floor import FloorCountView, FloorDeliverView, FloorUndeliverView, FloorView
+from .popular import PopularItemsView
 from .tables import DiningTableDetailView, DiningTableListView
 from .views import (
     KitchenClosedTodayView,
@@ -26,6 +27,7 @@ urlpatterns = [
     ),
     path("businesses/<int:business_id>/tables/", DiningTableListView.as_view()),
     path("businesses/<int:business_id>/tables/<int:table_id>/", DiningTableDetailView.as_view()),
+    path("businesses/<int:business_id>/orders/popular/", PopularItemsView.as_view()),
     path("businesses/<int:business_id>/orders/prepaid/", PrepaidOrderView.as_view()),
     path("businesses/<int:business_id>/kitchen/tokens/", KitchenTokenListView.as_view()),
     path("businesses/<int:business_id>/kitchen/count/", KitchenCountView.as_view()),
