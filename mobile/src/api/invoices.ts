@@ -85,6 +85,10 @@ export type InvoiceSettings = {
   /** Read-only here; changed in Orders & Kitchen settings. */
   kitchen_tokens_enabled?: boolean;
   show_token_on_bill?: boolean;
+  /** Step F3: print sizes (changed in Settings, Printing). */
+  kitchen_slip_size?: '58' | '80';
+  bill_print_size?: '58' | '80' | 'a5' | 'a4';
+  auto_print_token?: boolean;
   gst_enabled: boolean;
   gst_registered_name: string;
   gst_state_code: string;

@@ -15,6 +15,7 @@ export type OrderDetail = {
   status: string;
   invoice_id: number | null;
   invoice_number: string | null;
+  slip_size?: '58' | '80';
   tokens: {
     id: number;
     display: string;
@@ -40,15 +41,18 @@ export function useSlipPrinter(): (orderId: number, tokenId: number) => Promise<
         );
         const token = order.tokens.find((t) => t.id === tokenId);
         if (!token) return s.slipFailed;
-        const printed = printSlip({
-          business: business.name,
-          token: token.display,
-          label: order.label,
-          time: formatTimeOnly(token.created_at, business.timezone ?? 'Asia/Kolkata'),
-          typeText: s.slip[order.order_type],
-          addonText: token.is_addon ? s.slip.addon : null,
-          items: token.items.map((item) => ({ ...item, quantity: formatSoldQty(item.quantity) })),
-        });
+        const printed = printSlip(
+          {
+            business: business.name,
+            token: token.display,
+            label: order.label,
+            time: formatTimeOnly(token.created_at, business.timezone ?? 'Asia/Kolkata'),
+            typeText: s.slip[order.order_type],
+            addonText: token.is_addon ? s.slip.addon : null,
+            items: token.items.map((item) => ({ ...item, quantity: formatSoldQty(item.quantity) })),
+          },
+          order.slip_size ?? '80',
+        );
         return printed ? null : s.slipUnavailable;
       } catch (err) {
         return err instanceof ApiError && err.kind === 'server' && (err.status ?? 500) < 500
