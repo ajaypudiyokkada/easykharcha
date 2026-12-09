@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+/**
+ * Pins the payment-lines rules of mobile/src/invoices/splitPayment.ts: quick cash buttons, change,
+ * adding a line for the amount still to pay, equal split with the rounding on the last line, and how
+ * extra paid becomes a tip or cash to give back. Run with:  node scripts/check_payment_lines.mjs
+ */
+
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const mobile = path.join(__dirname, "..", "mobile");
+const require = createRequire(path.join(mobile, "package.json"));
+const ts = require("typescript");
+
+const cache = new Map();
+function load(rel) {
+  if (cache.has(rel)) return cache.get(rel).exports;
+  const { outputText } = ts.transpileModule(readFileSync(path.join(mobile, "src", rel), "utf-8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 },
+  });
+  const module = { exports: {} };
+  cache.set(rel, module);
+  const local = (name) => (name === "./money" ? load("invoices/money.ts") : require(name));
+  vm.runInThisContext(`(function (exports, require, module) { ${outputText}\n})`)(module.exports, local, module);
+  return module.exports;
+}
+
+const p = load("invoices/splitPayment.ts");
+
+let failed = 0;
+function expect(label, actual, wanted) {
+  const a = JSON.stringify(actual);
+  const w = JSON.stringify(wanted);
+  if (a !== w) {
+    failed += 1;
+    console.error(`FAIL ${label}\n  got    ${a}\n  wanted ${w}`);
+  }
+}
+
+const TOTAL = 63500; // Rs 635
+const line = (mode, amount, extra = {}) => ({ ...p.emptyLine(mode, amount), ...extra });
+
+// quick cash buttons round UP to the next note
+expect("exact", p.quickReceived(30000, "exact"), 30000);
+expect("100 rounds up", p.quickReceived(30500, 100), 40000);
+expect("200 rounds up", p.quickReceived(30000, 200), 40000);
+expect("200 exact multiple stays", p.quickReceived(40000, 200), 40000);
+expect("200 rounds up 2", p.quickReceived(30100, 200), 40000);
+expect("500 rounds up", p.quickReceived(63500, 500), 100000);
+expect("small amount still a full note", p.quickReceived(4000, 500), 50000);
+
+// change
+expect("change 500 on 300", p.changePaise(line("cash", "300", { received: "500" })), 20000);
+expect("no change when blank", p.changePaise(line("cash", "300")), 0);
+expect("never negative", p.changePaise(line("cash", "300", { received: "200" })), 0);
+expect("only cash has change", p.changePaise(line("upi", "300", { received: "500" })), 0);
+
+// start, add another for what is still to pay, remove goes back to the whole bill
+let s = p.startSplit(TOTAL);
+expect("starts as one line for the bill", [s.lines.length, s.lines[0].amount, s.lines[0].mode], [1, "635", ""]);
+s = { ...s, lines: [{ ...s.lines[0], mode: "cash", amount: "300" }] };
+expect("still to pay", p.stillPaise(TOTAL, s), 33500);
+s = p.addLine(TOTAL, s);
+expect("added line is UPI for the rest", [s.lines[1].mode, s.lines[1].amount], ["upi", "335"]);
+expect("now fully paid", p.isFullyPaid(TOTAL, s), true);
+const back = p.removeLine(TOTAL, s, s.lines[1].key);
+expect("removing leaves one line paying the whole bill", [back.lines.length, back.lines[0].amount], [1, "635"]);
+
+// equal split: rounding on the last
+const eq = p.splitEqually(10000, 3);
+expect("equal split of 100 by 3", eq.lines.map((l) => l.amount), ["33.33", "33.33", "33.34"]);
+expect("named Person 1..N", eq.lines.map((l) => l.payer), ["Person 1", "Person 2", "Person 3"]);
+expect("equal split adds up", p.isFullyPaid(10000, eq), true);
+expect("split is clamped to 2..10", [p.splitEqually(1000, 1).lines.length, p.splitEqually(1000, 99).lines.length], [2, 10]);
+
+// extra paid: tip, or cash back
+const over = {
+  lines: [line("upi", "500"), line("cash", "200", { received: "200" })],
+  tip: null,
+};
+expect("extra", p.extraPaise(TOTAL, over), 6500);
+const asTip = p.extraAsTip(TOTAL, over);
+expect("tip trims the last line", asTip.lines.map((l) => l.amount), ["500", "135"]);
+expect("tip is the extra, in the last line's mode", asTip.tip, { amount: "65", mode: "cash" });
+expect("tip leaves the bill fully paid", p.isFullyPaid(TOTAL, asTip), true);
+const asChange = p.extraAsChange(TOTAL, over);
+expect("change trims the cash line", asChange.lines.map((l) => l.amount), ["500", "135"]);
+expect("change keeps the cash received", asChange.lines[1].received, "200");
+expect("so change to return is the extra", p.changePaise(asChange.lines[1]), 6500);
+expect("change is not a tip", asChange.tip, null);
+const noCash = { lines: [line("upi", "700")], tip: null };
+expect("no cash line: cannot give back", p.extraAsChange(TOTAL, noCash), null);
+expect("card tip is recorded as UPI", p.extraAsTip(TOTAL, { lines: [line("card", "700")], tip: null }).tip.mode, "upi");
+
+// body for the server
+const body = p.paymentBody({
+  lines: [line("cash", "300", { received: "500", payer: " Asha " }), line("upi", "335", { proofId: 7 })],
+  tip: { amount: "40", mode: "upi" },
+});
+expect("body", body, {
+  lines: [
+    { mode: "cash", amount: "300", cash_received: "500", payer_name: "Asha" },
+    { mode: "upi", amount: "335", proof_id: 7 },
+  ],
+  tip: { amount: "40", mode: "upi" },
+});
+expect("no tip when zero", p.paymentBody({ lines: [line("cash", "635")], tip: { amount: "0", mode: "cash" } }).tip, undefined);
+
+// validation
+const words = {
+  modeRequired: "mode", amountRequired: "amount", receivedLess: "received", proofRequired: "proof",
+  payerTooLong: "payer", stillToPay: (x) => `still ${x}`, extraPaid: (x) => `extra ${x}`,
+};
+const bad = { lines: [line("", "300"), line("cash", "300", { received: "100" }), line("upi", "35")], tip: null };
+const errs = p.validateSplit(TOTAL, bad, true, words);
+expect("line errors", Object.values(errs.lines).map((r) => Object.keys(r)), [["mode"], ["received"], ["proof"]]);
+expect("lines add up so no total error", errs.total, undefined);
+expect("fine", p.hasSplitErrors(p.validateSplit(TOTAL, { lines: [line("cash", "635", { received: "700" })], tip: null }, true, words)), false);
+
+if (failed) process.exit(1);
+console.log("payment lines: OK");

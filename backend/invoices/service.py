@@ -23,7 +23,7 @@ from .models import (
     InvoiceSequence,
     InvoiceStatus,
 )
-from .payment import log_paid, paid_fields, parse_payment
+from .payment import log_paid, paid_fields, parse_payment, write_payment_lines
 from .serializers import InvoiceCreateSerializer, InvoiceLineInputSerializer
 
 CENT = Decimal("0.01")
@@ -295,6 +295,9 @@ def create_invoice_from_lines(
                 **gst_fields,
                 **paid,
             )
+            if payment:
+                # The payment lines (and the tip); a refusal here rolls the whole save back.
+                write_payment_lines(invoice=invoice, business=business, user=user, payment=payment)
             # Sale.amount is the line amount BEFORE tax: tax is never counted as sales.
             sales = record_sales(
                 business=business,

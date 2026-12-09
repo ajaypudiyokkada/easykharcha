@@ -8,7 +8,8 @@ from businesses.gst import GSTIN_MESSAGE, clean_gstin, state_code_of
 from orders.info import order_info
 from sales.service import business_today
 
-from .models import Invoice, InvoiceLine
+from .models import Invoice, InvoiceLine, InvoicePayment
+from .payment import derived_mode, first_proof
 
 ZERO = Decimal("0")
 MIN_QUANTITY = Decimal("0.001")
@@ -79,8 +80,29 @@ class InvoiceLineSerializer(serializers.ModelSerializer):
         )
 
 
+class InvoicePaymentSerializer(serializers.ModelSerializer):
+    proof_available = serializers.SerializerMethodField()
+
+    class Meta:
+        model = InvoicePayment
+        fields = (
+            "id",
+            "mode",
+            "amount",
+            "cash_received",
+            "change_given",
+            "payer_name",
+            "proof_available",
+        )
+
+    def get_proof_available(self, obj) -> bool:
+        return obj.proof_id is not None and obj.proof.removed_at is None
+
+
 class InvoiceSerializer(serializers.ModelSerializer):
     lines = InvoiceLineSerializer(many=True, read_only=True)
+    payments = InvoicePaymentSerializer(many=True, read_only=True)
+    payment_mode = serializers.SerializerMethodField()
     date_is_old = serializers.SerializerMethodField()
     proof_available = serializers.SerializerMethodField()
     proof_removed = serializers.SerializerMethodField()
@@ -113,6 +135,9 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "void_reason",
             "payment_status",
             "payment_mode",
+            "payments",
+            "tip_amount",
+            "tip_mode",
             "paid_at",
             "proof_available",
             "proof_removed",
@@ -174,20 +199,29 @@ class InvoiceSerializer(serializers.ModelSerializer):
 
     def get_proof_available(self, obj) -> bool:
         """The proof image is still stored."""
-        return obj.proof is not None and obj.proof.removed_at is None
+        proof = first_proof(obj)
+        return proof is not None and proof.removed_at is None
 
     def get_proof_removed(self, obj) -> bool:
         """There was a proof, but the retention period ended and it was purged."""
-        return obj.proof is not None and obj.proof.removed_at is not None
+        proof = first_proof(obj)
+        return proof is not None and proof.removed_at is not None
+
+    def get_payment_mode(self, obj) -> str:
+        """Derived from the payment lines: the one mode, "split" when they differ, "" when unpaid."""
+        return derived_mode(obj)
 
     def get_proof_already_used(self, obj) -> bool:
         """Warning only: the same photo (by hash of the original upload) is attached to another
         invoice of this business. Never blocks anything."""
-        if obj.proof is None:
+        proof = first_proof(obj)
+        if proof is None:
             return False
         return (
-            Invoice.objects.filter(business_id=obj.business_id, proof__sha256=obj.proof.sha256)
-            .exclude(id=obj.id)
+            InvoicePayment.objects.filter(
+                invoice__business_id=obj.business_id, proof__sha256=proof.sha256
+            )
+            .exclude(invoice_id=obj.id)
             .exists()
         )
 

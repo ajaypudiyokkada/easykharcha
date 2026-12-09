@@ -31,7 +31,7 @@ from .models import (
     SellItemAlias,
 )
 from .normalize import normalize_name
-from .payment import log_paid, paid_fields, parse_payment
+from .payment import log_paid, paid_fields, parse_payment, write_payment_lines
 from .service import _money, _next_sequence_no, format_number
 
 CENT = Decimal("0.01")
@@ -316,6 +316,8 @@ def confirm_import(*, business, user, import_id: int, data) -> tuple[Invoice, bo
             partly_recorded=InvoiceLineKind.SKIPPED in kinds,
             **paid,
         )
+        if payment:
+            write_payment_lines(invoice=invoice, business=business, user=user, payment=payment)
         sales = record_sales(
             business=business,
             user=user,

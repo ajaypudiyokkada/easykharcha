@@ -40,6 +40,9 @@ export type SaleOrder = {
   payment_status: 'paid' | 'unpaid' | null;
   payment_mode: string | null;
   payment_proof_attached: boolean;
+  /** Step P1: the payment lines of an invoice, and its tip. */
+  payments?: { mode: string; amount: string; payer_name: string }[];
+  tip_amount?: string;
   total: string;
   items: { name: string; quantity: string; amount: string }[];
   /** Manual entries only: the rows a delete removes. */
@@ -86,6 +89,11 @@ export type SaleDay = {
     invoices: number;
     manual_entries: number;
     unpaid_total: string;
+    /** Step P1, from the payment lines: money received by mode (with tax), the cash kept in the
+     * drawer, and tips (not revenue). */
+    payments_by_mode?: Record<string, string>;
+    cash_kept?: string;
+    tips_total?: string;
   };
   items: SaleDayItem[];
   orders: SaleOrder[];

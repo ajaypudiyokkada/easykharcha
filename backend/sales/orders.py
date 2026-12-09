@@ -19,7 +19,8 @@ from rest_framework.views import APIView
 from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
-from invoices.models import DocumentType, Invoice, InvoiceStatus
+from invoices.models import DocumentType, Invoice, InvoicePayment, InvoiceStatus
+from invoices.payment import derived_mode
 from orders.info import order_info
 
 from .models import Sale, SaleSource
@@ -52,8 +53,13 @@ def _new_order(sale: Sale, invoice: Invoice | None) -> dict:
             "document": _document(invoice),
             "source": invoice.source,
             "payment_status": invoice.payment_status,
-            "payment_mode": invoice.payment_mode,
-            "payment_proof_attached": invoice.proof_id is not None,
+            "payment_mode": derived_mode(invoice),
+            "payment_proof_attached": any(p.proof_id for p in invoice.payments.all()),
+            "payments": [
+                {"mode": p.mode, "amount": str(p.amount), "payer_name": p.payer_name}
+                for p in invoice.payments.all()
+            ],
+            "tip_amount": str(invoice.tip_amount),
             "total": str(invoice.total),
             "items": [],
             "sale_ids": [],
@@ -78,11 +84,38 @@ def _new_order(sale: Sale, invoice: Invoice | None) -> dict:
     }
 
 
+def _money_summary(business: Business, day: date) -> dict:
+    """What was actually paid on this day's bills (Step P1), from the payment lines: money received by
+    mode (it includes any tax, unlike the revenue figures), the cash kept in the drawer (cash received
+    minus change, or the amount when no cash received was noted), and tips, which are NOT revenue."""
+    lines = InvoicePayment.objects.filter(
+        invoice__business=business, invoice__sale_date=day, invoice__status=InvoiceStatus.POSTED
+    )
+    by_mode: dict[str, Decimal] = {}
+    cash_kept = ZERO
+    for line in lines:
+        by_mode[line.mode] = by_mode.get(line.mode, ZERO) + line.amount
+        if line.mode == "cash":
+            cash_kept += (
+                line.cash_received - line.change_given
+                if line.cash_received is not None
+                else line.amount
+            )
+    tips = Invoice.objects.filter(
+        business=business, sale_date=day, status=InvoiceStatus.POSTED
+    ).aggregate(t=Sum("tip_amount"))["t"]
+    return {
+        "payments_by_mode": {mode: str(total) for mode, total in by_mode.items()},
+        "cash_kept": str(cash_kept),
+        "tips_total": str(tips or ZERO),
+    }
+
+
 def build_day(business: Business, day: date) -> dict:
     sales = list(
         Sale.objects.filter(business=business, business_date=day, is_deleted=False)
         .select_related("sell_item", "invoice_line__invoice__order")
-        .prefetch_related("invoice_line__invoice__order__tokens")
+        .prefetch_related("invoice_line__invoice__order__tokens", "invoice_line__invoice__payments")
         .order_by("created_at", "id")
     )
     orders: dict = {}
@@ -179,6 +212,7 @@ def build_day(business: Business, day: date) -> dict:
             "invoices": sum(1 for o in order_list if o["kind"] == "invoice"),
             "manual_entries": sum(1 for o in order_list if o["kind"] == "manual"),
             "unpaid_total": str(unpaid_total),
+            **_money_summary(business, day),
         },
         "items": items,
         "orders": order_list,

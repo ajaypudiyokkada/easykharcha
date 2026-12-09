@@ -21,6 +21,15 @@ import { DateField } from '../../src/invoices/DateField';
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
 import { InvoiceBody } from '../../src/invoices/InvoiceBody';
 import { modeLabel, PaymentPicker } from '../../src/invoices/PaymentPicker';
+import {
+  hasSplitErrors,
+  linesSummary,
+  paymentBody,
+  startSplit,
+  validateSplit,
+  type SplitErrors,
+  type SplitPayment,
+} from '../../src/invoices/splitPayment';
 import { bodySignature, refusalMessage } from '../../src/invoices/refusal';
 import {
   emptyDraft,
@@ -30,6 +39,7 @@ import {
   type InvoiceLineDraft,
 } from '../../src/invoices/draft';
 import { formatPaise, invoiceTotals, paiseToDecimal, parseScaled } from '../../src/invoices/money';
+import { paise } from '../../src/invoices/splitPayment';
 import {
   businessToday,
   formatPhone,
@@ -91,6 +101,7 @@ export default function CreateInvoice() {
   const [draft, setDraft] = useState<InvoiceDraft | null>(null);
   const [stage, setStage] = useState<Stage>({ kind: 'form' });
   const [errors, setErrors] = useState<FormErrors>(NO_ERRORS);
+  const [splitErrors, setSplitErrors] = useState<SplitErrors>({ lines: {} });
   const [sellItems, setSellItems] = useState<SellItem[] | null>(null);
   const [itemsFailed, setItemsFailed] = useState(false);
   const [settings, setSettings] = useState<InvoiceSettings | null>(null);
@@ -186,6 +197,21 @@ export default function CreateInvoice() {
   }, [JSON.stringify(amounts), taxEnabled, taxRateHundredths, gst]);
   const gstRateHalf = gstRate ? String(Number(gstRate) / 2) : '';
   const gstCompositionNote = gstMode === 'bill_of_supply' ? g.compositionNote : '';
+
+  // Step P1: the payment lines of a Paid bill. A changed total starts them again; the fallback is
+  // memoised so the line keys (and the text fields) stay put between renders.
+  const fallbackSplit = useMemo(() => startSplit(totals.total), [totals.total]);
+  const splitNow: SplitPayment =
+    draft?.split && draft.splitTotal === totals.total ? draft.split : fallbackSplit;
+  const splitWords = {
+    modeRequired: strings.invoice.payment.modeRequired,
+    amountRequired: strings.invoice.payment.split.errors.amountRequired,
+    receivedLess: strings.invoice.payment.split.errors.receivedLess,
+    proofRequired: strings.invoice.payment.proofRequired,
+    payerTooLong: strings.invoice.payment.split.errors.payerTooLong,
+    stillToPay: (p: number) => strings.invoice.payment.split.stillToPay(formatPaise(p)),
+    extraPaid: (p: number) => strings.invoice.payment.split.extraTitle(formatPaise(p)),
+  };
 
   if (status === 'bootstrapping' || (status === 'signedIn' && business && !draft)) {
     return (
@@ -304,10 +330,6 @@ export default function CreateInvoice() {
     else if (draft!.date > today) next.date = s.errors.futureDate;
     if (normaliseIndianMobile(draft!.phone) === null) next.phone = s.errors.phone;
     if (draft!.lines.length === 0) next.lines = s.errors.noItems;
-    if (draft!.paid && draft!.mode === '') next.mode = strings.invoice.payment.modeRequired;
-    else if (requireProof && draft!.paid && draft!.mode !== 'cash' && draft!.proofId === null) {
-      next.proof = strings.invoice.payment.proofRequired;
-    }
     draft!.lines.forEach((line, index) => {
       const row: { quantity?: string; rate?: string } = {};
       if (quantityMilli(line) === null) row.quantity = s.errors.quantity;
@@ -326,7 +348,11 @@ export default function CreateInvoice() {
   function goToReview() {
     const found = validate();
     setErrors(found);
-    if (hasErrors(found)) return;
+    const foundSplit = draft!.paid
+      ? validateSplit(totals.total, splitNow, requireProof, splitWords)
+      : { lines: {} };
+    setSplitErrors(foundSplit);
+    if (hasErrors(found) || hasSplitErrors(foundSplit)) return;
     setStage({ kind: 'review' });
   }
 
@@ -341,7 +367,14 @@ export default function CreateInvoice() {
     if (fields.proof_id) {
       // The proof is missing, used, or expired: drop it and ask for the photo again.
       next.proof = strings.invoice.payment.proofInvalid;
-      update({ proofId: null });
+      update({
+        proofId: null,
+        split: {
+          ...splitNow,
+          lines: splitNow.lines.map((line) => ({ ...line, proofId: null })),
+        },
+        splitTotal: totals.total,
+      });
     }
     for (const row of err.rowErrors ?? []) {
       const index = row.row - 1;
@@ -380,16 +413,7 @@ export default function CreateInvoice() {
         subtotal: paiseToDecimal(totals.subtotal),
         tax_amount: paiseToDecimal(totals.tax),
         total: paiseToDecimal(totals.total),
-        ...(draft.paid && draft.mode
-          ? {
-              payment: {
-                mode: draft.mode,
-                ...(draft.mode !== 'cash' && draft.proofId !== null
-                  ? { proof_id: draft.proofId }
-                  : {}),
-              },
-            }
-          : {}),
+        ...(draft.paid ? { payment: paymentBody(splitNow) } : {}),
       };
       // A network retry reuses the key. After a refusal the same body may reuse it; a changed body
       // gets a new key (the old one belongs to the request that was refused).
@@ -425,8 +449,15 @@ export default function CreateInvoice() {
         const message = refusalMessage(err, s.refusal.createPrefix);
         if (message) {
           // A proof the server can't use is dropped, so Back -> add it again works.
-          if (err instanceof ApiError && err.fieldErrors?.proof_id && draft.proofId !== null) {
-            update({ proofId: null });
+          if (err instanceof ApiError && err.fieldErrors?.proof_id) {
+            update({
+              proofId: null,
+              split: {
+                ...splitNow,
+                lines: splitNow.lines.map((line) => ({ ...line, proofId: null })),
+              },
+              splitTotal: totals.total,
+            });
           }
           refusedSig.current = sentSig;
           setRefusal(message);
@@ -503,10 +534,11 @@ export default function CreateInvoice() {
               label={strings.invoice.payment.reviewRow}
               value={
                 draft.paid
-                  ? strings.invoice.payment.reviewPaid(
-                      modeLabel(draft.mode),
-                      draft.mode !== 'cash' && draft.proofId !== null,
-                    )
+                  ? `${strings.invoice.payment.paid} · ${linesSummary(
+                      splitNow.lines.map((line) => ({ mode: line.mode, amount: line.amount })),
+                      modeLabel,
+                      formatPaise,
+                    )}${splitNow.tip ? ` · ${strings.invoice.payment.split.tipHeading} ${formatPaise(paise(splitNow.tip.amount))}` : ''}`
                   : strings.invoice.payment.reviewUnpaid
               }
               action={{
@@ -697,6 +729,15 @@ export default function CreateInvoice() {
             modeError={errors.mode}
             proofError={errors.proof}
             proofRequired={requireProof}
+            split={{
+              totalPaise: totals.total,
+              value: splitNow,
+              errors: splitErrors,
+              onChange: (next) => {
+                update({ split: next, splitTotal: totals.total });
+                setSplitErrors({ lines: {} });
+              },
+            }}
           />
         </View>
 

@@ -43,7 +43,13 @@ export type Invoice = {
   voided_at: string | null;
   void_reason: string;
   payment_status: 'paid' | 'unpaid';
-  payment_mode: PaymentModeKey | '';
+  /** The one mode, "split" when the lines differ, "" when unpaid (derived from the lines). */
+  payment_mode: PaymentModeKey | 'split' | '';
+  /** Step P1: how it was paid, one entry per payment line. */
+  payments?: InvoicePaymentLine[];
+  /** A tip: never part of the total, the tax or the printed bill. */
+  tip_amount?: string;
+  tip_mode?: PaymentModeKey | '';
   paid_at: string | null;
   proof_available: boolean;
   proof_removed: boolean;
@@ -65,6 +71,16 @@ export type Invoice = {
   order_label?: string | null;
   tokens?: InvoiceToken[];
   lines: InvoiceLine[];
+};
+
+export type InvoicePaymentLine = {
+  id: number;
+  mode: PaymentModeKey;
+  amount: string;
+  cash_received: string | null;
+  change_given: string;
+  payer_name: string;
+  proof_available: boolean;
 };
 
 export type InvoiceToken = {

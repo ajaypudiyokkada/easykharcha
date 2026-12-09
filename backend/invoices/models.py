@@ -145,7 +145,9 @@ class Invoice(models.Model):
     )
     voided_at = models.DateTimeField(null=True, blank=True)
     void_reason = models.CharField(max_length=200, blank=True, default="")
-    # Payment is a label on the invoice only: it never changes sales or stock maths. Full payment only.
+    # Payment is a label on the invoice only: it never changes sales or stock maths. Step P1: the
+    # payment lines (InvoicePayment) are the truth; `payment_mode` and `proof` below are legacy columns,
+    # still readable, no longer written (the API derives the mode from the lines).
     payment_status = models.CharField(
         max_length=10, choices=PaymentStatus.choices, default=PaymentStatus.UNPAID
     )
@@ -160,6 +162,10 @@ class Invoice(models.Model):
         blank=True,
         related_name="invoices_paid",
     )
+    # Step P1: a tip, kept OUT of the total, the tax, the numbering, the printed bill and the WhatsApp
+    # text. Revenue never includes it. Who paid how much lives in InvoicePayment.
+    tip_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    tip_mode = models.CharField(max_length=20, choices=PaymentMode.choices, blank=True, default="")
     proof = models.ForeignKey(
         StoredImage, on_delete=models.SET_NULL, null=True, blank=True, related_name="invoices"
     )
@@ -211,6 +217,37 @@ class Invoice(models.Model):
 
     def __str__(self) -> str:
         return self.number
+
+
+class InvoicePayment(models.Model):
+    """One payment line of an invoice (Step P1): how much of the bill was paid, by which mode, and by
+    whom. The lines of a paid invoice add up exactly to its total. A cash line may record the cash
+    handed over; `change_given` is always computed on the server (never negative) and comes from the
+    drawer. The proof photo follows the same rules and private storage as before."""
+
+    invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="payments")
+    mode = models.CharField(max_length=20, choices=PaymentMode.choices)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    cash_received = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    change_given = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    payer_name = models.CharField(max_length=40, blank=True, default="")
+    proof = models.ForeignKey(
+        StoredImage, on_delete=models.SET_NULL, null=True, blank=True, related_name="payment_lines"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="invoice_payments_created",
+    )
+
+    class Meta:
+        ordering = ("id",)
+
+    def __str__(self) -> str:
+        return f"{self.mode} {self.amount} on {self.invoice_id}"
 
 
 class InvoiceLine(models.Model):

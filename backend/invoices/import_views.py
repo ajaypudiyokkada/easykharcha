@@ -209,7 +209,12 @@ class InvoiceImportConfirmView(APIView):
         invoice, created = confirm_import(
             business=business, user=request.user, import_id=import_id, data=request.data
         )
-        invoice = type(invoice).objects.select_related("business", "proof").get(id=invoice.id)
+        invoice = (
+            type(invoice)
+            .objects.select_related("business")
+            .prefetch_related("payments__proof")
+            .get(id=invoice.id)
+        )
         return Response(InvoiceSerializer(invoice).data, status=201 if created else 200)
 
 

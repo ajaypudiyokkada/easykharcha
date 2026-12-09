@@ -3,7 +3,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { SaleOrder } from '../api/sales';
 import { formatDateTime, formatRupees, formatSoldQty } from '../format';
+import { formatPaise as formatRupeesPaise } from '../invoices/money';
 import { modeLabel } from '../invoices/PaymentPicker';
+import { linesSummary } from '../invoices/splitPayment';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { TokenChips } from '../orders/TokenChips';
@@ -66,7 +68,11 @@ export function OrderCard({
           {isInvoice ? (
             paid ? (
               <Chip
-                text={`${strings.invoice.payment.paid} ${modeLabel(order.payment_mode ?? '')}`.trim()}
+                text={`${strings.invoice.payment.paid} ${
+                  (order.payments?.length ?? 0) > 1
+                    ? linesSummary(order.payments ?? [], modeLabel, formatRupeesPaise)
+                    : modeLabel(order.payment_mode ?? '')
+                }`.trim()}
               />
             ) : (
               <Chip text={strings.invoice.payment.unpaid} warn />
