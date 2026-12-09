@@ -37,12 +37,14 @@ export type SaleOrder = {
   time: string;
   document: 'tax_invoice' | 'bill_of_supply' | 'bill' | null;
   source: 'created' | 'imported' | null;
-  payment_status: 'paid' | 'unpaid' | null;
+  payment_status: 'paid' | 'unpaid' | 'part_paid' | null;
   payment_mode: string | null;
   payment_proof_attached: boolean;
   /** Step P1: the payment lines of an invoice, and its tip. */
   payments?: { mode: string; amount: string; payer_name: string }[];
   tip_amount?: string;
+  /** Step P2: what is still owed on this invoice. */
+  balance_due?: string;
   total: string;
   items: { name: string; quantity: string; amount: string }[];
   /** Manual entries only: the rows a delete removes. */
@@ -92,6 +94,8 @@ export type SaleDay = {
     /** Step P1, from the payment lines: money received by mode (with tax), the cash kept in the
      * drawer, and tips (not revenue). */
     payments_by_mode?: Record<string, string>;
+    /** Step P2: owed on every unvoided invoice. */
+    dues_outstanding?: string;
     cash_kept?: string;
     tips_total?: string;
   };

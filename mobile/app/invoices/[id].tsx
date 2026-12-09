@@ -15,6 +15,17 @@ import { InvoiceOrderBlock } from '../../src/orders/InvoiceOrderBlock';
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
 import { InvoiceBody } from '../../src/invoices/InvoiceBody';
 import { PaymentPicker, UNPAID, type PaymentValue } from '../../src/invoices/PaymentPicker';
+import { newIdempotencyKey } from '../../src/invoices/draft';
+import { formatPaise } from '../../src/invoices/money';
+import {
+  hasSplitErrors,
+  paise,
+  paymentBody,
+  startSplit,
+  validateSplit,
+  type SplitErrors,
+  type SplitPayment,
+} from '../../src/invoices/splitPayment';
 import { strings } from '../../src/strings';
 import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
@@ -67,6 +78,13 @@ export default function InvoiceDetail() {
   const [payFailed, setPayFailed] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [unpaidVisible, setUnpaidVisible] = useState(false);
+  // Step P2: Record payment on a bill that still has a balance due.
+  const [recVisible, setRecVisible] = useState(false);
+  const [recSplit, setRecSplit] = useState<SplitPayment>(() => startSplit(0));
+  const [recErrors, setRecErrors] = useState<SplitErrors>({ lines: {} });
+  const [recFailed, setRecFailed] = useState<string | null>(null);
+  const [recSaving, setRecSaving] = useState(false);
+  const [recKey, setRecKey] = useState(newIdempotencyKey);
   const [unpaying, setUnpaying] = useState(false);
   const [unpaidFailed, setUnpaidFailed] = useState(false);
 
@@ -167,6 +185,62 @@ export default function InvoiceDetail() {
     }
   }
 
+  const balancePaise = paise(invoice?.balance_due ?? '0');
+
+  function openRecord() {
+    setRecSplit(startSplit(balancePaise));
+    setRecErrors({ lines: {} });
+    setRecFailed(null);
+    setRecKey(newIdempotencyKey());
+    setRecVisible(true);
+  }
+
+  async function saveRecord() {
+    if (!invoice || recSaving) return;
+    const found = validateSplit(
+      balancePaise,
+      recSplit,
+      requireProof,
+      {
+        modeRequired: pay.modeRequired,
+        amountRequired: pay.split.errors.amountRequired,
+        receivedLess: pay.split.errors.receivedLess,
+        proofRequired: pay.proofRequired,
+        payerTooLong: pay.split.errors.payerTooLong,
+        stillToPay: (p: number) => pay.split.stillToPay(formatPaise(p)),
+        extraPaid: (p: number) =>
+          pay.split.recordTooMuch(formatPaise(balancePaise)) + ` (${formatPaise(p)})`,
+      },
+      true,
+    );
+    setRecErrors(found);
+    setRecFailed(null);
+    if (hasSplitErrors(found)) return;
+    setRecSaving(true);
+    try {
+      const line = paymentBody(recSplit).lines[0];
+      const updated = await authedFetch<Invoice>(
+        `/businesses/${businessId}/invoices/${invoice.id}/payments/`,
+        { method: 'POST', body: { ...line, idempotency_key: recKey } },
+      );
+      setInvoice(updated);
+      setRecVisible(false);
+      setRecKey(newIdempotencyKey());
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400 && err.fieldErrors?.proof_id) {
+        setRecSplit((current) => ({
+          ...current,
+          lines: current.lines.map((l) => ({ ...l, proofId: null })),
+        }));
+        setRecFailed(err.fieldErrors.proof_id);
+      } else {
+        setRecFailed(refusalMessage(err, pay.split.recordFailed) ?? pay.split.recordFailed);
+      }
+    } finally {
+      setRecSaving(false);
+    }
+  }
+
   async function confirmMarkUnpaid() {
     if (!invoice || unpaying) return;
     setUnpaying(true);
@@ -244,6 +318,9 @@ export default function InvoiceDetail() {
                     onAttached={setInvoice}
                   />
                 ) : null}
+                {invoice.payment_status !== 'paid' ? (
+                  <Button label={pay.split.recordPayment} variant="primary" onPress={openRecord} />
+                ) : null}
                 {invoice.payment_status === 'unpaid' ? (
                   <Button
                     label={pay.markPaid}
@@ -311,6 +388,48 @@ export default function InvoiceDetail() {
             variant="secondary"
             onPress={() => setPayVisible(false)}
             disabled={paying}
+          />
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={recVisible}
+        onClose={() => setRecVisible(false)}
+        title={pay.split.recordTitle}
+      >
+        <View style={styles.stack}>
+          <Body>
+            {pay.split.balanceRow}: {formatPaise(balancePaise)}
+          </Body>
+          {recFailed ? <Banner kind="error">{recFailed}</Banner> : null}
+          <PaymentPicker
+            allowUnpaid={false}
+            value={{ paid: true, mode: '', proofId: null }}
+            onChange={() => {}}
+            proofRequired={requireProof}
+            split={{
+              totalPaise: balancePaise,
+              value: recSplit,
+              errors: recErrors,
+              onChange: (next) => {
+                setRecSplit(next);
+                setRecErrors({ lines: {} });
+              },
+              allowBalance: true,
+              recordOnly: true,
+            }}
+          />
+          <Button
+            label={pay.split.recordSave}
+            variant="primary"
+            onPress={saveRecord}
+            loading={recSaving}
+          />
+          <Button
+            label={strings.invoice.manage.voidSheet.keep}
+            variant="secondary"
+            onPress={() => setRecVisible(false)}
+            disabled={recSaving}
           />
         </View>
       </Sheet>

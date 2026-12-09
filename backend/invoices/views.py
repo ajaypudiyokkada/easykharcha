@@ -25,7 +25,7 @@ from .models import (
     StoredImage,
     StoredImageKind,
 )
-from .payment import attach_proof, first_proof, mark_paid, mark_unpaid
+from .payment import attach_proof, first_proof, mark_paid, mark_unpaid, record_payment
 from .serializers import GST_FIELDS, InvoiceSerializer, InvoiceSettingsSerializer
 from .service import COMPOSITION_NOTE, create_invoice, void_invoice
 
@@ -51,8 +51,14 @@ class InvoiceListCreateView(APIView):
             qs = qs.filter(source=params["source"])
         if params.get("payment_status"):
             if params["payment_status"] not in PaymentStatus.values:
-                raise InvoiceValidationError({"payment_status": "Use paid or unpaid."})
+                raise InvoiceValidationError({"payment_status": "Use paid, part_paid or unpaid."})
             qs = qs.filter(payment_status=params["payment_status"])
+        if params.get("dues") == "1":
+            # Step P2: bills that still owe something (unpaid or part paid), not void.
+            qs = qs.filter(
+                status=InvoiceStatus.POSTED,
+                payment_status__in=[PaymentStatus.UNPAID, PaymentStatus.PART_PAID],
+            )
         if params.get("status"):
             if params["status"] not in InvoiceStatus.values:
                 raise InvoiceValidationError({"status": "Use posted or void."})
@@ -245,6 +251,29 @@ class InvoiceMarkPaidView(APIView):
         )
         paid, _changed = mark_paid(invoice=invoice, user=request.user, raw=request.data)
         return Response(InvoiceSerializer(paid).data)
+
+
+class InvoicePaymentsView(APIView):
+    """Step P2: Record payment. POST one payment line (mode, amount, optional cash_received,
+    payer_name, proof_id, idempotency_key) on an invoice that still has a balance due. Same
+    permission as creating an invoice; never more than the balance."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, business_id, iid):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "sales.create")
+        invoice = get_object_or_404(
+            Invoice.objects.select_related("business"), id=iid, business=business
+        )
+        updated, added = record_payment(
+            invoice=invoice,
+            user=request.user,
+            raw=request.data,
+            key=request.data.get("idempotency_key") if hasattr(request.data, "get") else None,
+        )
+        updated = Invoice.objects.prefetch_related("payments__proof", "lines").get(id=updated.id)
+        return Response(InvoiceSerializer(updated).data, status=201 if added else 200)
 
 
 class InvoiceMarkUnpaidView(APIView):

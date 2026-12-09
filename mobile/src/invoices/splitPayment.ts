@@ -168,6 +168,8 @@ export function validateSplit(
     stillToPay: (p: number) => string;
     extraPaid: (p: number) => string;
   },
+  /** Step P2: a bill that may be saved part paid (Create invoice) does not need to be fully paid. */
+  allowBalance = false,
 ): SplitErrors {
   const errors: SplitErrors = { lines: {} };
   for (const line of split.lines) {
@@ -189,7 +191,7 @@ export function validateSplit(
   }
   const still = stillPaise(totalPaise, split);
   const extra = extraPaise(totalPaise, split);
-  if (still > 0) errors.total = words.stillToPay(still);
+  if (still > 0 && !allowBalance) errors.total = words.stillToPay(still);
   else if (extra > 0) errors.total = words.extraPaid(extra);
   return errors;
 }

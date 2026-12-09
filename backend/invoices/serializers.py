@@ -9,7 +9,7 @@ from orders.info import order_info
 from sales.service import business_today
 
 from .models import Invoice, InvoiceLine, InvoicePayment
-from .payment import derived_mode, first_proof
+from .payment import balance_due, derived_mode, first_proof, paid_total
 
 ZERO = Decimal("0")
 MIN_QUANTITY = Decimal("0.001")
@@ -92,6 +92,7 @@ class InvoicePaymentSerializer(serializers.ModelSerializer):
             "cash_received",
             "change_given",
             "payer_name",
+            "created_at",
             "proof_available",
         )
 
@@ -103,6 +104,8 @@ class InvoiceSerializer(serializers.ModelSerializer):
     lines = InvoiceLineSerializer(many=True, read_only=True)
     payments = InvoicePaymentSerializer(many=True, read_only=True)
     payment_mode = serializers.SerializerMethodField()
+    paid_total = serializers.SerializerMethodField()
+    balance_due = serializers.SerializerMethodField()
     date_is_old = serializers.SerializerMethodField()
     proof_available = serializers.SerializerMethodField()
     proof_removed = serializers.SerializerMethodField()
@@ -136,6 +139,8 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "payment_status",
             "payment_mode",
             "payments",
+            "paid_total",
+            "balance_due",
             "tip_amount",
             "tip_mode",
             "paid_at",
@@ -206,6 +211,13 @@ class InvoiceSerializer(serializers.ModelSerializer):
         """There was a proof, but the retention period ended and it was purged."""
         proof = first_proof(obj)
         return proof is not None and proof.removed_at is not None
+
+    def get_paid_total(self, obj) -> str:
+        return str(paid_total(obj).quantize(Decimal("0.01")))
+
+    def get_balance_due(self, obj) -> str:
+        """Total minus the payment lines (0 for a void invoice)."""
+        return str(balance_due(obj).quantize(Decimal("0.01")))
 
     def get_payment_mode(self, obj) -> str:
         """Derived from the payment lines: the one mode, "split" when they differ, "" when unpaid."""

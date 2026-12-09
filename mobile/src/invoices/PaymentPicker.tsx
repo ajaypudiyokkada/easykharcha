@@ -45,6 +45,10 @@ type Props = {
     value: SplitPayment;
     onChange: (next: SplitPayment) => void;
     errors?: SplitErrors;
+    /** The bill may be saved part paid (Create invoice). */
+    allowBalance?: boolean;
+    /** Record payment: one payment, no splitting, no tip. */
+    recordOnly?: boolean;
   };
 };
 
@@ -91,6 +95,8 @@ export function PaymentPicker({
           onChange={split.onChange}
           errors={split.errors}
           proofRequired={proofRequired}
+          allowBalance={split.allowBalance}
+          recordOnly={split.recordOnly}
         />
       ) : null}
 

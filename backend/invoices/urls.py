@@ -12,6 +12,7 @@ from .views import (
     InvoiceListCreateView,
     InvoiceMarkPaidView,
     InvoiceMarkUnpaidView,
+    InvoicePaymentsView,
     InvoiceProofView,
     InvoiceSettingsView,
     InvoiceVoidView,
@@ -63,6 +64,11 @@ urlpatterns = [
         "businesses/<int:business_id>/invoices/<int:iid>/mark-paid/",
         InvoiceMarkPaidView.as_view(),
         name="invoice-mark-paid",
+    ),
+    path(
+        "businesses/<int:business_id>/invoices/<int:iid>/payments/",
+        InvoicePaymentsView.as_view(),
+        name="invoice-payments",
     ),
     path(
         "businesses/<int:business_id>/invoices/<int:iid>/mark-unpaid/",

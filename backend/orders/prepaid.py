@@ -178,6 +178,7 @@ def create_prepaid_order(*, business: Business, user, data) -> dict:
                 customer_phone=customer_phone,
                 client_totals=client_totals,
                 payment=payment,
+                allow_balance=False,  # a prepaid order is paid in full before the token goes out
                 idempotency_key=key,
             )
             if not created:

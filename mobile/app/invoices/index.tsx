@@ -20,7 +20,7 @@ const s = strings.invoice.manage;
 const FORM_PATH = '/invoices/new';
 
 type Filter = 'all' | 'posted' | 'void';
-type PayFilter = 'any' | 'unpaid' | 'paid';
+type PayFilter = 'any' | 'unpaid' | 'paid' | 'dues';
 type SourceFilter = 'any' | 'created' | 'imported';
 type Page = { count: number; next: string | null; results: Invoice[] };
 
@@ -28,6 +28,7 @@ const PAY_FILTERS: { key: PayFilter; label: string }[] = [
   { key: 'any', label: strings.invoice.payment.filterAny },
   { key: 'unpaid', label: strings.invoice.payment.filterUnpaid },
   { key: 'paid', label: strings.invoice.payment.filterPaid },
+  { key: 'dues', label: strings.invoice.payment.split.duesFilter },
 ];
 
 const SOURCE_FILTERS: { key: SourceFilter; label: string }[] = [
@@ -68,7 +69,7 @@ export default function RecentInvoices() {
       const query =
         `page=${nextPage}` +
         (which === 'all' ? '' : `&status=${which}`) +
-        (pay === 'any' ? '' : `&payment_status=${pay}`) +
+        (pay === 'any' ? '' : pay === 'dues' ? '&dues=1' : `&payment_status=${pay}`) +
         (source === 'any' ? '' : `&source=${source}`) +
         (open ? '&open_tokens=1' : '');
       authedFetch<Page>(`/businesses/${businessId}/invoices/?${query}`)
@@ -312,7 +313,13 @@ function InvoiceRow({
         </View>
         <View style={[styles.pill, paid ? styles.pillActive : styles.pillVoid]}>
           <Small style={paid ? styles.pillActiveText : styles.pillVoidText}>
-            {paid ? strings.invoice.payment.paid : strings.invoice.payment.unpaid}
+            {paid
+              ? strings.invoice.payment.paid
+              : invoice.payment_status === 'part_paid'
+                ? strings.invoice.payment.split.partPaidChip(
+                    formatPaise(parseScaled(invoice.balance_due ?? '0', 2) ?? 0),
+                  )
+                : strings.invoice.payment.unpaid}
           </Small>
         </View>
       </View>

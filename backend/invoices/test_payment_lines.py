@@ -71,7 +71,7 @@ class PaymentLineTests(TestCase):
         self.assertEqual(data["payment_mode"], "split")
         self.assertEqual(data["total"], "635.00")
 
-    def test_lines_must_add_up_and_nothing_is_written_when_they_do_not(self):
+    def test_lines_can_not_add_up_to_more_and_nothing_is_written(self):
         before = (
             Invoice.objects.count(),
             InvoiceSequence.objects.get().last_number if InvoiceSequence.objects.exists() else 0,
@@ -83,13 +83,13 @@ class PaymentLineTests(TestCase):
                 "lines": [{"sell_item": self.item.id, "quantity": "1", "rate": "635"}],
                 "idempotency_key": "short",
                 "payment": {
-                    "lines": [{"mode": "cash", "amount": "300"}, {"mode": "upi", "amount": "300"}]
+                    "lines": [{"mode": "cash", "amount": "400"}, {"mode": "upi", "amount": "300"}]
                 },
             },
             format="json",
         )
         self.assertEqual(res.status_code, 400, res.content)
-        self.assertIn("add up to the bill total", res.content.decode())
+        self.assertIn("more than the bill total", res.content.decode())
         after = (
             Invoice.objects.count(),
             InvoiceSequence.objects.get().last_number if InvoiceSequence.objects.exists() else 0,

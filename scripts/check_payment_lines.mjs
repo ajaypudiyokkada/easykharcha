@@ -121,5 +121,11 @@ expect("line errors", Object.values(errs.lines).map((r) => Object.keys(r)), [["m
 expect("lines add up so no total error", errs.total, undefined);
 expect("fine", p.hasSplitErrors(p.validateSplit(TOTAL, { lines: [line("cash", "635", { received: "700" })], tip: null }, true, words)), false);
 
+// Step P2: a bill that may be saved part paid does not need to be fully paid, but never more
+const partial = { lines: [line("cash", "300")], tip: null };
+expect("part paid is an error when a balance is not allowed", p.validateSplit(TOTAL, partial, false, words).total, "still 33500");
+expect("part paid is fine when a balance is allowed", p.hasSplitErrors(p.validateSplit(TOTAL, partial, false, words, true)), false);
+expect("more than the total is still an error", p.validateSplit(TOTAL, { lines: [line("cash", "700")], tip: null }, false, words, true).total, "extra 6500");
+
 if (failed) process.exit(1);
 console.log("payment lines: OK");

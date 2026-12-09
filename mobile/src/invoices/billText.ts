@@ -22,8 +22,11 @@ export type BillInvoice = {
   tax_rate: string;
   tax_amount: string;
   total: string;
-  payment_status: 'paid' | 'unpaid';
+  payment_status: 'paid' | 'unpaid' | 'part_paid';
   payment_mode: string;
+  /** Step P2: shown as "Paid ₹X · Balance due ₹Y" while part paid. Never the tip. */
+  paid_total?: string;
+  balance_due?: string;
   lines: {
     name: string;
     quantity: string | null;
@@ -65,6 +68,9 @@ const MODE_WORDS: Record<string, string> = {
 
 /** "Payment: Paid by UPI" or "Payment: Unpaid". */
 function paymentLine(invoice: BillInvoice): string {
+  if (invoice.payment_status === 'part_paid') {
+    return `Payment: Paid ${money(invoice.paid_total ?? '0')} · Balance due ${money(invoice.balance_due ?? '0')}`;
+  }
   if (invoice.payment_status !== 'paid') return 'Payment: Unpaid';
   const word = MODE_WORDS[invoice.payment_mode];
   return word ? `Payment: Paid by ${word}` : 'Payment: Paid';

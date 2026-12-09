@@ -1202,3 +1202,6 @@ Floor fix: order cards on Floor are plain content (the status pill and card no l
 
 ## P1: Payment lines
 A paid invoice now has payment lines (`InvoicePayment`): mode, amount, cash received/change, payer, proof; the lines add up to the total. Tip kept out of total/tax/bill. Take payment and Create invoice show one card per line (split equally, extra as tip or cash back); invoice detail lists the lines; Sales shows Cash kept and Tips (not revenue). Migrations invoices 0009 (schema) and 0010 (one line for every old paid invoice). Legacy `payment_mode`/`proof` columns are no longer written (the API derives the mode). Tests: `invoices.test_payment_lines`, `npm run check:payment-lines`.
+
+## P2: Balance due
+A bill can be saved part paid (needs customer name and phone); status Paid / Part paid / Unpaid follows the payment lines and `balance_due` is exposed. `POST invoices/<id>/payments/` records a payment (never above the balance, idempotent by key). Sales shows Dues outstanding (revenue unchanged; collected money counts on the day each line was recorded); Dues filter on Recent invoices and Sales By invoice; printed bill and WhatsApp text show "Paid X · Balance due Y". Migration invoices 0011. Tests: `invoices.test_balance_due`.

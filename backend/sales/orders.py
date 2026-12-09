@@ -4,8 +4,9 @@ Everything is built from the day's live Sale rows, so voided invoices (their row
 and deleted entries never appear. No customer phone or name is ever returned. Amounts are before
 tax, as on every Sales number."""
 
-from datetime import date
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
 from django.db.models import Sum
@@ -20,7 +21,7 @@ from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
 from invoices.models import DocumentType, Invoice, InvoicePayment, InvoiceStatus
-from invoices.payment import derived_mode
+from invoices.payment import balance_due, derived_mode
 from orders.info import order_info
 
 from .models import Sale, SaleSource
@@ -60,6 +61,7 @@ def _new_order(sale: Sale, invoice: Invoice | None) -> dict:
                 for p in invoice.payments.all()
             ],
             "tip_amount": str(invoice.tip_amount),
+            "balance_due": str(balance_due(invoice)),
             "total": str(invoice.total),
             "items": [],
             "sale_ids": [],
@@ -88,8 +90,15 @@ def _money_summary(business: Business, day: date) -> dict:
     """What was actually paid on this day's bills (Step P1), from the payment lines: money received by
     mode (it includes any tax, unlike the revenue figures), the cash kept in the drawer (cash received
     minus change, or the amount when no cash received was noted), and tips, which are NOT revenue."""
+    # Collected money counts on the day each payment line was RECORDED (a payment taken today for an
+    # old bill is today's cash), in the business's own time zone.
+    zone = ZoneInfo(business.timezone or "Asia/Kolkata")
+    start = datetime.combine(day, time.min, tzinfo=zone)
     lines = InvoicePayment.objects.filter(
-        invoice__business=business, invoice__sale_date=day, invoice__status=InvoiceStatus.POSTED
+        invoice__business=business,
+        invoice__status=InvoiceStatus.POSTED,
+        created_at__gte=start,
+        created_at__lt=start + timedelta(days=1),
     )
     by_mode: dict[str, Decimal] = {}
     cash_kept = ZERO
@@ -104,7 +113,16 @@ def _money_summary(business: Business, day: date) -> dict:
     tips = Invoice.objects.filter(
         business=business, sale_date=day, status=InvoiceStatus.POSTED
     ).aggregate(t=Sum("tip_amount"))["t"]
+    # Dues outstanding: what is still owed on every unvoided invoice (revenue still counts the full
+    # invoice total on its sale date).
+    billed = Invoice.objects.filter(business=business, status=InvoiceStatus.POSTED).aggregate(
+        t=Sum("total")
+    )["t"]
+    received = InvoicePayment.objects.filter(
+        invoice__business=business, invoice__status=InvoiceStatus.POSTED
+    ).aggregate(t=Sum("amount"))["t"]
     return {
+        "dues_outstanding": str(max((billed or ZERO) - (received or ZERO), ZERO)),
         "payments_by_mode": {mode: str(total) for mode, total in by_mode.items()},
         "cash_kept": str(cash_kept),
         "tips_total": str(tips or ZERO),
