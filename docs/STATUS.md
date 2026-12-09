@@ -1205,3 +1205,5 @@ A paid invoice now has payment lines (`InvoicePayment`): mode, amount, cash rece
 
 ## P2: Balance due
 A bill can be saved part paid (needs customer name and phone); status Paid / Part paid / Unpaid follows the payment lines and `balance_due` is exposed. `POST invoices/<id>/payments/` records a payment (never above the balance, idempotent by key). Sales shows Dues outstanding (revenue unchanged; collected money counts on the day each line was recorded); Dues filter on Recent invoices and Sales By invoice; printed bill and WhatsApp text show "Paid X · Balance due Y". Migration invoices 0011. Tests: `invoices.test_balance_due`.
+
+P2 follow-up: bill and WhatsApp text list the payment lines ("Paid: Cash X, UPI Y", "Balance due X"; received/change on the print only, never the tip or "split"); Return as cash works for a digital overpay (received 700, amount 635, change 65) and Cash kept = cash received minus all change; Mark as paid uses the same multi-line payment card as Record payment.

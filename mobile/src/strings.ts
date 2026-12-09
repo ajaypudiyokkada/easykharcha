@@ -728,6 +728,9 @@ export const strings = {
         exact: 'Exact',
         note: (rupees: number) => `₹${rupees}`,
         changeToReturn: (money: string) => `Change to return ${money}`,
+        changeFromDrawer: (received: string) =>
+          `Paid ${received}. The change comes from the cash drawer.`,
+        personN: (n: number) => `Person ${n}`,
         attachProof: 'Attach proof',
         extraTitle: (money: string) => `Extra ${money} paid. What is it?`,
         extraTip: 'Tip',
@@ -747,6 +750,8 @@ export const strings = {
         detail: {
           heading: 'Payments',
           received: (received: string, change: string) => `received ${received} · change ${change}`,
+          receivedDigital: (received: string, change: string) =>
+            `received ${received} · change ${change} (cash)`,
           tip: (money: string, mode: string) => `Tip ${money} · ${mode}`,
           tipNote: 'Not part of the bill total or revenue',
           mixed: 'Split',

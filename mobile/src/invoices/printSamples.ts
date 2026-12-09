@@ -32,7 +32,8 @@ export const SAMPLE_INVOICE: BillInvoice = {
   tax_amount: '13.50',
   total: '283.50',
   payment_status: 'paid',
-  payment_mode: 'upi',
+  payment_mode: 'cash',
+  payments: [{ mode: 'cash', amount: '283.50', cash_received: '500.00', change_given: '216.50' }],
   order_line: 'Order: Table 4 · Token T-042',
   lines: [
     { name: 'Chicken Biryani', quantity: '1', rate: '180.00', amount: '180.00' },

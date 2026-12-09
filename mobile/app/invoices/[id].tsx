@@ -14,7 +14,7 @@ import { useKitchenOn } from '../../src/invoices/useKitchenOn';
 import { InvoiceOrderBlock } from '../../src/orders/InvoiceOrderBlock';
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
 import { InvoiceBody } from '../../src/invoices/InvoiceBody';
-import { PaymentPicker, UNPAID, type PaymentValue } from '../../src/invoices/PaymentPicker';
+import { PaymentPicker } from '../../src/invoices/PaymentPicker';
 import { newIdempotencyKey } from '../../src/invoices/draft';
 import { formatPaise } from '../../src/invoices/money';
 import {
@@ -73,8 +73,9 @@ export default function InvoiceDetail() {
   const [voiding, setVoiding] = useState(false);
   const [voidFailed, setVoidFailed] = useState(false);
   const [payVisible, setPayVisible] = useState(false);
-  const [payment, setPayment] = useState<PaymentValue>({ ...UNPAID, paid: true });
-  const [payErrors, setPayErrors] = useState<{ mode?: string; proof?: string }>({});
+  // "Mark as paid" uses the same payment card as Record payment: several payments, cash change, tip.
+  const [markSplit, setMarkSplit] = useState<SplitPayment>(() => startSplit(0));
+  const [payErrors, setPayErrors] = useState<SplitErrors>({ lines: {} });
   const [payFailed, setPayFailed] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [unpaidVisible, setUnpaidVisible] = useState(false);
@@ -141,26 +142,22 @@ export default function InvoiceDetail() {
 
   async function confirmMarkPaid() {
     if (!invoice || paying) return;
-    const found: { mode?: string; proof?: string } = {};
-    if (payment.mode === '') found.mode = pay.modeRequired;
-    else if (requireProof && payment.mode !== 'cash' && payment.proofId === null) {
-      found.proof = pay.proofRequired;
-    }
+    const found = validateSplit(
+      totalPaise,
+      markSplit,
+      requireProof,
+      splitWords((p) => pay.split.extraTitle(formatPaise(p))),
+    );
     setPayErrors(found);
     setPayFailed(null);
-    if (found.mode || found.proof) return;
+    if (hasSplitErrors(found)) return;
     setPaying(true);
     try {
       const updated = await authedFetch<Invoice>(
         `/businesses/${businessId}/invoices/${invoice.id}/mark-paid/`,
         {
           method: 'POST',
-          body: {
-            mode: payment.mode,
-            ...(payment.mode !== 'cash' && payment.proofId !== null
-              ? { proof_id: payment.proofId }
-              : {}),
-          },
+          body: paymentBody(markSplit),
         },
       );
       // A 200 for an invoice that was already paid just returns its current state: show that.
@@ -168,10 +165,11 @@ export default function InvoiceDetail() {
       setPayVisible(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 400 && err.fieldErrors?.proof_id) {
-        setPayment((current) => ({ ...current, proofId: null }));
-        setPayErrors({ proof: err.fieldErrors.proof_id });
-      } else if (err instanceof ApiError && err.status === 400 && err.fieldErrors?.payment_mode) {
-        setPayErrors({ mode: pay.modeRequired });
+        setMarkSplit((current) => ({
+          ...current,
+          lines: current.lines.map((l) => ({ ...l, proofId: null })),
+        }));
+        setPayFailed(err.fieldErrors.proof_id);
       } else if (err instanceof ApiError && err.status === 409) {
         setPayFailed(pay.conflict);
       } else {
@@ -186,6 +184,17 @@ export default function InvoiceDetail() {
   }
 
   const balancePaise = paise(invoice?.balance_due ?? '0');
+  const totalPaise = paise(invoice?.total ?? '0');
+
+  const splitWords = (extraPaid: (p: number) => string) => ({
+    modeRequired: pay.modeRequired,
+    amountRequired: pay.split.errors.amountRequired,
+    receivedLess: pay.split.errors.receivedLess,
+    proofRequired: pay.proofRequired,
+    payerTooLong: pay.split.errors.payerTooLong,
+    stillToPay: (p: number) => pay.split.stillToPay(formatPaise(p)),
+    extraPaid,
+  });
 
   function openRecord() {
     setRecSplit(startSplit(balancePaise));
@@ -201,16 +210,7 @@ export default function InvoiceDetail() {
       balancePaise,
       recSplit,
       requireProof,
-      {
-        modeRequired: pay.modeRequired,
-        amountRequired: pay.split.errors.amountRequired,
-        receivedLess: pay.split.errors.receivedLess,
-        proofRequired: pay.proofRequired,
-        payerTooLong: pay.split.errors.payerTooLong,
-        stillToPay: (p: number) => pay.split.stillToPay(formatPaise(p)),
-        extraPaid: (p: number) =>
-          pay.split.recordTooMuch(formatPaise(balancePaise)) + ` (${formatPaise(p)})`,
-      },
+      splitWords(() => pay.split.recordTooMuch(formatPaise(balancePaise))),
       true,
     );
     setRecErrors(found);
@@ -326,8 +326,8 @@ export default function InvoiceDetail() {
                     label={pay.markPaid}
                     variant="secondary"
                     onPress={() => {
-                      setPayment({ ...UNPAID, paid: true });
-                      setPayErrors({});
+                      setMarkSplit(startSplit(totalPaise));
+                      setPayErrors({ lines: {} });
                       setPayFailed(null);
                       setPayVisible(true);
                     }}
@@ -368,14 +368,18 @@ export default function InvoiceDetail() {
           {payFailed ? <Banner kind="error">{payFailed}</Banner> : null}
           <PaymentPicker
             allowUnpaid={false}
-            value={payment}
-            onChange={(next) => {
-              setPayment(next);
-              setPayErrors({});
-            }}
-            modeError={payErrors.mode}
-            proofError={payErrors.proof}
+            value={{ paid: true, mode: '', proofId: null }}
+            onChange={() => {}}
             proofRequired={requireProof}
+            split={{
+              totalPaise,
+              value: markSplit,
+              errors: payErrors,
+              onChange: (next) => {
+                setMarkSplit(next);
+                setPayErrors({ lines: {} });
+              },
+            }}
           />
           <Button
             label={pay.markPaidConfirm}

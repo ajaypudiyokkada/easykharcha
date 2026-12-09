@@ -193,7 +193,7 @@ export function printBillDocument(doc: BillDocument, size: 'a5' | 'a4'): boolean
   root.appendChild(totals);
 
   for (const text of doc.notes) add(root, 'div', 'note', text);
-  add(root, 'div', 'note', doc.payment);
+  for (const text of doc.payment) add(root, 'div', 'note', text);
   add(root, 'div', 'thanks', 'Thank you.');
   window.print();
   return true;

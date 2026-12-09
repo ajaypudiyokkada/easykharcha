@@ -98,15 +98,15 @@ def _parse_line(business: Business, raw, number: int, many: bool, errors: dict) 
 
     received = None
     if raw.get("cash_received") not in (None, ""):
-        if mode != PaymentMode.CASH:
-            fail("cash_received", "Only a cash payment has cash received.")
-            return None
+        # "Received" is what was handed over or paid on this line. Any extra over the amount is change
+        # given back in cash from the drawer, whatever the mode (a UPI line may be paid 700 for a 635
+        # bill: received 700, amount 635, change 65).
         received = _money(raw.get("cash_received"))
         if received is None:
-            fail("cash_received", "Enter the cash received.")
+            fail("cash_received", "Enter the amount received.")
             return None
         if amount is not None and received < amount:
-            fail("cash_received", "Cash received can't be less than the amount.")
+            fail("cash_received", "The amount received can't be less than the amount.")
             return None
 
     proof_id = raw.get("proof_id")
@@ -359,7 +359,10 @@ def mark_paid(*, invoice: Invoice, user, raw) -> tuple[Invoice, bool]:
         for field, value in paid_fields(business, user, payment).items():
             setattr(locked, field, value)
         locked.save(update_fields=["payment_status", "paid_at", "paid_by"])
-        write_payment_lines(invoice=locked, business=business, user=user, payment=payment)
+        # "Mark as paid" settles the whole bill; part payments go through Record payment.
+        write_payment_lines(
+            invoice=locked, business=business, user=user, payment=payment, allow_balance=False
+        )
     log_paid(user=user, invoice=locked)
     return locked, True
 

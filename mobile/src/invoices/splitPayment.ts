@@ -64,9 +64,11 @@ export const extraPaise = (totalPaise: number, split: SplitPayment): number =>
 export const isFullyPaid = (totalPaise: number, split: SplitPayment): boolean =>
   split.lines.length > 0 && paidPaise(split) === totalPaise;
 
-/** Cash to give back on a cash line (never negative). Blank received means none was noted. */
+/** Change to give back (never negative): what was received on the line minus the amount applied to
+ * the bill. Blank received means none was noted. Change always comes from the cash drawer, whatever
+ * the mode of the line (a UPI line paid 700 for a 635 bill: received 700, change 65). */
 export function changePaise(line: PayLine): number {
-  if (line.mode !== 'cash' || line.received.trim() === '') return 0;
+  if (line.received.trim() === '') return 0;
   return Math.max(0, paise(line.received) - linePaise(line));
 }
 
@@ -92,12 +94,16 @@ export function removeLine(totalPaise: number, split: SplitPayment, key: string)
 }
 
 /** N equal shares named Person 1..N; any rounding goes on the last one. Modes are left to choose. */
-export function splitEqually(totalPaise: number, count: number): SplitPayment {
+export function splitEqually(
+  totalPaise: number,
+  count: number,
+  personName: (n: number) => string = (n) => `Person ${n}`,
+): SplitPayment {
   const n = Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Math.floor(count)));
   const share = Math.floor(totalPaise / n);
   const lines = Array.from({ length: n }, (_, i) => ({
     ...emptyLine('', toText(i === n - 1 ? totalPaise - share * (n - 1) : share)),
-    payer: `Person ${i + 1}`,
+    payer: personName(i + 1),
   }));
   return { lines, tip: null };
 }
@@ -114,15 +120,15 @@ export function extraAsTip(totalPaise: number, split: SplitPayment): SplitPaymen
   return { lines, tip: { amount: toText(already + extra), mode } };
 }
 
-/** Extra paid is given back as cash: the last cash line that can take it is trimmed, and the cash it
- * was handed stays as received, so the change to return grows by the extra. Null when no cash line
- * can take it (the screen then offers only the tip). */
+/** Extra paid is given back as cash: the last line that can take it (any mode) is trimmed, and what
+ * it was paid stays as received, so the change to return is the extra. A UPI line paid 700 for a
+ * 635 bill becomes amount 635, received 700, change 65. Null only when no line is big enough. */
 export function extraAsChange(totalPaise: number, split: SplitPayment): SplitPayment | null {
   const extra = extraPaise(totalPaise, split);
   if (extra === 0) return split;
   for (let i = split.lines.length - 1; i >= 0; i -= 1) {
     const line = split.lines[i];
-    if (line.mode !== 'cash' || linePaise(line) - extra < 1) continue;
+    if (linePaise(line) - extra < 1) continue;
     const handed = Math.max(paise(line.received), linePaise(line));
     const lines = split.lines.map((l, index) =>
       index === i ? { ...l, amount: toText(linePaise(l) - extra), received: toText(handed) } : l,
@@ -178,7 +184,7 @@ export function validateSplit(
     if (parseScaled(line.amount, 2) === null || linePaise(line) <= 0) {
       row.amount = words.amountRequired;
     }
-    if (line.mode === 'cash' && line.received.trim() !== '') {
+    if (line.received.trim() !== '') {
       if (parseScaled(line.received, 2) === null || paise(line.received) < linePaise(line)) {
         row.received = words.receivedLess;
       }
@@ -213,9 +219,7 @@ export function paymentBody(split: SplitPayment): {
   const lines = split.lines.map((line) => ({
     mode: line.mode,
     amount: toText(linePaise(line)),
-    ...(line.mode === 'cash' && line.received.trim() !== ''
-      ? { cash_received: toText(paise(line.received)) }
-      : {}),
+    ...(line.received.trim() !== '' ? { cash_received: toText(paise(line.received)) } : {}),
     ...(line.payer.trim() !== '' ? { payer_name: line.payer.trim() } : {}),
     ...(line.mode !== 'cash' && line.proofId !== null ? { proof_id: line.proofId } : {}),
   }));

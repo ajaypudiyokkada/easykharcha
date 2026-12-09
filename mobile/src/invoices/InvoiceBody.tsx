@@ -143,7 +143,9 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
                   </Body>
                   {line.cash_received !== null ? (
                     <Small style={styles.muted}>
-                      {pay.split.detail.received(
+                      {(line.mode === 'cash'
+                        ? pay.split.detail.received
+                        : pay.split.detail.receivedDigital)(
                         formatPaise(typedPaise(line.cash_received)),
                         formatPaise(typedPaise(line.change_given)),
                       )}

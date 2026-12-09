@@ -104,12 +104,11 @@ def _money_summary(business: Business, day: date) -> dict:
     cash_kept = ZERO
     for line in lines:
         by_mode[line.mode] = by_mode.get(line.mode, ZERO) + line.amount
+        # Cash kept = the cash received on cash lines (or the amount when none was noted) minus ALL
+        # the change given back, on any line: change always leaves the cash drawer.
         if line.mode == "cash":
-            cash_kept += (
-                line.cash_received - line.change_given
-                if line.cash_received is not None
-                else line.amount
-            )
+            cash_kept += line.cash_received if line.cash_received is not None else line.amount
+        cash_kept -= line.change_given
     tips = Invoice.objects.filter(
         business=business, sale_date=day, status=InvoiceStatus.POSTED
     ).aggregate(t=Sum("tip_amount"))["t"]

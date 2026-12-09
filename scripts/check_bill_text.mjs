@@ -210,6 +210,38 @@ const bos = buildBillText(full, { ...gstInvoice, document_type: "bill_of_supply"
 if (!bos.includes("BILL OF SUPPLY") || !bos.includes("Composition taxable person"))
   failures.push("a bill of supply needs its title and the composition wording");
 
+// Step P1/P2: payment lines on the bill. Never "split", never the tip; received/change on the print only.
+const splitLines = [
+  { mode: "cash", amount: "300.00", cash_received: "500.00", change_given: "200.00" },
+  { mode: "upi", amount: "335.00", cash_received: null, change_given: "0.00" },
+];
+const splitInvoice = { ...invoice, payment_status: "paid", payment_mode: "split", payments: splitLines, tip_amount: "40.00" };
+const splitText = buildBillText(bare, splitInvoice);
+if (!splitText.includes("Paid: Cash ₹300, UPI ₹335\nThank you."))
+  failures.push("split bill should read 'Paid: Cash ₹300, UPI ₹335'");
+if (/split/i.test(splitText) || /tip/i.test(splitText) || splitText.includes("received"))
+  failures.push("the WhatsApp text must not say split, tip or received");
+const splitReceipt = buildReceiptLines(bare, splitInvoice, 80).join("\n");
+if (!splitReceipt.includes("Cash ₹300 (received ₹500, change ₹200)"))
+  failures.push("the printed bill should show received and change on the cash line");
+if (/split/i.test(splitReceipt) || /tip/i.test(splitReceipt))
+  failures.push("the printed bill must not say split or tip");
+const partInvoice = {
+  ...invoice,
+  payment_status: "part_paid",
+  payment_mode: "cash",
+  paid_total: "300.00",
+  balance_due: "335.00",
+  payments: [splitLines[0]],
+};
+if (!buildBillText(bare, partInvoice).includes("Paid: Cash ₹300\nBalance due ₹335\nThank you."))
+  failures.push("a part-paid bill should end 'Paid: Cash ₹300 / Balance due ₹335'");
+const oneLine = buildBillText(bare, {
+  ...invoice,
+  payments: [{ mode: "upi", amount: "283.50", cash_received: null, change_given: "0.00" }],
+});
+if (!oneLine.includes("Payment: Paid by UPI\nThank you.")) failures.push("a single payment line keeps 'Paid by UPI'");
+
 if (failures.length) {
   console.error("check_bill_text FAILED:\n" + failures.join("\n\n"));
   process.exit(1);

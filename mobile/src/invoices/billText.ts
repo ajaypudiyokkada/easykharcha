@@ -27,6 +27,14 @@ export type BillInvoice = {
   /** Step P2: shown as "Paid ₹X · Balance due ₹Y" while part paid. Never the tip. */
   paid_total?: string;
   balance_due?: string;
+  /** Step P1: the payment lines. The printed bill may say what was received and the change; the
+   * WhatsApp text never does. A tip is never part of a bill. */
+  payments?: {
+    mode: string;
+    amount: string;
+    cash_received?: string | null;
+    change_given?: string;
+  }[];
   lines: {
     name: string;
     quantity: string | null;
@@ -66,14 +74,45 @@ const MODE_WORDS: Record<string, string> = {
   bank_transfer: 'bank transfer',
 };
 
-/** "Payment: Paid by UPI" or "Payment: Unpaid". */
-function paymentLine(invoice: BillInvoice): string {
-  if (invoice.payment_status === 'part_paid') {
-    return `Payment: Paid ${money(invoice.paid_total ?? '0')} · Balance due ${money(invoice.balance_due ?? '0')}`;
+const LIST_MODE_WORDS: Record<string, string> = {
+  cash: 'Cash',
+  upi: 'UPI',
+  card: 'Card',
+  bank_transfer: 'Bank transfer',
+};
+
+/** " (received ₹500, change ₹200)" for a line that noted what was received. */
+function receivedNote(line: { cash_received?: string | null; change_given?: string }): string {
+  if (line.cash_received === null || line.cash_received === undefined) return '';
+  return ` (received ${money(line.cash_received)}, change ${money(line.change_given ?? '0')})`;
+}
+
+/** How the bill was paid: "Payment: Paid by UPI" for one line, "Paid: Cash ₹300, UPI ₹335" for
+ * several, "Payment: Unpaid", and "Balance due ₹X" on a part-paid bill. `withReceived` (the printed bill
+ * only) adds "(received ₹500, change ₹200)". Never the word "split", never the tip. */
+function paymentLines(invoice: BillInvoice, withReceived = false): string[] {
+  if (invoice.payment_status === 'unpaid') return ['Payment: Unpaid'];
+  const partPaid = invoice.payment_status === 'part_paid';
+  const due = partPaid ? [`Balance due ${money(invoice.balance_due ?? '0')}`] : [];
+  const lines = invoice.payments ?? [];
+  if (lines.length === 0) {
+    const word = MODE_WORDS[invoice.payment_mode];
+    return [word ? `Payment: Paid by ${word}` : 'Payment: Paid', ...due];
   }
-  if (invoice.payment_status !== 'paid') return 'Payment: Unpaid';
-  const word = MODE_WORDS[invoice.payment_mode];
-  return word ? `Payment: Paid by ${word}` : 'Payment: Paid';
+  if (lines.length === 1 && !partPaid) {
+    const only = lines[0];
+    const word = MODE_WORDS[only.mode];
+    return [
+      (word ? `Payment: Paid by ${word}` : 'Payment: Paid') +
+        (withReceived ? receivedNote(only) : ''),
+    ];
+  }
+  const parts = lines.map(
+    (line) =>
+      `${LIST_MODE_WORDS[line.mode] ?? line.mode} ${money(line.amount)}` +
+      (withReceived ? receivedNote(line) : ''),
+  );
+  return [`Paid: ${parts.join(', ')}`, ...due];
 }
 
 /** The order/token line, wrapped for a narrow receipt when a width is given. */
@@ -155,7 +194,7 @@ function buildGstBillLines(business: BillBusiness, invoice: BillInvoice): string
   if (invoice.document_type === 'bill_of_supply') {
     lines.push(invoice.legal_note || g.compositionNote);
   }
-  lines.push(paymentLine(invoice));
+  lines.push(...paymentLines(invoice));
   lines.push('Thank you.');
   return lines;
 }
@@ -177,7 +216,7 @@ export function buildBillLines(business: BillBusiness, invoice: BillInvoice): st
     lines.push(`${taxLabel(invoice)}: ${money(invoice.tax_amount)}`);
   }
   lines.push(`Total: ${money(invoice.total)}`);
-  lines.push(paymentLine(invoice));
+  lines.push(...paymentLines(invoice));
   lines.push('Thank you.');
   return lines;
 }
@@ -195,7 +234,7 @@ export type BillDocument = {
   rows: { name: string; quantity: string; rate: string; amount: string }[];
   totals: { label: string; value: string; strong?: boolean }[];
   notes: string[];
-  payment: string;
+  payment: string[];
 };
 
 export function buildBillDocument(business: BillBusiness, invoice: BillInvoice): BillDocument {
@@ -236,7 +275,7 @@ export function buildBillDocument(business: BillBusiness, invoice: BillInvoice):
     rows,
     totals,
     notes,
-    payment: paymentLine(invoice),
+    payment: paymentLines(invoice, true),
   };
 }
 
@@ -299,7 +338,9 @@ export function buildReceiptLines(
   }
   lines.push(leftRight('TOTAL', money(invoice.total), width));
   lines.push(rule);
-  for (const row of wrap(paymentLine(invoice), width)) lines.push(row);
+  for (const text of paymentLines(invoice, true)) {
+    for (const row of wrap(text, width)) lines.push(row);
+  }
   lines.push(center('Thank you.', width));
   return lines;
 }
@@ -341,7 +382,9 @@ function buildGstReceiptLines(
   if (invoice.document_type === 'bill_of_supply') {
     for (const row of wrap(invoice.legal_note || g.compositionNote, width)) lines.push(row);
   }
-  for (const row of wrap(paymentLine(invoice), width)) lines.push(row);
+  for (const text of paymentLines(invoice, true)) {
+    for (const row of wrap(text, width)) lines.push(row);
+  }
   lines.push(center('Thank you.', width));
   return lines;
 }

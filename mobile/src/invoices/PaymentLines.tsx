@@ -16,6 +16,7 @@ import {
   isFullyPaid,
   linePaise,
   paidPaise,
+  paise,
   PAYER_MAX,
   QUICK_NOTES,
   quickReceived,
@@ -80,7 +81,9 @@ export function PaymentLines({
     patchLine(line.key, {
       mode,
       proofId: mode === 'cash' ? null : line.proofId,
-      received: mode === 'cash' ? line.received : '',
+      // The amount received is kept while the mode stays the same; a real change of mode clears
+      // it unless the new mode is cash.
+      received: mode === line.mode || mode === 'cash' ? line.received : '',
     });
   }
 
@@ -184,6 +187,17 @@ export function PaymentLines({
               </View>
             ) : null}
 
+            {line.mode !== 'cash' && line.mode !== '' && change > 0 ? (
+              <View style={styles.stack}>
+                <Body style={styles.change} accessibilityLiveRegion="polite">
+                  {sp.changeToReturn(formatPaise(change))}
+                </Body>
+                <Small style={styles.muted}>
+                  {sp.changeFromDrawer(formatPaise(paise(line.received)))}
+                </Small>
+              </View>
+            ) : null}
+
             {proofRequired && line.mode !== '' && line.mode !== 'cash' ? (
               <ProofField
                 proofId={line.proofId}
@@ -220,10 +234,10 @@ export function PaymentLines({
             <Chip
               key={n}
               label={String(n)}
-              active={value.lines.length === n && value.lines[0]?.payer === 'Person 1'}
+              active={value.lines.length === n && value.lines[0]?.payer === sp.personN(1)}
               accessibilityLabel={`${sp.splitEqually} ${sp.splitPeople(n)}`}
               onPress={() => {
-                onChange({ ...splitEqually(totalPaise, n), tip: value.tip });
+                onChange({ ...splitEqually(totalPaise, n, sp.personN), tip: value.tip });
                 setSplitOpen(false);
               }}
             />
