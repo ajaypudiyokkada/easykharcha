@@ -163,6 +163,19 @@ export default function Sales() {
           </View>
         ) : null}
 
+        {data && Number(data.summary.cash_kept ?? 0) + Number(data.summary.tips_total ?? 0) > 0 ? (
+          <View style={styles.statRow}>
+            <Card style={styles.statCard}>
+              <Small style={styles.statLabel}>{s.cashKept}</Small>
+              <Heading level={3}>{formatRupees(data.summary.cash_kept ?? '0')}</Heading>
+            </Card>
+            <Card style={styles.statCard}>
+              <Small style={styles.statLabel}>{s.tipsNotRevenue}</Small>
+              <Heading level={3}>{formatRupees(data.summary.tips_total ?? '0')}</Heading>
+            </Card>
+          </View>
+        ) : null}
+
         {canRecord ? (
           <Button
             label={s.recordSales}

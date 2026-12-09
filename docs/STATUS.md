@@ -1199,3 +1199,6 @@ Settings > Printing: Kitchen slip 58/80 mm (default 80), Bill 58/80 mm or A5/A4 
 F3 fix: rolls now lay out at 32 characters per line (58 mm) and 48 (80 mm) with the same 9.4px type; kitchen items 12px (token 48px); previews drawn at the same characters per line.
 
 Floor fix: order cards on Floor are plain content (the status pill and card no longer open the invoice); only Delivered/Handed over and Undo can be tapped.
+
+## P1: Payment lines
+A paid invoice now has payment lines (`InvoicePayment`): mode, amount, cash received/change, payer, proof; the lines add up to the total. Tip kept out of total/tax/bill. Take payment and Create invoice show one card per line (split equally, extra as tip or cash back); invoice detail lists the lines; Sales shows Cash kept and Tips (not revenue). Migrations invoices 0009 (schema) and 0010 (one line for every old paid invoice). Legacy `payment_mode`/`proof` columns are no longer written (the API derives the mode). Tests: `invoices.test_payment_lines`, `npm run check:payment-lines`.

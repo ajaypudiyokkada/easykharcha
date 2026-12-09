@@ -25,6 +25,16 @@ import { newIdempotencyKey, type InvoiceLineDraft } from '../../src/invoices/dra
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
 import { formatPaise, invoiceTotals, paiseToDecimal, parseScaled } from '../../src/invoices/money';
 import { modeLabel, PaymentPicker, type PaymentValue } from '../../src/invoices/PaymentPicker';
+import {
+  hasSplitErrors,
+  isFullyPaid,
+  linesSummary,
+  paymentBody,
+  startSplit,
+  validateSplit,
+  type SplitErrors,
+  type SplitPayment,
+} from '../../src/invoices/splitPayment';
 import { bodySignature, refusalMessage } from '../../src/invoices/refusal';
 import { normaliseIndianMobile, quantityMilli, ratePaise } from '../../src/invoices/validate';
 import { useSlipPrinter } from '../../src/orders/useSlipPrinter';
@@ -104,6 +114,10 @@ export default function NewOrder() {
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
   const [payment, setPayment] = useState<PaymentValue>(START_PAYMENT);
+  // Step P1: the payment lines (split payment, cash received, tip). Reset when the bill total changes.
+  const [split, setSplit] = useState<SplitPayment>(() => startSplit(0));
+  const [splitTotal, setSplitTotal] = useState(0);
+  const [splitErrors, setSplitErrors] = useState<SplitErrors>({ lines: {} });
   const [stage, setStage] = useState<Stage>({ kind: 'form' });
   const [errors, setErrors] = useState<Errors>(NO_ERRORS);
   const [sellItems, setSellItems] = useState<SellItem[] | null>(null);
@@ -334,12 +348,18 @@ export default function NewOrder() {
   function validatePayment(): Errors {
     const next: Errors = { rows: {} };
     if (normaliseIndianMobile(phone) === null) next.phone = inv.errors.phone;
-    if (payment.mode === '') next.mode = inv.payment.modeRequired;
-    else if (requireProof && payment.mode !== 'cash' && payment.proofId === null) {
-      next.proof = inv.payment.proofRequired;
-    }
     return next;
   }
+
+  const splitWords = {
+    modeRequired: inv.payment.modeRequired,
+    amountRequired: inv.payment.split.errors.amountRequired,
+    receivedLess: inv.payment.split.errors.receivedLess,
+    proofRequired: inv.payment.proofRequired,
+    payerTooLong: inv.payment.split.errors.payerTooLong,
+    stillToPay: (p: number) => inv.payment.split.stillToPay(formatPaise(p)),
+    extraPaid: (p: number) => inv.payment.split.extraTitle(formatPaise(p)),
+  };
 
   const hasErrors = (e: Errors) =>
     Boolean(e.lines || e.phone || e.mode || e.proof || Object.keys(e.rows).length > 0);
@@ -348,6 +368,11 @@ export default function NewOrder() {
     const found = validateItems();
     setErrors(found);
     if (hasErrors(found)) return;
+    if (splitTotal !== totals.total) {
+      setSplit(startSplit(totals.total));
+      setSplitTotal(totals.total);
+      setSplitErrors({ lines: {} });
+    }
     setStage({ kind: 'payment' });
   }
 
@@ -387,7 +412,9 @@ export default function NewOrder() {
     if (savingRef.current) return;
     const found = validatePayment();
     setErrors(found);
-    if (hasErrors(found)) return;
+    const foundSplit = validateSplit(totals.total, split, requireProof, splitWords);
+    setSplitErrors(foundSplit);
+    if (hasErrors(found) || hasSplitErrors(foundSplit)) return;
     savingRef.current = true;
     setSaving(true);
     setFailedText(null);
@@ -412,12 +439,7 @@ export default function NewOrder() {
         subtotal: paiseToDecimal(totals.subtotal),
         tax_amount: paiseToDecimal(totals.tax),
         total: paiseToDecimal(totals.total),
-        payment: {
-          mode: payment.mode,
-          ...(payment.mode !== 'cash' && payment.proofId !== null
-            ? { proof_id: payment.proofId }
-            : {}),
-        },
+        payment: paymentBody(split),
       };
       // A retry of the same body reuses the key (so a lost reply can never make a second order); a
       // body changed after a refusal gets a new key.
@@ -457,8 +479,11 @@ export default function NewOrder() {
       } else {
         const message = refusalMessage(err, s.refusalPrefix);
         if (message) {
-          if (err instanceof ApiError && err.fieldErrors?.proof_id && payment.proofId !== null) {
-            setPayment((p) => ({ ...p, proofId: null }));
+          if (err instanceof ApiError && err.fieldErrors?.proof_id) {
+            setSplit((current) => ({
+              ...current,
+              lines: current.lines.map((line) => ({ ...line, proofId: null })),
+            }));
           }
           refusedSig.current = sentSig;
           setRefusal(message);
@@ -483,6 +508,9 @@ export default function NewOrder() {
     setPhone('');
     setName('');
     setPayment(START_PAYMENT);
+    setSplit(startSplit(0));
+    setSplitTotal(0);
+    setSplitErrors({ lines: {} });
     setErrors(NO_ERRORS);
     setFailedText(null);
     setRefusal(null);
@@ -587,16 +615,27 @@ export default function NewOrder() {
               value={payment}
               onChange={(next) => {
                 setPayment(next);
-                setErrors((e) => ({ ...e, mode: undefined, proof: undefined }));
                 touch();
               }}
-              modeError={errors.mode}
-              proofError={errors.proof}
               proofRequired={requireProof}
+              split={{
+                totalPaise: totals.total,
+                value: split,
+                errors: splitErrors,
+                onChange: (next) => {
+                  setSplit(next);
+                  setSplitErrors({ lines: {} });
+                  touch();
+                },
+              }}
             />
-            {payment.mode !== '' ? (
+            {split.lines.every((line) => line.mode !== '') && split.lines.length > 1 ? (
               <Small style={styles.muted}>
-                {inv.payment.reviewPaid(modeLabel(payment.mode), payment.proofId !== null)}
+                {linesSummary(
+                  split.lines.map((line) => ({ mode: line.mode, amount: line.amount })),
+                  modeLabel,
+                  formatPaise,
+                )}
               </Small>
             ) : null}
           </View>
@@ -619,7 +658,7 @@ export default function NewOrder() {
             label={saving ? s.placing : s.place}
             variant="primary"
             onPress={placeOrder}
-            disabled={saving}
+            disabled={saving || !isFullyPaid(totals.total, split)}
           />
           <Button
             label={s.back}

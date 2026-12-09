@@ -201,7 +201,9 @@ class OrderFlowTests(Base):
         self.assertEqual((cash.status_code, cash.json()["token_display"]), (201, "T-001"))
         upi = self.place(payment={"mode": "upi"})
         self.assertEqual((upi.status_code, upi.json()["token_display"]), (201, "T-002"))
-        self.assertEqual(Order.objects.get(id=upi.json()["order_id"]).invoice.payment_mode, "upi")
+        self.assertEqual(
+            Order.objects.get(id=upi.json()["order_id"]).invoice.payments.get().mode, "upi"
+        )
         unpaid = self.order_body()
         del unpaid["payment"]
         self.assertEqual(

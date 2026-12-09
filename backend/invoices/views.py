@@ -25,7 +25,7 @@ from .models import (
     StoredImage,
     StoredImageKind,
 )
-from .payment import attach_proof, mark_paid, mark_unpaid
+from .payment import attach_proof, first_proof, mark_paid, mark_unpaid
 from .serializers import GST_FIELDS, InvoiceSerializer, InvoiceSettingsSerializer
 from .service import COMPOSITION_NOTE, create_invoice, void_invoice
 
@@ -41,8 +41,8 @@ class InvoiceListCreateView(APIView):
         require_permission(business, request.user, "sales.create")
         qs = (
             Invoice.objects.filter(business=business)
-            .select_related("business", "proof", "invoice_import__image", "order")
-            .prefetch_related("lines", "order__tokens")
+            .select_related("business", "invoice_import__image", "order")
+            .prefetch_related("lines", "order__tokens", "payments__proof")
         )
         params = request.query_params
         if params.get("source"):
@@ -196,9 +196,14 @@ class InvoiceProofView(APIView):
         business = get_object_or_404(Business, id=business_id)
         require_permission(business, request.user, "sales.create")
         invoice = get_object_or_404(
-            Invoice.objects.select_related("proof"), id=iid, business=business
+            Invoice.objects.prefetch_related("payments__proof"), id=iid, business=business
         )
-        proof = invoice.proof
+        wanted = request.query_params.get("payment")
+        if wanted:
+            line = next((p for p in invoice.payments.all() if str(p.id) == wanted), None)
+            proof = line.proof if line is not None else None
+        else:
+            proof = first_proof(invoice)
         if proof is None:
             raise ProofNotAvailable()
         if proof.removed_at is not None:
@@ -217,7 +222,9 @@ class InvoiceProofView(APIView):
         business = get_object_or_404(Business, id=business_id)
         require_permission(business, request.user, "sales.create")
         invoice = get_object_or_404(
-            Invoice.objects.select_related("business", "proof"), id=iid, business=business
+            Invoice.objects.select_related("business").prefetch_related("payments__proof"),
+            id=iid,
+            business=business,
         )
         updated = attach_proof(
             invoice=invoice, user=request.user, proof_id=request.data.get("proof_id")
@@ -232,7 +239,9 @@ class InvoiceMarkPaidView(APIView):
         business = get_object_or_404(Business, id=business_id)
         require_permission(business, request.user, "sales.create")
         invoice = get_object_or_404(
-            Invoice.objects.select_related("business", "proof"), id=iid, business=business
+            Invoice.objects.select_related("business").prefetch_related("payments__proof"),
+            id=iid,
+            business=business,
         )
         paid, _changed = mark_paid(invoice=invoice, user=request.user, raw=request.data)
         return Response(InvoiceSerializer(paid).data)
@@ -247,7 +256,9 @@ class InvoiceMarkUnpaidView(APIView):
         business = get_object_or_404(Business, id=business_id)
         require_permission(business, request.user, "sales.delete")
         invoice = get_object_or_404(
-            Invoice.objects.select_related("business", "proof"), id=iid, business=business
+            Invoice.objects.select_related("business").prefetch_related("payments__proof"),
+            id=iid,
+            business=business,
         )
         unpaid, _changed = mark_unpaid(invoice=invoice, user=request.user)
         return Response(InvoiceSerializer(unpaid).data)

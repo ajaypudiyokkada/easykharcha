@@ -10,6 +10,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
 import type { PaymentModeKey } from '../api/invoices';
+import type { SplitPayment } from './splitPayment';
 
 const MODES: string[] = ['cash', 'upi', 'card', 'bank_transfer'];
 
@@ -36,6 +37,10 @@ export type InvoiceDraft = {
   paid: boolean;
   mode: PaymentModeKey | '';
   proofId: number | null;
+  /** Step P1: the payment lines of a Paid bill, and the bill total they were made for (a changed
+   * total starts them again). Drafts saved before this have none. */
+  split?: SplitPayment | null;
+  splitTotal?: number;
 };
 
 export function newIdempotencyKey(): string {
@@ -56,6 +61,8 @@ export function emptyDraft(date: string): InvoiceDraft {
     paid: false,
     mode: '',
     proofId: null,
+    split: null,
+    splitTotal: 0,
   };
 }
 
@@ -84,6 +91,15 @@ async function removeItem(key: string): Promise<void> {
     return;
   }
   await SecureStore.deleteItemAsync(key);
+}
+
+function isSplit(value: unknown): value is SplitPayment {
+  const v = value as SplitPayment | null | undefined;
+  return (
+    !!v &&
+    Array.isArray(v.lines) &&
+    v.lines.every((l) => typeof l?.key === 'string' && typeof l.amount === 'string')
+  );
 }
 
 function isDraft(value: unknown): value is InvoiceDraft {
@@ -119,6 +135,8 @@ export const invoiceDraftStorage = {
             paid: parsed.paid === true,
             mode: MODES.includes(parsed.mode) ? parsed.mode : '',
             proofId: typeof parsed.proofId === 'number' ? parsed.proofId : null,
+            split: isSplit(parsed.split) ? parsed.split : null,
+            splitTotal: typeof parsed.splitTotal === 'number' ? parsed.splitTotal : 0,
           }
         : null;
     } catch {

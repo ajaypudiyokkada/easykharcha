@@ -1,14 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { ApiError } from '../api/client';
 import type { PaymentModeKey } from '../api/invoices';
-import { useAuth } from '../auth/AuthContext';
-import { pickFiles } from '../forms/filePicker';
-import { resizeImageForUpload, validateImageType } from '../forms/menuFileValidation';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
-import { Banner, Body, Button, Small } from '../ui';
+import { Small } from '../ui';
+import { PaymentLines } from './PaymentLines';
+import type { SplitErrors, SplitPayment } from './splitPayment';
+import { ProofField } from './ProofField';
 
 const s = strings.invoice.payment;
 
@@ -23,7 +22,9 @@ export type PaymentValue = {
 
 export const UNPAID: PaymentValue = { paid: false, mode: '', proofId: null };
 
+/** "Cash", "UPI"..., and "Split" for a bill paid in more than one way. */
 export function modeLabel(mode: string): string {
+  if (mode === 'split') return s.split.detail.mixed;
   return s.modes[mode as PaymentModeKey] ?? mode;
 }
 
@@ -36,12 +37,21 @@ type Props = {
   proofError?: string;
   /** The Owner's require_payment_proof setting: only changes the label; the server enforces it. */
   proofRequired?: boolean;
+  /** Step P1: when given, "Paid" shows one card per payment line (split payment, cash received and
+   * change, tip) instead of a single mode. The other places that mark a bill paid keep the single
+   * mode. */
+  split?: {
+    totalPaise: number;
+    value: SplitPayment;
+    onChange: (next: SplitPayment) => void;
+    errors?: SplitErrors;
+  };
 };
 
-/** Payment status chips (optional), mode chips, and, for any non-cash mode, the proof photo: take or
- * choose a photo, upload it right away, show a thumbnail with Replace / Remove. Shared by the Create
- * invoice form and the "Mark as paid" sheet so the two can't drift apart. Switching to Cash or Unpaid
- * clears the chosen proof. */
+/** Payment status chips (optional), then either the payment lines (with `split`) or one mode chip row
+ * and, for any non-cash mode, the proof photo. Shared by the New order / Create invoice forms and the
+ * "Mark as paid" sheet so the places can't drift apart. Switching to Cash or Unpaid clears the chosen
+ * proof. */
 export function PaymentPicker({
   value,
   onChange,
@@ -49,101 +59,21 @@ export function PaymentPicker({
   modeError,
   proofError,
   proofRequired,
+  split,
 }: Props) {
-  const { authedFetch, businesses } = useAuth();
-  const businessId = businesses[0]?.id;
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [duplicate, setDuplicate] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const uploadingRef = useRef(false);
-
   // The proof section exists only while the Owner's require_payment_proof setting is ON. While the
   // setting loads, or if it failed to load, it counts as OFF and nothing blocks continuing.
   const needsProof =
     proofRequired === true && value.paid && value.mode !== '' && value.mode !== 'cash';
 
-  // Drop the local thumbnail as soon as the proof is gone (removed, or cleared by a mode change).
-  useEffect(() => {
-    if (value.proofId === null && previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      setPreviewUrl(null);
-      setDuplicate(false);
-    }
-  }, [value.proofId, previewUrl]);
-
-  useEffect(
-    () => () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    },
-    // Only on unmount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
   function choosePaid(paid: boolean) {
-    setUploadError(null);
     onChange(paid ? { ...value, paid: true } : UNPAID);
   }
 
   function chooseMode(mode: PaymentModeKey) {
-    setUploadError(null);
     // Cash needs no proof, so a photo chosen under another mode is dropped.
     onChange({ paid: true, mode, proofId: mode === 'cash' ? null : value.proofId });
   }
-
-  async function pick(camera: boolean) {
-    if (uploadingRef.current || !businessId) return;
-    const files = await pickFiles({
-      accept: 'image/jpeg,image/png,image/webp',
-      capture: camera ? 'environment' : undefined,
-    });
-    const file = files[0];
-    if (!file) return;
-    setUploadError(null);
-    if (validateImageType(file)) {
-      setUploadError(s.wrongType);
-      return;
-    }
-    uploadingRef.current = true;
-    setUploading(true);
-    try {
-      const resized = await resizeImageForUpload(file);
-      const form = new FormData();
-      form.append('image', resized, resized.name);
-      const response = await authedFetch<{ proof_id: number; proof_already_used: boolean }>(
-        `/businesses/${businessId}/payment-proofs/`,
-        { method: 'POST', body: form },
-      );
-      setPreviewUrl((old) => {
-        if (old) URL.revokeObjectURL(old);
-        return URL.createObjectURL(resized);
-      });
-      setDuplicate(response.proof_already_used);
-      onChange({ ...value, paid: true, proofId: response.proof_id });
-    } catch (err) {
-      // The server's own message for a wrong type or a too-big photo; anything else is generic.
-      if (
-        err instanceof ApiError &&
-        err.status === 400 &&
-        (err.code === 'INVALID_IMAGE' || err.code === 'IMAGE_TOO_LARGE')
-      ) {
-        setUploadError(err.message);
-      } else {
-        setUploadError(s.uploadFailed);
-      }
-    } finally {
-      uploadingRef.current = false;
-      setUploading(false);
-    }
-  }
-
-  function removeProof() {
-    setUploadError(null);
-    onChange({ ...value, proofId: null });
-  }
-
-  const shownError = uploadError ?? proofError;
 
   return (
     <View style={styles.stack}>
@@ -154,7 +84,17 @@ export function PaymentPicker({
         </View>
       ) : null}
 
-      {value.paid ? (
+      {value.paid && split ? (
+        <PaymentLines
+          totalPaise={split.totalPaise}
+          value={split.value}
+          onChange={split.onChange}
+          errors={split.errors}
+          proofRequired={proofRequired}
+        />
+      ) : null}
+
+      {value.paid && !split ? (
         <View style={styles.stack}>
           <Small style={styles.label}>{s.modeLabel}</Small>
           <View style={styles.chips}>
@@ -171,70 +111,13 @@ export function PaymentPicker({
         </View>
       ) : null}
 
-      {needsProof ? (
-        <View style={styles.stack}>
-          <Small style={styles.label}>{proofRequired ? s.proofLabelRequired : s.proofLabel}</Small>
-          {value.proofId === null ? (
-            <View style={styles.buttons}>
-              <View style={styles.flex}>
-                <Button
-                  label={s.takePhoto}
-                  variant="secondary"
-                  onPress={() => pick(true)}
-                  disabled={uploading}
-                />
-              </View>
-              <View style={styles.flex}>
-                <Button
-                  label={s.choosePhoto}
-                  variant="secondary"
-                  onPress={() => pick(false)}
-                  disabled={uploading}
-                />
-              </View>
-            </View>
-          ) : (
-            <View style={styles.proofRow}>
-              {previewUrl
-                ? React.createElement('img', {
-                    src: previewUrl,
-                    alt: s.thumbAlt,
-                    style: {
-                      width: 96,
-                      height: 96,
-                      objectFit: 'cover',
-                      borderRadius: radii.md,
-                      border: `2px solid ${colours.mint}`,
-                    },
-                  })
-                : null}
-              <View style={styles.flex}>
-                <Body style={styles.label}>{s.attached}</Body>
-                <View style={styles.buttons}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => pick(false)}
-                    disabled={uploading}
-                    style={styles.link}
-                  >
-                    <Small style={styles.linkText}>{s.replace}</Small>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={removeProof}
-                    disabled={uploading}
-                    style={styles.link}
-                  >
-                    <Small style={styles.removeText}>{s.remove}</Small>
-                  </Pressable>
-                </View>
-              </View>
-            </View>
-          )}
-          {uploading ? <Small style={styles.muted}>{s.uploading}</Small> : null}
-          {shownError ? <Small style={styles.error}>{shownError}</Small> : null}
-          {duplicate ? <Banner kind="warning">{s.duplicate}</Banner> : null}
-        </View>
+      {needsProof && !split ? (
+        <ProofField
+          proofId={value.proofId}
+          onChange={(proofId) => onChange({ ...value, paid: true, proofId })}
+          label={proofRequired ? s.proofLabelRequired : s.proofLabel}
+          error={proofError}
+        />
       ) : null}
     </View>
   );
@@ -255,7 +138,6 @@ function Chip({ label, active, onPress }: { label: string; active: boolean; onPr
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.sm },
-  flex: { flex: 1, minWidth: 0 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: {
     minHeight: 44,
@@ -268,11 +150,5 @@ const styles = StyleSheet.create({
   chipText: { color: colours.text, fontFamily: fonts.bodyExtraBold },
   chipTextActive: { color: colours.card, fontFamily: fonts.bodyExtraBold },
   label: { fontFamily: fonts.bodyExtraBold, color: colours.text },
-  muted: { color: colours.muted },
   error: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
-  buttons: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
-  proofRow: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
-  link: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
-  linkText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
-  removeText: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
 });

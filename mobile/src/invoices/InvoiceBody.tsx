@@ -9,6 +9,7 @@ import { Banner, Body, Small } from '../ui';
 import { billDate } from './billText';
 import { formatPaise, parseScaled } from './money';
 import { modeLabel } from './PaymentPicker';
+import { paise as typedPaise } from './splitPayment';
 import { ProofViewer } from './ProofViewer';
 import { PhotoModal, usePhotoUrl } from './usePhotoUrl';
 import { formatPhone } from './validate';
@@ -124,6 +125,43 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
             {invoice.proof_removed ? <Small style={styles.muted}>{pay.proofRemoved}</Small> : null}
           </View>
         </View>
+        {paid && (invoice.payments?.length ?? 0) > 0 ? (
+          <View style={styles.info}>
+            <Small style={styles.muted}>{pay.split.detail.heading}</Small>
+            {(invoice.payments ?? []).map((line) => (
+              <View key={line.id} style={styles.payLine}>
+                <View style={styles.flex}>
+                  <Body style={styles.title}>
+                    {modeLabel(line.mode)}
+                    {line.payer_name ? ` · ${line.payer_name}` : ''}
+                  </Body>
+                  {line.cash_received !== null ? (
+                    <Small style={styles.muted}>
+                      {pay.split.detail.received(
+                        formatPaise(typedPaise(line.cash_received)),
+                        formatPaise(typedPaise(line.change_given)),
+                      )}
+                    </Small>
+                  ) : null}
+                </View>
+                <Body style={styles.title}>{formatPaise(typedPaise(line.amount))}</Body>
+              </View>
+            ))}
+            {typedPaise(invoice.tip_amount ?? '0') > 0 ? (
+              <View style={styles.payLine}>
+                <View style={styles.flex}>
+                  <Body style={styles.title}>
+                    {pay.split.detail.tip(
+                      formatPaise(typedPaise(invoice.tip_amount ?? '0')),
+                      modeLabel(invoice.tip_mode ?? ''),
+                    )}
+                  </Body>
+                  <Small style={styles.muted}>{pay.split.detail.tipNote}</Small>
+                </View>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
       </View>
       <ProofViewer invoiceId={invoice.id} visible={proofOpen} onClose={() => setProofOpen(false)} />
 
@@ -318,6 +356,12 @@ const styles = StyleSheet.create({
   },
   photoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 64 },
   payRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexWrap: 'wrap' },
+  payLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
   pill: {
     minHeight: 28,
     justifyContent: 'center',
