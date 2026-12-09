@@ -25,6 +25,8 @@ class InvoiceStatus(models.TextChoices):
 class PaymentStatus(models.TextChoices):
     UNPAID = "unpaid", "Unpaid"
     PAID = "paid", "Paid"
+    # Step P2: some payment lines, adding up to less than the total (the rest is a balance due).
+    PART_PAID = "part_paid", "Part paid"
 
 
 class PaymentMode(models.TextChoices):
@@ -242,9 +244,16 @@ class InvoicePayment(models.Model):
         blank=True,
         related_name="invoice_payments_created",
     )
+    # Step P2: sent by Record payment so a retry of the same attempt never adds a second line.
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
         ordering = ("id",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=["invoice", "idempotency_key"], name="unique_payment_line_key"
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.mode} {self.amount} on {self.invoice_id}"

@@ -2,8 +2,10 @@
 (those read Sale rows, which payment never writes).
 
 Step P1: a paid invoice has payment LINES (InvoicePayment): one or more, each with a mode, the amount
-it pays of the bill, and optionally who paid and (cash) how much was handed over. The lines add up to
-the invoice total exactly. A tip may ride along; it is never part of the total, the tax, the numbering
+it pays of the bill, and optionally who paid and (cash) how much was handed over. Step P2: the lines may
+add up to LESS than the total (Part paid: the rest is a balance due, which needs the customer's name
+and phone) and never to more; more lines can be added later with `record_payment`. Fully paid means
+the lines equal the total. A tip may ride along; it is never part of the total, the tax, the numbering
 or the printed bill. The old single mode is still accepted as a body (`{"mode", "proof_id"}`: one line
 for the whole total), so older clients keep working. The legacy `Invoice.payment_mode` and
 `Invoice.proof` columns are no longer written.
@@ -15,7 +17,7 @@ failed save claims nothing."""
 
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from audit.log import log_action
@@ -96,15 +98,15 @@ def _parse_line(business: Business, raw, number: int, many: bool, errors: dict) 
 
     received = None
     if raw.get("cash_received") not in (None, ""):
-        if mode != PaymentMode.CASH:
-            fail("cash_received", "Only a cash payment has cash received.")
-            return None
+        # "Received" is what was handed over or paid on this line. Any extra over the amount is change
+        # given back in cash from the drawer, whatever the mode (a UPI line may be paid 700 for a 635
+        # bill: received 700, amount 635, change 65).
         received = _money(raw.get("cash_received"))
         if received is None:
-            fail("cash_received", "Enter the cash received.")
+            fail("cash_received", "Enter the amount received.")
             return None
         if amount is not None and received < amount:
-            fail("cash_received", "Cash received can't be less than the amount.")
+            fail("cash_received", "The amount received can't be less than the amount.")
             return None
 
     proof_id = raw.get("proof_id")
@@ -208,15 +210,67 @@ def paid_fields(business: Business, user, payment: dict) -> dict:
     }
 
 
-def write_payment_lines(*, invoice: Invoice, business: Business, user, payment: dict) -> None:
-    """Creates the lines (and the tip) for a paid invoice. Call inside the transaction that creates
-    or pays the invoice: a refusal rolls everything back. The lines must add up to the total exactly."""
+def paid_total(invoice: Invoice) -> Decimal:
+    return sum((p.amount for p in invoice.payments.all()), ZERO)
+
+
+def balance_due(invoice: Invoice) -> Decimal:
+    """What is still owed. A void invoice owes nothing (its lines are kept for the record)."""
+    if invoice.status == InvoiceStatus.VOID:
+        return ZERO
+    return max(invoice.total - paid_total(invoice), ZERO)
+
+
+def _set_status_from_lines(invoice: Invoice, user) -> None:
+    """Paid when the lines equal the total, Part paid when they are less (and there is at least
+    one), Unpaid when there are none. Saves the status fields."""
+    paid = paid_total(invoice)
+    if paid >= invoice.total:
+        invoice.payment_status = PaymentStatus.PAID
+        if invoice.paid_at is None:
+            invoice.paid_at = timezone.now()
+            invoice.paid_by = user
+    elif paid > ZERO:
+        invoice.payment_status = PaymentStatus.PART_PAID
+        invoice.paid_at = None
+        invoice.paid_by = None
+    else:
+        invoice.payment_status = PaymentStatus.UNPAID
+        invoice.paid_at = None
+        invoice.paid_by = None
+    invoice.save(update_fields=["payment_status", "paid_at", "paid_by"])
+
+
+def _check_balance_needs_customer(invoice: Invoice) -> None:
+    missing = {}
+    if not invoice.customer_name.strip():
+        missing["customer_name"] = "Add the customer's name for a balance due."
+    if not invoice.customer_phone:
+        missing["customer_phone"] = "Add the customer's phone for a balance due."
+    if missing:
+        raise InvoiceValidationError(missing)
+
+
+def write_payment_lines(
+    *, invoice: Invoice, business: Business, user, payment: dict, allow_balance: bool = True
+) -> None:
+    """Creates the lines (and the tip) for a new invoice. Call inside the transaction that creates
+    the invoice: a refusal rolls everything back. The lines may be less than the total (a balance due,
+    which needs the customer's name and phone) but never more. A prepaid order passes
+    `allow_balance=False`: it must be paid in full."""
     lines = payment["lines"]
     amounts = [line["amount"] if line["amount"] is not None else invoice.total for line in lines]
-    if sum(amounts, ZERO) != invoice.total:
+    paid = sum(amounts, ZERO)
+    if paid > invoice.total:
         raise InvoiceValidationError(
-            {"payments": f"The payments must add up to the bill total of ₹{invoice.total}."}
+            {"payments": f"The payments can't be more than the bill total of ₹{invoice.total}."}
         )
+    if paid < invoice.total:
+        if not allow_balance:
+            raise InvoiceValidationError(
+                {"payments": f"The payments must add up to the bill total of ₹{invoice.total}."}
+            )
+        _check_balance_needs_customer(invoice)
     for line, amount in zip(lines, amounts, strict=True):
         proof = claim_proof(business, line["proof_id"]) if line["proof_id"] else None
         received = line["cash_received"]
@@ -236,6 +290,7 @@ def write_payment_lines(*, invoice: Invoice, business: Business, user, payment: 
         invoice.tip_amount = tip["amount"]
         invoice.tip_mode = tip["mode"]
         invoice.save(update_fields=["tip_amount", "tip_mode"])
+    _set_status_from_lines(invoice, user)
 
 
 def derived_mode(invoice: Invoice) -> str:
@@ -284,6 +339,18 @@ def mark_paid(*, invoice: Invoice, user, raw) -> tuple[Invoice, bool]:
             if legacy and derived_mode(locked) == mode:
                 return locked, False
             raise InvoicePaymentConflict()
+        if locked.payment_status == PaymentStatus.PART_PAID:
+            # The old one-tap "mark as paid" settles what is still owed, with the chosen mode.
+            if not legacy:
+                raise InvoicePaymentConflict()
+            line = {
+                "mode": mode,
+                "amount": str(balance_due(locked)),
+                "proof_id": raw.get("proof_id"),
+            }
+            _append_line(locked, business, user, {"lines": [line]}, key=None)
+            log_paid(user=user, invoice=locked)
+            return locked, True
         payment, errors = parse_payment(business, raw)
         if errors or payment is None:
             raise InvoiceValidationError(
@@ -292,7 +359,10 @@ def mark_paid(*, invoice: Invoice, user, raw) -> tuple[Invoice, bool]:
         for field, value in paid_fields(business, user, payment).items():
             setattr(locked, field, value)
         locked.save(update_fields=["payment_status", "paid_at", "paid_by"])
-        write_payment_lines(invoice=locked, business=business, user=user, payment=payment)
+        # "Mark as paid" settles the whole bill; part payments go through Record payment.
+        write_payment_lines(
+            invoice=locked, business=business, user=user, payment=payment, allow_balance=False
+        )
     log_paid(user=user, invoice=locked)
     return locked, True
 
@@ -348,7 +418,7 @@ def attach_proof(*, invoice: Invoice, user, proof_id) -> Invoice:
         locked = Invoice.objects.select_for_update().get(id=invoice.id)
         if locked.status == InvoiceStatus.VOID:
             raise InvoiceValidationError({"status": "A void invoice can't take a proof photo."})
-        if locked.payment_status != PaymentStatus.PAID:
+        if locked.payment_status == PaymentStatus.UNPAID:
             raise InvoiceValidationError({"status": "Mark the invoice as paid first."})
         non_cash = locked.payments.exclude(mode=PaymentMode.CASH)
         if not non_cash.exists():
@@ -373,3 +443,68 @@ def attach_proof(*, invoice: Invoice, user, proof_id) -> Invoice:
         proof_id=line.proof_id,
     )
     return locked
+
+
+def _append_line(invoice: Invoice, business: Business, user, raw: dict, key: str | None) -> None:
+    """Adds ONE payment line to an existing invoice (call inside a transaction with the invoice
+    locked). It can't be more than the balance due; the status follows the lines."""
+    payment, errors = parse_payment(business, raw)
+    if errors or payment is None:
+        raise InvoiceValidationError(errors or {"payments": "Add the payment details."})
+    line = payment["lines"][0]
+    balance = balance_due(invoice)
+    if line["amount"] > balance:
+        raise InvoiceValidationError(
+            {"amount": f"The amount can't be more than the balance due of ₹{balance}."}
+        )
+    proof = claim_proof(business, line["proof_id"]) if line["proof_id"] else None
+    received = line["cash_received"]
+    InvoicePayment.objects.create(
+        invoice=invoice,
+        mode=line["mode"],
+        amount=line["amount"],
+        cash_received=received,
+        change_given=max(received - line["amount"], ZERO) if received is not None else ZERO,
+        payer_name=line["payer_name"],
+        proof=proof,
+        created_by=user,
+        idempotency_key=key,
+    )
+    _set_status_from_lines(invoice, user)
+
+
+def record_payment(*, invoice: Invoice, user, raw, key: str | None = None) -> tuple[Invoice, bool]:
+    """Step P2: Record payment on an invoice that still has a balance. One line (the same rules as at
+    creation: mode, amount, optional cash received, payer, proof), never more than the balance due.
+    The same `key` twice adds the line once. Returns (invoice, added)."""
+    if not isinstance(raw, dict):
+        raise InvoiceValidationError({"payment_mode": "Choose how the customer paid."})
+    business = invoice.business
+    key = (key or "").strip() or None
+    body = {"lines": [{k: v for k, v in raw.items() if k not in ("tip", "idempotency_key")}]}
+    try:
+        with transaction.atomic():
+            locked = Invoice.objects.select_for_update().get(id=invoice.id)
+            if key and InvoicePayment.objects.filter(invoice=locked, idempotency_key=key).exists():
+                return locked, False
+            if locked.status == InvoiceStatus.VOID:
+                raise InvoiceValidationError({"status": "A void invoice can't take a payment."})
+            if balance_due(locked) <= ZERO:
+                raise InvoiceValidationError({"payments": "This invoice has no balance due."})
+            _append_line(locked, business, user, body, key)
+    except IntegrityError:
+        # A second request with the same key won the race: the line is there once.
+        again = Invoice.objects.get(id=invoice.id)
+        if key and InvoicePayment.objects.filter(invoice=again, idempotency_key=key).exists():
+            return again, False
+        raise
+    log_action(
+        user=user,
+        action="invoice.payment_recorded",
+        business=business,
+        invoice_id=locked.id,
+        number=locked.number,
+        status=locked.payment_status,
+        balance_due=str(balance_due(locked)),
+    )
+    return locked, True

@@ -187,6 +187,7 @@ def create_invoice_from_lines(
     customer_name: str = "",
     customer_phone: str = "",
     payment: dict | None = None,
+    allow_balance: bool = True,
     idempotency_key: str | None = None,
     client_totals: dict | None = None,
     field_errors: dict | None = None,
@@ -297,7 +298,13 @@ def create_invoice_from_lines(
             )
             if payment:
                 # The payment lines (and the tip); a refusal here rolls the whole save back.
-                write_payment_lines(invoice=invoice, business=business, user=user, payment=payment)
+                write_payment_lines(
+                    invoice=invoice,
+                    business=business,
+                    user=user,
+                    payment=payment,
+                    allow_balance=allow_balance,
+                )
             # Sale.amount is the line amount BEFORE tax: tax is never counted as sales.
             sales = record_sales(
                 business=business,

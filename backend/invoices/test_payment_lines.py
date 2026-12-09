@@ -71,7 +71,7 @@ class PaymentLineTests(TestCase):
         self.assertEqual(data["payment_mode"], "split")
         self.assertEqual(data["total"], "635.00")
 
-    def test_lines_must_add_up_and_nothing_is_written_when_they_do_not(self):
+    def test_lines_can_not_add_up_to_more_and_nothing_is_written(self):
         before = (
             Invoice.objects.count(),
             InvoiceSequence.objects.get().last_number if InvoiceSequence.objects.exists() else 0,
@@ -83,13 +83,13 @@ class PaymentLineTests(TestCase):
                 "lines": [{"sell_item": self.item.id, "quantity": "1", "rate": "635"}],
                 "idempotency_key": "short",
                 "payment": {
-                    "lines": [{"mode": "cash", "amount": "300"}, {"mode": "upi", "amount": "300"}]
+                    "lines": [{"mode": "cash", "amount": "400"}, {"mode": "upi", "amount": "300"}]
                 },
             },
             format="json",
         )
         self.assertEqual(res.status_code, 400, res.content)
-        self.assertIn("add up to the bill total", res.content.decode())
+        self.assertIn("more than the bill total", res.content.decode())
         after = (
             Invoice.objects.count(),
             InvoiceSequence.objects.get().last_number if InvoiceSequence.objects.exists() else 0,
@@ -101,7 +101,7 @@ class PaymentLineTests(TestCase):
         for payment, text in (
             ({"lines": []}, "at least one"),
             ({"lines": [{"mode": "cash", "amount": "635", "cash_received": "600"}]}, "less than"),
-            ({"lines": [{"mode": "upi", "amount": "635", "cash_received": "700"}]}, "cash"),
+            ({"lines": [{"mode": "upi", "amount": "635", "cash_received": "600"}]}, "less than"),
             ({"lines": [{"mode": "cash", "amount": "0"}]}, "amount"),
             ({"lines": [{"mode": "cash", "amount": "635", "payer_name": "x" * 41}]}, "40"),
             ({"lines": [{"mode": "wallet", "amount": "635"}]}, "how the customer paid"),
@@ -210,3 +210,24 @@ class PaymentLineTests(TestCase):
         first = day["orders"][-1]
         self.assertEqual([p["mode"] for p in first["payments"]], ["cash", "upi"])
         self.assertEqual(first["payment_mode"], "split")
+
+    def test_return_as_cash_for_a_digital_overpay_and_cash_kept(self):
+        # UPI paid 700 for 635 of the bill: received 700, amount 635, change 65 (from the drawer).
+        data = self.invoice({"lines": [{"mode": "upi", "amount": "635", "cash_received": "700"}]})
+        line = data["payments"][0]
+        self.assertEqual(
+            (line["mode"], line["amount"], line["cash_received"], line["change_given"]),
+            ("upi", "635.00", "700.00", "65.00"),
+        )
+        # And with a cash line too: cash kept = cash received on cash lines - ALL change given.
+        self.invoice(
+            {
+                "lines": [
+                    {"mode": "cash", "amount": "300", "cash_received": "500"},
+                    {"mode": "upi", "amount": "335"},
+                ]
+            }
+        )
+        summary = self.api.get(self.base + f"sales/day/?date={self.today}").json()["summary"]
+        # cash received 500, change 200 + 65 = 265 given back in total -> 235 kept.
+        self.assertEqual(Decimal(summary["cash_kept"]), Decimal("235"))

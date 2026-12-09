@@ -42,7 +42,10 @@ export type Invoice = {
   created_at: string;
   voided_at: string | null;
   void_reason: string;
-  payment_status: 'paid' | 'unpaid';
+  payment_status: 'paid' | 'unpaid' | 'part_paid';
+  /** Step P2: what is paid so far and what is still owed (0 for a void invoice). */
+  paid_total?: string;
+  balance_due?: string;
   /** The one mode, "split" when the lines differ, "" when unpaid (derived from the lines). */
   payment_mode: PaymentModeKey | 'split' | '';
   /** Step P1: how it was paid, one entry per payment line. */
@@ -80,6 +83,7 @@ export type InvoicePaymentLine = {
   cash_received: string | null;
   change_given: string;
   payer_name: string;
+  created_at?: string;
   proof_available: boolean;
 };
 

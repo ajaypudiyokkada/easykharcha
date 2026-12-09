@@ -57,7 +57,7 @@ expect("small amount still a full note", p.quickReceived(4000, 500), 50000);
 expect("change 500 on 300", p.changePaise(line("cash", "300", { received: "500" })), 20000);
 expect("no change when blank", p.changePaise(line("cash", "300")), 0);
 expect("never negative", p.changePaise(line("cash", "300", { received: "200" })), 0);
-expect("only cash has change", p.changePaise(line("upi", "300", { received: "500" })), 0);
+expect("a digital line can have change too", p.changePaise(line("upi", "300", { received: "500" })), 20000);
 
 // start, add another for what is still to pay, remove goes back to the whole bill
 let s = p.startSplit(TOTAL);
@@ -93,7 +93,12 @@ expect("change keeps the cash received", asChange.lines[1].received, "200");
 expect("so change to return is the extra", p.changePaise(asChange.lines[1]), 6500);
 expect("change is not a tip", asChange.tip, null);
 const noCash = { lines: [line("upi", "700")], tip: null };
-expect("no cash line: cannot give back", p.extraAsChange(TOTAL, noCash), null);
+const digital = p.extraAsChange(TOTAL, noCash);
+expect("digital overpay: amount trimmed to the bill", digital.lines[0].amount, "635");
+expect("digital overpay: received is what was paid", digital.lines[0].received, "700");
+expect("digital overpay: change is the extra", p.changePaise(digital.lines[0]), 6500);
+expect("digital overpay: body", p.paymentBody(digital).lines[0], { mode: "upi", amount: "635", cash_received: "700" });
+expect("no line big enough to take the extra", p.extraAsChange(10000, { lines: [line("upi", "50"), line("upi", "60")], tip: null }) !== null, true);
 expect("card tip is recorded as UPI", p.extraAsTip(TOTAL, { lines: [line("card", "700")], tip: null }).tip.mode, "upi");
 
 // body for the server
@@ -120,6 +125,12 @@ const errs = p.validateSplit(TOTAL, bad, true, words);
 expect("line errors", Object.values(errs.lines).map((r) => Object.keys(r)), [["mode"], ["received"], ["proof"]]);
 expect("lines add up so no total error", errs.total, undefined);
 expect("fine", p.hasSplitErrors(p.validateSplit(TOTAL, { lines: [line("cash", "635", { received: "700" })], tip: null }, true, words)), false);
+
+// Step P2: a bill that may be saved part paid does not need to be fully paid, but never more
+const partial = { lines: [line("cash", "300")], tip: null };
+expect("part paid is an error when a balance is not allowed", p.validateSplit(TOTAL, partial, false, words).total, "still 33500");
+expect("part paid is fine when a balance is allowed", p.hasSplitErrors(p.validateSplit(TOTAL, partial, false, words, true)), false);
+expect("more than the total is still an error", p.validateSplit(TOTAL, { lines: [line("cash", "700")], tip: null }, false, words, true).total, "extra 6500");
 
 if (failed) process.exit(1);
 console.log("payment lines: OK");

@@ -46,6 +46,8 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
       : null,
   );
   const paid = invoice.payment_status === 'paid';
+  const partPaid = invoice.payment_status === 'part_paid';
+  const duePaise = typedPaise(invoice.balance_due ?? '0');
   const gstDoc =
     invoice.document_type === 'tax_invoice' || invoice.document_type === 'bill_of_supply';
   const voided = invoice.status === 'void';
@@ -110,7 +112,11 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
           <View style={styles.payRow}>
             <View style={[styles.pill, paid ? styles.pillPaid : styles.pillUnpaid]}>
               <Small style={paid ? styles.pillPaidText : styles.pillUnpaidText}>
-                {paid ? pay.pillPaid(modeLabel(invoice.payment_mode)) : pay.pillUnpaid}
+                {paid
+                  ? pay.pillPaid(modeLabel(invoice.payment_mode))
+                  : partPaid
+                    ? pay.split.partPaidChip(formatPaise(duePaise))
+                    : pay.pillUnpaid}
               </Small>
             </View>
             {invoice.proof_available ? (
@@ -125,7 +131,7 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
             {invoice.proof_removed ? <Small style={styles.muted}>{pay.proofRemoved}</Small> : null}
           </View>
         </View>
-        {paid && (invoice.payments?.length ?? 0) > 0 ? (
+        {(paid || partPaid) && (invoice.payments?.length ?? 0) > 0 ? (
           <View style={styles.info}>
             <Small style={styles.muted}>{pay.split.detail.heading}</Small>
             {(invoice.payments ?? []).map((line) => (
@@ -137,7 +143,9 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
                   </Body>
                   {line.cash_received !== null ? (
                     <Small style={styles.muted}>
-                      {pay.split.detail.received(
+                      {(line.mode === 'cash'
+                        ? pay.split.detail.received
+                        : pay.split.detail.receivedDigital)(
                         formatPaise(typedPaise(line.cash_received)),
                         formatPaise(typedPaise(line.change_given)),
                       )}
@@ -147,6 +155,20 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
                 <Body style={styles.title}>{formatPaise(typedPaise(line.amount))}</Body>
               </View>
             ))}
+            <View style={styles.payLine}>
+              <Small style={[styles.muted, styles.flex]}>{pay.split.invoiceTotal}</Small>
+              <Body style={styles.title}>{formatPaise(typedPaise(invoice.total))}</Body>
+            </View>
+            <View style={styles.payLine}>
+              <Small style={[styles.muted, styles.flex]}>{pay.split.paidSoFar}</Small>
+              <Body style={styles.title}>{formatPaise(typedPaise(invoice.paid_total ?? '0'))}</Body>
+            </View>
+            {partPaid ? (
+              <View style={styles.payLine}>
+                <Small style={[styles.muted, styles.flex]}>{pay.split.balanceRow}</Small>
+                <Body style={styles.due}>{formatPaise(duePaise)}</Body>
+              </View>
+            ) : null}
             {typedPaise(invoice.tip_amount ?? '0') > 0 ? (
               <View style={styles.payLine}>
                 <View style={styles.flex}>
@@ -340,6 +362,7 @@ const styles = StyleSheet.create({
   info: { gap: 2 },
   flex: { flex: 1, minWidth: 0 },
   title: { fontFamily: fonts.bodyExtraBold },
+  due: { fontFamily: fonts.bodyExtraBold, color: colours.warning },
   muted: { color: colours.muted },
   line: {
     flexDirection: 'row',

@@ -56,6 +56,7 @@ export default function Sales() {
 
   const [date, setDate] = useState(today);
   const [view, setView] = useState<'summary' | 'invoice'>('summary');
+  const [duesOnly, setDuesOnly] = useState(false);
   const [data, setData] = useState<SaleDay | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -163,6 +164,17 @@ export default function Sales() {
           </View>
         ) : null}
 
+        {data && Number(data.summary.dues_outstanding ?? 0) > 0 ? (
+          <View style={styles.statRow}>
+            <Card style={styles.statCard}>
+              <Small style={styles.statLabel}>
+                {strings.invoice.payment.split.duesOutstanding}
+              </Small>
+              <Heading level={3}>{formatRupees(data.summary.dues_outstanding ?? '0')}</Heading>
+            </Card>
+          </View>
+        ) : null}
+
         {data && Number(data.summary.cash_kept ?? 0) + Number(data.summary.tips_total ?? 0) > 0 ? (
           <View style={styles.statRow}>
             <Card style={styles.statCard}>
@@ -251,17 +263,29 @@ export default function Sales() {
           </View>
         ) : (
           <View style={styles.list}>
-            {(data?.orders ?? []).map((order) => (
-              <OrderCard
-                key={`${order.kind}-${order.id}`}
-                order={order}
-                timezone={timezone}
-                canDelete={canDelete}
-                showTokens={kitchenOn}
-                onOpenInvoice={openInvoice}
-                onDelete={setOrderDelete}
-              />
-            ))}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: duesOnly }}
+              onPress={() => setDuesOnly((on) => !on)}
+              style={[styles.toggleBtn, duesOnly ? styles.toggleBtnActive : null]}
+            >
+              <Small style={duesOnly ? styles.toggleTextActive : styles.toggleText}>
+                {strings.invoice.payment.split.duesFilter}
+              </Small>
+            </Pressable>
+            {(data?.orders ?? [])
+              .filter((order) => !duesOnly || Number(order.balance_due ?? 0) > 0)
+              .map((order) => (
+                <OrderCard
+                  key={`${order.kind}-${order.id}`}
+                  order={order}
+                  timezone={timezone}
+                  canDelete={canDelete}
+                  showTokens={kitchenOn}
+                  onOpenInvoice={openInvoice}
+                  onDelete={setOrderDelete}
+                />
+              ))}
           </View>
         )}
       </Screen>

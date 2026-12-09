@@ -24,6 +24,7 @@ import { modeLabel, PaymentPicker } from '../../src/invoices/PaymentPicker';
 import {
   hasSplitErrors,
   linesSummary,
+  stillPaise,
   paymentBody,
   startSplit,
   validateSplit,
@@ -78,6 +79,7 @@ type Stage =
 type FormErrors = {
   date?: string;
   phone?: string;
+  name?: string;
   lines?: string;
   mode?: string;
   proof?: string;
@@ -203,6 +205,7 @@ export default function CreateInvoice() {
   const fallbackSplit = useMemo(() => startSplit(totals.total), [totals.total]);
   const splitNow: SplitPayment =
     draft?.split && draft.splitTotal === totals.total ? draft.split : fallbackSplit;
+  const stillNow = draft?.paid ? stillPaise(totals.total, splitNow) : 0;
   const splitWords = {
     modeRequired: strings.invoice.payment.modeRequired,
     amountRequired: strings.invoice.payment.split.errors.amountRequired,
@@ -349,9 +352,19 @@ export default function CreateInvoice() {
     const found = validate();
     setErrors(found);
     const foundSplit = draft!.paid
-      ? validateSplit(totals.total, splitNow, requireProof, splitWords)
+      ? validateSplit(totals.total, splitNow, requireProof, splitWords, true)
       : { lines: {} };
     setSplitErrors(foundSplit);
+    // A balance due needs somebody to collect it from.
+    if (draft!.paid && stillNow > 0) {
+      if (draft!.name.trim() === '') {
+        found.name = strings.invoice.payment.split.nameForDue;
+      }
+      if (draft!.phone.trim() === '') {
+        found.phone = strings.invoice.payment.split.phoneForDue;
+      }
+    }
+    setErrors(found);
     if (hasErrors(found) || hasSplitErrors(foundSplit)) return;
     setStage({ kind: 'review' });
   }
@@ -534,7 +547,7 @@ export default function CreateInvoice() {
               label={strings.invoice.payment.reviewRow}
               value={
                 draft.paid
-                  ? `${strings.invoice.payment.paid} · ${linesSummary(
+                  ? `${stillNow > 0 ? strings.invoice.payment.split.partPaidChip(formatPaise(stillNow)) : strings.invoice.payment.paid} · ${linesSummary(
                       splitNow.lines.map((line) => ({ mode: line.mode, amount: line.amount })),
                       modeLabel,
                       formatPaise,
@@ -592,7 +605,13 @@ export default function CreateInvoice() {
             </View>
           ) : null}
           <Button
-            label={saving ? s.reviewScreen.saving : s.reviewScreen.create}
+            label={
+              saving
+                ? s.reviewScreen.saving
+                : stillNow > 0
+                  ? strings.invoice.payment.split.saveWithBalance(formatPaise(stillNow))
+                  : s.reviewScreen.create
+            }
             variant="primary"
             onPress={createInvoice}
             disabled={saving}
@@ -667,8 +686,12 @@ export default function CreateInvoice() {
         <TextField
           label={s.nameLabel}
           value={draft.name}
-          onChangeText={(value) => update({ name: value })}
+          onChangeText={(value) => {
+            update({ name: value });
+            setErrors((e) => ({ ...e, name: undefined }));
+          }}
           maxLength={80}
+          error={errors.name}
         />
 
         <Heading level={3}>{s.itemsTitle}</Heading>
@@ -737,6 +760,7 @@ export default function CreateInvoice() {
                 update({ split: next, splitTotal: totals.total });
                 setSplitErrors({ lines: {} });
               },
+              allowBalance: true,
             }}
           />
         </View>

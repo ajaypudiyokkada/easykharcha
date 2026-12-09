@@ -5,7 +5,7 @@ import type { SaleOrder } from '../api/sales';
 import { formatDateTime, formatRupees, formatSoldQty } from '../format';
 import { formatPaise as formatRupeesPaise } from '../invoices/money';
 import { modeLabel } from '../invoices/PaymentPicker';
-import { linesSummary } from '../invoices/splitPayment';
+import { linesSummary, paise } from '../invoices/splitPayment';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { TokenChips } from '../orders/TokenChips';
@@ -73,6 +73,13 @@ export function OrderCard({
                     ? linesSummary(order.payments ?? [], modeLabel, formatRupeesPaise)
                     : modeLabel(order.payment_mode ?? '')
                 }`.trim()}
+              />
+            ) : order.payment_status === 'part_paid' ? (
+              <Chip
+                text={strings.invoice.payment.split.partPaidChip(
+                  formatRupeesPaise(paise(order.balance_due ?? '0')),
+                )}
+                warn
               />
             ) : (
               <Chip text={strings.invoice.payment.unpaid} warn />

@@ -16,6 +16,7 @@ import {
   isFullyPaid,
   linePaise,
   paidPaise,
+  paise,
   PAYER_MAX,
   QUICK_NOTES,
   quickReceived,
@@ -47,6 +48,8 @@ export function PaymentLines({
   onChange,
   errors,
   proofRequired,
+  allowBalance = false,
+  recordOnly = false,
 }: {
   totalPaise: number;
   value: SplitPayment;
@@ -54,6 +57,11 @@ export function PaymentLines({
   errors?: SplitErrors;
   /** The Owner's require_payment_proof setting: shows the proof section on non-cash lines. */
   proofRequired?: boolean;
+  /** Step P2: the bill may be saved part paid: the rest is shown as a balance due (amber) and the
+   * amount of a single line can be lowered. */
+  allowBalance?: boolean;
+  /** Record payment on an invoice: one payment, no splitting, no tip. */
+  recordOnly?: boolean;
 }) {
   const [splitOpen, setSplitOpen] = useState(false);
   const many = value.lines.length > 1;
@@ -73,7 +81,9 @@ export function PaymentLines({
     patchLine(line.key, {
       mode,
       proofId: mode === 'cash' ? null : line.proofId,
-      received: mode === 'cash' ? line.received : '',
+      // The amount received is kept while the mode stays the same; a real change of mode clears
+      // it unless the new mode is cash.
+      received: mode === line.mode || mode === 'cash' ? line.received : '',
     });
   }
 
@@ -110,7 +120,7 @@ export function PaymentLines({
             </View>
             {row?.mode ? <Small style={styles.error}>{row.mode}</Small> : null}
 
-            {many ? (
+            {many || allowBalance ? (
               <TextField
                 label={sp.amountLabel}
                 accessibilityLabel={`${sp.amountLabel} ${index + 1}`}
@@ -177,6 +187,17 @@ export function PaymentLines({
               </View>
             ) : null}
 
+            {line.mode !== 'cash' && line.mode !== '' && change > 0 ? (
+              <View style={styles.stack}>
+                <Body style={styles.change} accessibilityLiveRegion="polite">
+                  {sp.changeToReturn(formatPaise(change))}
+                </Body>
+                <Small style={styles.muted}>
+                  {sp.changeFromDrawer(formatPaise(paise(line.received)))}
+                </Small>
+              </View>
+            ) : null}
+
             {proofRequired && line.mode !== '' && line.mode !== 'cash' ? (
               <ProofField
                 proofId={line.proofId}
@@ -189,32 +210,34 @@ export function PaymentLines({
         );
       })}
 
-      <View style={styles.buttonsRow}>
-        <View style={styles.flex}>
-          <Button
-            label={sp.addAnother}
-            variant="secondary"
-            onPress={() => onChange(addLine(totalPaise, value))}
-          />
+      {recordOnly ? null : (
+        <View style={styles.buttonsRow}>
+          <View style={styles.flex}>
+            <Button
+              label={sp.addAnother}
+              variant="secondary"
+              onPress={() => onChange(addLine(totalPaise, value))}
+            />
+          </View>
+          <View style={styles.flex}>
+            <Button
+              label={`${sp.splitEqually}…`}
+              variant="secondary"
+              onPress={() => setSplitOpen((open) => !open)}
+            />
+          </View>
         </View>
-        <View style={styles.flex}>
-          <Button
-            label={`${sp.splitEqually}…`}
-            variant="secondary"
-            onPress={() => setSplitOpen((open) => !open)}
-          />
-        </View>
-      </View>
-      {splitOpen ? (
+      )}
+      {splitOpen && !recordOnly ? (
         <View style={styles.chips}>
           {Array.from({ length: SPLIT_MAX - SPLIT_MIN + 1 }, (_, i) => SPLIT_MIN + i).map((n) => (
             <Chip
               key={n}
               label={String(n)}
-              active={value.lines.length === n && value.lines[0]?.payer === 'Person 1'}
+              active={value.lines.length === n && value.lines[0]?.payer === sp.personN(1)}
               accessibilityLabel={`${sp.splitEqually} ${sp.splitPeople(n)}`}
               onPress={() => {
-                onChange({ ...splitEqually(totalPaise, n), tip: value.tip });
+                onChange({ ...splitEqually(totalPaise, n, sp.personN), tip: value.tip });
                 setSplitOpen(false);
               }}
             />
@@ -228,7 +251,9 @@ export function PaymentLines({
         {isFullyPaid(totalPaise, value) ? (
           <Body style={styles.fully}>{sp.fullyPaid}</Body>
         ) : still > 0 ? (
-          <Body style={styles.still}>{sp.stillToPay(formatPaise(still))}</Body>
+          <Body style={styles.still}>
+            {allowBalance ? sp.balanceDue(formatPaise(still)) : sp.stillToPay(formatPaise(still))}
+          </Body>
         ) : null}
       </View>
 
@@ -259,7 +284,7 @@ export function PaymentLines({
         </View>
       ) : null}
 
-      <TipCard value={value} onChange={onChange} />
+      {recordOnly ? null : <TipCard value={value} onChange={onChange} />}
       {errors?.total && extra === 0 && still === 0 ? (
         <Small style={styles.error}>{errors.total}</Small>
       ) : null}
