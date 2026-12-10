@@ -25,6 +25,9 @@ services:
     logging: *default-logging
 
   backend:
+    # Explicit image names (tag `current`, moved by every build) so deploy.sh can check that each
+    # running container is on the image it just built. The worker uses this same image.
+    image: easykharcha/backend:current
     build:
       context: ./backend
     restart: unless-stopped
@@ -58,8 +61,8 @@ services:
     # backend: the web process saves an uploaded menu's files there, this process reads and deletes
     # them — two different containers, so without the shared volume the worker couldn't see them.
     # restart: unless-stopped restarts it if the job loop ever crashes outright.
-    build:
-      context: ./backend
+    # No build section: it runs the image the backend service builds (one build, two containers).
+    image: easykharcha/backend:current
     restart: unless-stopped
     env_file: deploy/.env.production
     environment:
@@ -81,6 +84,7 @@ services:
     logging: *default-logging
 
   web-app:
+    image: easykharcha/web-app:current
     build:
       context: .
       dockerfile: mobile/Dockerfile
@@ -99,6 +103,7 @@ services:
     logging: *default-logging
 
   landing:
+    image: easykharcha/landing:current
     build:
       context: ./landing
       args:

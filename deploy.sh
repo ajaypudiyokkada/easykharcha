@@ -15,8 +15,14 @@ git pull --ff-only origin main
 echo "==> Building images"
 $COMPOSE build
 
-echo "==> Starting services"
-$COMPOSE up -d
+# Every app service is force-recreated from the image just built, so a rebuilt image can never sit
+# unused behind an old container. The same $COMPOSE (file, env file, project name) does the build and
+# every `up`. db is only ensured up (never recreated); caddy only needs to exist, its config is untouched.
+echo "==> Making sure the database is up"
+$COMPOSE up -d --wait db
+
+echo "==> Recreating backend (runs migrate and collectstatic on start)"
+$COMPOSE up -d --force-recreate --no-deps backend
 
 echo "==> Waiting for the backend to report healthy"
 for i in $(seq 1 30); do
@@ -32,6 +38,13 @@ for i in $(seq 1 30); do
   fi
   sleep 2
 done
+
+# The worker waits for a healthy backend (migrated schema) above, then everything else is recreated.
+echo "==> Recreating worker, web-app and landing"
+$COMPOSE up -d --force-recreate --no-deps worker web-app landing
+
+echo "==> Starting the rest (caddy)"
+$COMPOSE up -d
 
 echo "==> Checking admin static assets are served"
 # Proves the whole chain end to end: entrypoint.sh's collectstatic (this build) -> the shared
@@ -50,6 +63,30 @@ $COMPOSE logs --tail=20 worker
 
 echo "==> Status"
 $COMPOSE ps
+
+# Fail loudly if any app service is still running something other than the image just built: compare
+# the image ID each running container was created from with the ID its current tag points at.
+echo "==> Verifying every app service runs the image just built"
+stale=0
+for svc in backend worker web-app landing; do
+  case "$svc" in
+    worker) image="easykharcha/backend:current" ;;
+    *) image="easykharcha/${svc}:current" ;;
+  esac
+  want=$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null || echo "missing")
+  cid=$($COMPOSE ps -q "$svc")
+  have=$([ -n "$cid" ] && docker inspect -f '{{.Image}}' "$cid" 2>/dev/null || echo "not running")
+  if [ "$want" = "missing" ] || [ "$have" != "$want" ]; then
+    echo "FAIL: $svc is on image $have, expected $image ($want)." >&2
+    stale=1
+  else
+    echo "OK:   $svc runs $image (${want#sha256:})" | cut -c1-80
+  fi
+done
+if [ "$stale" -ne 0 ]; then
+  echo "FAIL: at least one app service is not running the image just built." >&2
+  exit 1
+fi
 
 echo "==> Pruning old images"
 docker image prune -f
