@@ -1210,3 +1210,6 @@ P2 follow-up: bill and WhatsApp text list the payment lines ("Paid: Cash X, UPI 
 
 ## L1: Layout guidelines
 docs/design/LAYOUT.md + layout_audit.md added; CLAUDE.md points at it. Invoice detail rebuilt as the reference: two panels on desktop (items left, info/payments/tip + pinned actions right), one column with sticky primary action and More on phone, status chip once. `Screen` gained `fit` (no page scroll on desktop).
+
+## Q1-Q5: quick fixes
+Setup step 5 adds a typed-but-not-added person on Next (or blocks with what is missing + Skip this person); New order button on Home and a New order menu entry when Kitchen tokens are on; done screen lost its Coming soon button; default order mode picker (only Prepaid selectable); `scripts/check_format.mjs` pins formatRupees/formatSoldQty.

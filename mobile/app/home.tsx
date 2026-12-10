@@ -13,6 +13,7 @@ import { useAuth } from '../src/auth/AuthContext';
 import { can, isLimitedRole } from '../src/auth/permissions';
 import { formatDateTime, formatQty, formatRupees, formatSoldQty } from '../src/format';
 import { greetingPeriod } from '../src/greeting';
+import { useKitchenOn } from '../src/invoices/useKitchenOn';
 import { ekAppliedCoverageStorage } from '../src/screens/ekSetupStore';
 import { RecordPurchaseSheet } from '../src/screens/RecordPurchaseSheet';
 import { RecordWastageSheet } from '../src/screens/RecordWastageSheet';
@@ -338,6 +339,7 @@ function OwnerHome() {
   const canStartCount = can(permissions, 'counts.create');
   const canSeeSales = can(permissions, 'sales.view');
   const canRecordSales = can(permissions, 'sales.create');
+  const orderOn = useKitchenOn(canRecordSales);
   const canSeeAlerts = can(permissions, 'alerts.view');
   const canSeeLowStock = can(permissions, 'stock.low_stock_view');
   const canSeeReports = can(permissions, 'reports.view');
@@ -458,6 +460,14 @@ function OwnerHome() {
             <Muted>{business.name}</Muted>
           </View>
         )}
+
+        {orderOn && canRecordSales ? (
+          <Button
+            label={strings.nav.newOrder}
+            variant="primary"
+            onPress={() => router.push('/orders/new?returnTo=home')}
+          />
+        ) : null}
 
         {showChecklist ? (
           <Card>

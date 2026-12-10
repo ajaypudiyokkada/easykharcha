@@ -189,6 +189,25 @@ export default function OrdersKitchenSettings() {
           />
           <Small style={styles.muted}>{s.prepaidNote}</Small>
 
+          <View style={[styles.group, dependent ? styles.dimmed : null]}>
+            <Body style={styles.groupTitle}>{s.modeHeading}</Body>
+            {(['prepaid', 'open', 'ask'] as const).map((mode) => {
+              // Only Prepaid exists today; the other two are shown but cannot be picked yet.
+              const available = mode === 'prepaid';
+              return (
+                <View
+                  key={mode}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: available, disabled: !available }}
+                  style={[styles.modeRow, available ? styles.modeOn : styles.modeOff]}
+                >
+                  <Body style={available ? styles.modeLabelOn : styles.muted}>{s.modes[mode]}</Body>
+                  {available ? null : <Small style={styles.muted}>{s.modeComingSoon}</Small>}
+                </View>
+              );
+            })}
+          </View>
+
           <Toggle
             value={billToken}
             onChange={(value) => {
@@ -260,5 +279,18 @@ const styles = StyleSheet.create({
   muted: { color: colours.muted },
   group: { gap: spacing.sm },
   groupTitle: { fontFamily: fonts.bodyExtraBold },
+  modeRow: {
+    minHeight: MIN_TOUCH_TARGET,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderWidth: 2,
+  },
+  modeOn: { borderColor: colours.primary, backgroundColor: colours.mint },
+  modeOff: { borderColor: colours.mint, backgroundColor: colours.card },
+  modeLabelOn: { fontFamily: fonts.bodyExtraBold, color: colours.primary },
   dimmed: { opacity: 0.5 },
 });

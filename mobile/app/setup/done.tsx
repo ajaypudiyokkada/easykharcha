@@ -8,7 +8,7 @@ import { ApiError } from '../../src/api/client';
 import { useAuth } from '../../src/auth/AuthContext';
 import { getOnboardingBusiness } from '../../src/business/routing';
 import { strings } from '../../src/strings';
-import { Banner, Body, Button, Heading, Icon, Muted, Screen, Small, Wordmark } from '../../src/ui';
+import { Banner, Body, Button, Heading, Icon, Screen, Small, Wordmark } from '../../src/ui';
 import { WIZARD_CONTENT_WIDTH } from '../../src/ui/constants';
 import { colours, fonts, spacing, type } from '../../src/theme/tokens';
 
@@ -110,11 +110,6 @@ export default function SetupDone() {
       ) : null}
 
       <Button label={s.goHome} variant="primary" onPress={() => router.replace('/home')} />
-
-      <View style={styles.field}>
-        <Button label={s.addOpeningStock} variant="secondary" disabled onPress={() => {}} />
-        <Muted size="sm">{s.comingSoon}</Muted>
-      </View>
     </Screen>
   );
 }
