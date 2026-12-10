@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -10,7 +10,6 @@ import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { AppShell } from '../../src/ui/AppShell';
-import { useMinWidth } from '../../src/hooks/useMinWidth';
 import { useTapHint } from '../../src/orders/tapHint';
 import { ItemTiles } from '../../src/orders/ItemTiles';
 import { gstSplit } from '../../src/invoices/gstMath';
@@ -65,7 +64,14 @@ import {
   Small,
   TextField,
 } from '../../src/ui';
-import { BREAKPOINT_DESKTOP, MIN_TOUCH_TARGET } from '../../src/ui/constants';
+import {
+  contentWidthFor,
+  ORDER_PANEL_THREE,
+  ORDER_PANEL_TWO,
+  orderLayoutFor,
+  shellHasSideMenu,
+} from '../../src/orders/orderLayout';
+import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
 import type { InvoiceSettings } from '../../src/api/invoices';
 
 const s = strings.order;
@@ -134,7 +140,10 @@ export default function NewOrder() {
   const [failedText, setFailedText] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [gstError, setGstError] = useState<'setup' | 'rate' | null>(null);
-  const wide = useMinWidth(BREAKPOINT_DESKTOP);
+  // Step L2: columns follow the width the content really has (window minus the side menu).
+  const { width: windowWidth } = useWindowDimensions();
+  const layout = orderLayoutFor(contentWidthFor(windowWidth));
+  const wide = layout !== 'phone'; // the order panel sits beside the items
   const [popularIds, setPopularIds] = useState<number[]>([]);
   const [groupOrder, setGroupOrder] = useState<string[]>([]);
   const hint = useTapHint(strings.order.tap.firstAdd);
@@ -680,7 +689,7 @@ export default function NewOrder() {
       popularIds={popularIds}
       counts={counts}
       onAdd={tapAdd}
-      wide={wide}
+      layout={layout}
       groupOrder={groupOrder}
       tipVisible={hint.tipVisible}
       onCloseTip={hint.close}
@@ -868,7 +877,12 @@ export default function NewOrder() {
             {setupBlock}
             <View style={styles.wideForm}>
               <View style={styles.wideItems}>{picker}</View>
-              <View style={styles.widePanel}>
+              <View
+                style={[
+                  styles.widePanel,
+                  { width: layout === 'three' ? ORDER_PANEL_THREE : ORDER_PANEL_TWO },
+                ]}
+              >
                 {toastView}
                 {orderPanel}
               </View>
@@ -969,7 +983,7 @@ export default function NewOrder() {
   );
   // On desktop the side menu is shown, with New order highlighted; a phone keeps this full-screen flow
   // without the bottom tab bar (the order bar sits there).
-  return wide ? <AppShell active="newOrder">{screen}</AppShell> : screen;
+  return shellHasSideMenu(windowWidth) ? <AppShell active="newOrder">{screen}</AppShell> : screen;
 }
 
 /** Phone only: always visible at the bottom. The left part opens the order; the button takes payment. */
@@ -1132,7 +1146,7 @@ const styles = StyleSheet.create({
   stickyButton: { flexShrink: 0 },
   wideForm: { flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start' },
   wideItems: { flex: 1, minWidth: 0 },
-  widePanel: { width: 380, gap: spacing.md },
+  widePanel: { gap: spacing.md },
   toast: {
     marginHorizontal: spacing.sm,
     marginTop: spacing.sm,
