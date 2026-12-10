@@ -20,6 +20,7 @@ import {
   PAYER_MAX,
   QUICK_NOTES,
   quickReceived,
+  receivedShort,
   removeLine,
   SPLIT_MAX,
   SPLIT_MIN,
@@ -154,7 +155,9 @@ export function PaymentLines({
                   value={line.received}
                   onChangeText={(text) => patchLine(line.key, { received: cleanMoney(text) })}
                   keyboardType="decimal-pad"
-                  error={row?.received}
+                  error={
+                    row?.received ?? (receivedShort(line) ? sp.errors.receivedLess : undefined)
+                  }
                 />
                 <View style={styles.chips}>
                   <Chip
