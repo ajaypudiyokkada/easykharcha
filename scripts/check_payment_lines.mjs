@@ -92,6 +92,11 @@ expect("change trims the cash line", asChange.lines.map((l) => l.amount), ["500"
 expect("change keeps the cash received", asChange.lines[1].received, "200");
 expect("so change to return is the extra", p.changePaise(asChange.lines[1]), 6500);
 expect("change is not a tip", asChange.tip, null);
+const shortCash = { lines: [line("cash", "635", { received: "500" })], tip: null };
+expect("received less than the amount is flagged", p.receivedShort(shortCash.lines[0]), true);
+expect("only what was received counts as paid", p.paidPaise(shortCash), 50000);
+expect("so the bill is not fully paid", p.isFullyPaid(TOTAL, shortCash), false);
+expect("received equal to the amount is fine", p.receivedShort(line("cash", "635", { received: "635" })), false);
 const noCash = { lines: [line("upi", "700")], tip: null };
 const digital = p.extraAsChange(TOTAL, noCash);
 expect("digital overpay: amount trimmed to the bill", digital.lines[0].amount, "635");
@@ -123,7 +128,7 @@ const words = {
 const bad = { lines: [line("", "300"), line("cash", "300", { received: "100" }), line("upi", "35")], tip: null };
 const errs = p.validateSplit(TOTAL, bad, true, words);
 expect("line errors", Object.values(errs.lines).map((r) => Object.keys(r)), [["mode"], ["received"], ["proof"]]);
-expect("lines add up so no total error", errs.total, undefined);
+expect("a short received counts only what was received", errs.total, "still 20000");
 expect("fine", p.hasSplitErrors(p.validateSplit(TOTAL, { lines: [line("cash", "635", { received: "700" })], tip: null }, true, words)), false);
 
 // Step P2: a bill that may be saved part paid does not need to be fully paid, but never more
