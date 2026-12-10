@@ -15,7 +15,7 @@ import { ProfileSheet } from '../screens/ProfileSheet';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing, type } from '../theme/tokens';
 import { Avatar } from './Avatar';
-import { MIN_TOUCH_TARGET, NAV_SIDE_BREAKPOINT } from './constants';
+import { MIN_TOUCH_TARGET, NAV_SIDE_BREAKPOINT, NAV_SIDE_WIDTH } from './constants';
 import { Icon, type IconName } from './Icon';
 import { Sheet } from './Sheet';
 import { Body, Small } from './Text';
@@ -424,7 +424,7 @@ function Badge({ count, inline }: { count: number; inline?: boolean }) {
   );
 }
 
-const SIDE_WIDTH = 240;
+const SIDE_WIDTH = NAV_SIDE_WIDTH;
 const BOTTOM_NAV_HEIGHT = 64;
 
 const styles = StyleSheet.create({

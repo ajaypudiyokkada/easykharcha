@@ -33,6 +33,9 @@ change a colour without the spec asking for it. Fonts are Poppins (headings) and
 bundled locally via `expo-font` + `@expo-google-fonts/*` — never a CDN `<link>`, since the app must
 render correctly with no network access at all.
 
+Every UI change follows `docs/design/LAYOUT.md` (desktop two-panel / fit-the-window, phone sticky actions,
+say each thing once). Reports state which pattern was used.
+
 ## Layout
 
 ```

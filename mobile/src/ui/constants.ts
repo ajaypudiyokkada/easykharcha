@@ -34,3 +34,8 @@ export const AUTH_CARD_WIDTH = 440;
 export const WIZARD_CONTENT_WIDTH = 640;
 export const WIZARD_ASIDE_WIDTH = 320;
 export const HOME_CONTENT_WIDTH = 720;
+
+/** Step L1 (docs/design/LAYOUT.md): the width of a desktop work or detail screen, and the width of the
+ * side menu it sits beside (AppShell, from NAV_SIDE_BREAKPOINT up). */
+export const WORK_MAX_WIDTH = 1180;
+export const NAV_SIDE_WIDTH = 240;
