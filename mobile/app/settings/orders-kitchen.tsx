@@ -197,7 +197,9 @@ export default function OrdersKitchenSettings() {
               return (
                 <View
                   key={mode}
+                  accessible
                   accessibilityRole="radio"
+                  accessibilityLabel={s.modes[mode]}
                   accessibilityState={{ selected: available, disabled: !available }}
                   style={[styles.modeRow, available ? styles.modeOn : styles.modeOff]}
                 >

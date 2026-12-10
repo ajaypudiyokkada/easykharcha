@@ -19,6 +19,8 @@ export type PayLine = {
   payer: string;
   /** The id of an already-uploaded proof photo (non-cash lines). */
   proofId: number | null;
+  /** Step F-a: the extra handed over on this line was answered "Return as cash" (screen only). */
+  returned?: boolean;
 };
 
 export type TipMode = 'cash' | 'upi';
@@ -124,6 +126,21 @@ export function extraAsTip(totalPaise: number, split: SplitPayment): SplitPaymen
   const mode: TipMode = last.mode === 'cash' ? 'cash' : 'upi';
   const already = split.tip ? paise(split.tip.amount) : 0;
   return { lines, tip: { amount: toText(already + extra), mode } };
+}
+
+/** Step F-a: the customer handed over more than a digital line's amount (UPI 400 on a 360 bill).
+ * The extra is a tip: it moves to the tip and the line goes back to what it pays (received cleared). */
+export function lineExtraAsTip(split: SplitPayment, key: string): SplitPayment {
+  const line = split.lines.find((l) => l.key === key);
+  if (!line) return split;
+  const extra = changePaise(line);
+  if (extra === 0) return split;
+  const mode: TipMode = line.mode === 'cash' ? 'cash' : 'upi';
+  const already = split.tip ? paise(split.tip.amount) : 0;
+  return {
+    lines: split.lines.map((l) => (l.key === key ? { ...l, received: '', returned: false } : l)),
+    tip: { amount: toText(already + extra), mode },
+  };
 }
 
 /** Extra paid is given back as cash: the last line that can take it (any mode) is trimmed, and what

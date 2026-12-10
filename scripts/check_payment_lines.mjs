@@ -97,6 +97,15 @@ expect("received less than the amount is flagged", p.receivedShort(shortCash.lin
 expect("only what was received counts as paid", p.paidPaise(shortCash), 50000);
 expect("so the bill is not fully paid", p.isFullyPaid(TOTAL, shortCash), false);
 expect("received equal to the amount is fine", p.receivedShort(line("cash", "635", { received: "635" })), false);
+// Step F-a: UPI 400 on a 360 bill, the amount stays locked at the bill total.
+const upi400 = { lines: [line("upi", "360", { received: "400" })], tip: null };
+expect("UPI 400 on a 360 bill: still fully paid", p.isFullyPaid(36000, upi400), true);
+expect("UPI 400 on a 360 bill: change 40", p.changePaise(upi400.lines[0]), 4000);
+expect("Return as cash: the body carries amount 360 and received 400", p.paymentBody(upi400).lines[0], { mode: "upi", amount: "360", cash_received: "400" });
+const upiTip = p.lineExtraAsTip(upi400, upi400.lines[0].key);
+expect("Tip: the extra 40 becomes the tip", upiTip.tip, { amount: "40", mode: "upi" });
+expect("Tip: the line goes back to what it pays", [upiTip.lines[0].amount, p.changePaise(upiTip.lines[0])], ["360", 0]);
+expect("Tip on a line with no extra changes nothing", p.lineExtraAsTip({ lines: [line("upi", "360")], tip: null }, "x") !== null, true);
 const noCash = { lines: [line("upi", "700")], tip: null };
 const digital = p.extraAsChange(TOTAL, noCash);
 expect("digital overpay: amount trimmed to the bill", digital.lines[0].amount, "635");

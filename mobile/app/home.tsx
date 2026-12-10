@@ -11,7 +11,14 @@ import type { LowStockListResponse, SellItem } from '../src/api/stock';
 import type { WastageListResponse } from '../src/api/wastage';
 import { useAuth } from '../src/auth/AuthContext';
 import { can, isLimitedRole } from '../src/auth/permissions';
-import { formatDateTime, formatQty, formatRupees, formatSoldQty } from '../src/format';
+import { countPhase } from '../src/countStatus';
+import {
+  formatDateTime,
+  formatQty,
+  formatRupees,
+  formatSoldQty,
+  formatTimeOnly,
+} from '../src/format';
 import { greetingPeriod } from '../src/greeting';
 import { useKitchenOn } from '../src/invoices/useKitchenOn';
 import { ekAppliedCoverageStorage } from '../src/screens/ekSetupStore';
@@ -61,9 +68,12 @@ function countRowInfo(
   kind: 'opening' | 'closing',
   info: TodayStatus['opening'] | TodayStatus['closing'] | undefined,
   timezone: string,
+  isFirstCount: boolean,
 ): { icon: IconName; colour: string; label: string; detail: string } {
   if (!info) return { icon: 'clock', colour: colours.muted, label: '', detail: '' };
-  if (info.state === 'done') {
+  const dueIso = 'due_by' in info ? info.due_by : info.due_from;
+  const phase = countPhase(info.state, dueIso, isFirstCount, Date.now());
+  if (phase === 'done') {
     return {
       icon: 'success',
       colour: colours.success,
@@ -72,18 +82,23 @@ function countRowInfo(
         info.done_at && info.by ? t.doneBy(formatDateTime(info.done_at, timezone), info.by) : '',
     };
   }
-  if (info.state === 'locked') {
+  if (phase === 'locked') {
     return { icon: 'clock', colour: colours.muted, label: t.closingLocked, detail: '' };
   }
-  if (info.state === 'late') {
+  // Past its time and not counted: say it was missed (in business time), in the warning style.
+  if (phase === 'missed') {
+    const was = formatTimeOnly(dueIso, timezone);
     return {
       icon: 'warning',
       colour: colours.warning,
-      label: kind === 'opening' ? t.openingLate : t.closingLate,
+      label: kind === 'opening' ? t.openingMissed(was) : t.closingMissed(was),
       detail: '',
     };
   }
-  const due = 'due_by' in info ? info.due_by : info.due_from;
+  if (phase === 'notDoneYet') {
+    return { icon: 'clock', colour: colours.muted, label: t.openingNotDoneYet, detail: '' };
+  }
+  const due = dueIso;
   return {
     icon: 'clock',
     colour: colours.muted,
@@ -201,7 +216,12 @@ function TodayHome() {
         {canCount ? (
           <Card style={styles.todayCountCard}>
             {(['opening', 'closing'] as const).map((kind) => {
-              const row = countRowInfo(kind, today?.[kind], timezone);
+              const row = countRowInfo(
+                kind,
+                today?.[kind],
+                timezone,
+                today?.is_first_count ?? false,
+              );
               return (
                 <View key={kind} style={styles.countStateRow}>
                   <Icon name={row.icon} size={18} colour={row.colour} />
@@ -676,7 +696,7 @@ function OwnerHome() {
             <Card style={styles.ownerTodayCountCard}>
               <Small style={styles.statLabel}>{s.stockCountToday}</Small>
               {(['opening', 'closing'] as const).map((kind) => {
-                const row = countRowInfo(kind, today[kind], timezone);
+                const row = countRowInfo(kind, today[kind], timezone, today.is_first_count);
                 return (
                   <View key={kind} style={styles.countStateRow}>
                     <Icon name={row.icon} size={16} colour={row.colour} />
