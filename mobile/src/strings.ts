@@ -124,6 +124,7 @@ export const strings = {
     settings: 'Settings',
     kitchen: 'Kitchen',
     floor: 'Floor',
+    newOrder: 'New order',
   },
   comingSoon: {
     title: (feature: string) => `${feature} is coming soon`,
@@ -1987,6 +1988,9 @@ export const strings = {
       temporaryPasswordHint: 'At least 8 characters. They can change it after they log in.',
       secretReminder: "Share this with them yourself. We won't show it again.",
       addPerson: 'Add person',
+      pendingIncomplete:
+        'This person is not complete yet. Fill in what is marked, or skip this person.',
+      skipPerson: 'Skip this person',
       addedPeople: 'Added people',
       edit: 'Edit',
       remove: 'Remove',
@@ -2024,8 +2028,6 @@ export const strings = {
       teamCount: (n: number) => `${n} team member${n === 1 ? '' : 's'} added`,
       stillToDo: 'Still to do',
       goHome: 'Go to Home',
-      addOpeningStock: 'Add today’s opening stock',
-      comingSoon: 'Coming soon',
     },
   },
   /** Step 22a: the dish form shared by the manual "Add a dish" create and edit sheets (see
@@ -2583,6 +2585,13 @@ export const strings = {
     openOrdersTitle: 'Open orders',
     openOrdersHelp: 'Coming soon',
     prepaidNote: 'All orders are prepaid for now.',
+    modeHeading: 'When a new order starts',
+    modes: {
+      prepaid: 'Prepaid (pay now)',
+      open: 'Open order (pay later)',
+      ask: 'Ask every time',
+    },
+    modeComingSoon: 'Coming soon',
     billTokenTitle: 'Show token on customer bill',
     billTokenHelp: 'Prints the token number on the bill you send or print.',
     waitHeading: 'Waiting-time colours',

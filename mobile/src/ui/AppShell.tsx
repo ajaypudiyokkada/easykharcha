@@ -9,6 +9,7 @@ import { useMinWidth } from '../hooks/useMinWidth';
 import { badgeText, dismissNotice } from '../kitchen/kitchenStore';
 import { dismissFloorNotice } from '../kitchen/floorStore';
 import { useFloorNav } from '../kitchen/useFloorNav';
+import { useKitchenOn } from '../invoices/useKitchenOn';
 import { useKitchenNav } from '../kitchen/useKitchenNav';
 import { roleLabel } from '../labels';
 import { ProfileSheet } from '../screens/ProfileSheet';
@@ -52,7 +53,8 @@ export type NavKey =
   | 'team'
   | 'settings'
   | 'kitchen'
-  | 'floor';
+  | 'floor'
+  | 'newOrder';
 
 type NavItem = {
   key: NavKey;
@@ -153,6 +155,8 @@ export function AppShell({ active, children }: Props) {
   const limited = isLimitedRole(permissions);
   const kitchen = useKitchenNav();
   const floor = useFloorNav();
+  const canOrder = hasNavPermission(permissions, 'sales.create');
+  const orderOn = useKitchenOn(canOrder);
   const isService = business?.role === 'service';
   const { primary: navPrimary, more: baseMore } = navItems(strings.nav, limited);
   // Service staff have no Today: Floor (and Kitchen only with kitchen.use) is their whole menu.
@@ -176,9 +180,21 @@ export function AppShell({ active, children }: Props) {
     href: '/floor',
     badge: floor.ready,
   };
+  // New order (Step Q2): with Kitchen tokens on, for anyone who can place orders (sales.create).
+  const newOrderItem: NavItem = {
+    key: 'newOrder',
+    label: strings.nav.newOrder,
+    icon: 'plus',
+    href: '/orders/new?returnTo=home',
+    permission: 'sales.create',
+  };
   const extras = isService
     ? [...(floor.show ? [floorItem] : []), ...(kitchen.show ? [kitchenItem] : [])]
-    : [...(kitchen.show ? [kitchenItem] : []), ...(floor.show ? [floorItem] : [])];
+    : [
+        ...(orderOn && canOrder ? [newOrderItem] : []),
+        ...(kitchen.show ? [kitchenItem] : []),
+        ...(floor.show ? [floorItem] : []),
+      ];
   const primary = limited ? [...basePrimary, ...extras] : basePrimary;
   const more = limited ? baseMore : [...extras, ...baseMore];
   const moreBadge = limited

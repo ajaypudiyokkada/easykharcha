@@ -57,6 +57,7 @@ export default function SetupStepFive() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [skipping, setSkipping] = useState(false);
+  const [pendingBlocked, setPendingBlocked] = useState(false);
 
   if (status === 'bootstrapping') {
     return (
@@ -80,12 +81,17 @@ export default function SetupStepFive() {
     setEditingIndex(null);
   }
 
-  function handleAddOrUpdatePerson() {
+  function draftProblems(): Partial<Record<keyof PersonDraft, string>> {
     const errors: Partial<Record<keyof PersonDraft, string>> = {};
     if (!draft.name.trim()) errors.name = s5.errors.nameRequired;
     if (cleanMobile(draft.mobile) === null) errors.mobile = strings.validation.mobile;
     if (!draft.role) errors.role = s5.errors.roleRequired;
     if (!draft.secret.trim()) errors.secret = s5.errors.secretRequired;
+    return errors;
+  }
+
+  function handleAddOrUpdatePerson() {
+    const errors = draftProblems();
     setDraftErrors(errors);
     if (Object.keys(errors).length > 0) return;
 
@@ -126,13 +132,13 @@ export default function SetupStepFive() {
   // Each person is its own POST — there's no bulk team endpoint. Anyone who fails stays in the
   // list (with their own error) instead of being discarded; anyone who succeeds is dropped from
   // the pending list, so retrying after a partial failure doesn't re-create people twice.
-  async function saveAddedPeople(): Promise<boolean> {
-    if (addedPeople.length === 0) return true;
+  async function saveAddedPeople(people: PersonDraft[]): Promise<boolean> {
+    if (people.length === 0) return true;
     const remaining: PersonDraft[] = [];
     const errors: Record<number, string> = {};
     let allOk = true;
 
-    for (const person of addedPeople) {
+    for (const person of people) {
       try {
         await authedFetch(`/businesses/${business.id}/team/`, {
           method: 'POST',
@@ -157,11 +163,31 @@ export default function SetupStepFive() {
     return allOk;
   }
 
+  /** The people to save: those already added, plus a person typed into the form but not yet added
+   * (Step Q1). Null when the form is part filled: the step stays put and says what is missing. */
+  function peopleToSave(): PersonDraft[] | null {
+    const filled = draft.name.trim() !== '' || draft.mobile.trim() !== '';
+    if (!filled) return addedPeople;
+    const errors = draftProblems();
+    if (Object.keys(errors).length > 0) {
+      setDraftErrors(errors);
+      setSubmitError(s5.pendingIncomplete);
+      setPendingBlocked(true);
+      return null;
+    }
+    const person: PersonDraft = { ...draft, name: draft.name.trim() };
+    if (editingIndex === null) return [...addedPeople, person];
+    return addedPeople.map((existing, i) => (i === editingIndex ? person : existing));
+  }
+
   async function save(): Promise<boolean> {
     setSubmitError(null);
+    setPendingBlocked(false);
+    const people = peopleToSave();
+    if (people === null) return false;
     setSubmitting(true);
     try {
-      const allSaved = await saveAddedPeople();
+      const allSaved = await saveAddedPeople(people);
       if (!allSaved) {
         setSubmitError(s5.errors.generic);
         return false;
@@ -347,6 +373,19 @@ export default function SetupStepFive() {
         >
           <Body style={styles.addButtonText}>{s5.addPerson}</Body>
         </Pressable>
+        {pendingBlocked ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              resetDraft();
+              setPendingBlocked(false);
+              setSubmitError(null);
+            }}
+            style={styles.skipPerson}
+          >
+            <Small style={styles.skipPersonText}>{s5.skipPerson}</Small>
+          </Pressable>
+        ) : null}
       </View>
 
       {addedPeople.length > 0 ? (
@@ -491,6 +530,8 @@ const styles = StyleSheet.create({
     color: colours.primary,
     fontFamily: fonts.bodyExtraBold,
   },
+  skipPerson: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  skipPersonText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   personGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

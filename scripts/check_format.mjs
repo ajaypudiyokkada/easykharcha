@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+/**
+ * Step Q5: pins mobile/src/format.ts's formatRupees (Indian grouping, no decimals for whole amounts)
+ * and formatSoldQty (whole numbers without decimals, at most 2 places, never "3.000").
+ * Run with:  node scripts/check_format.mjs
+ * Loads the real format.ts and units.ts (transpiled in memory), like check_bill_text.mjs.
+ */
+
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SRC = path.resolve(__dirname, "..", "mobile", "src");
+const require = createRequire(path.join(SRC, "..", "package.json"));
+const ts = require("typescript");
+
+const cache = new Map();
+function load(name) {
+  if (cache.has(name)) return cache.get(name).exports;
+  const file = path.join(SRC, `${name}.ts`);
+  const { outputText } = ts.transpileModule(readFileSync(file, "utf-8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 },
+  });
+  const module = { exports: {} };
+  cache.set(name, module);
+  const localRequire = (id) => (id.startsWith("./") ? load(id.slice(2)) : require(id));
+  vm.runInThisContext(`(function (exports, require, module) { ${outputText}\n})`)(
+    module.exports,
+    localRequire,
+    module,
+  );
+  return module.exports;
+}
+
+const { formatRupees, formatSoldQty } = load("format");
+
+const failures = [];
+function expect(label, got, want) {
+  if (got !== want) failures.push(`${label}: got ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`);
+}
+
+// Money: ₹, Indian grouping, no decimals when whole, two when not.
+expect("lakh grouping", formatRupees("123450"), "₹1,23,450");
+expect("lakh grouping from a number", formatRupees(123450), "₹1,23,450");
+expect("crore grouping", formatRupees("12345678"), "₹1,23,45,678");
+expect("whole amount, API string", formatRupees("1280.00"), "₹1,280");
+expect("paise shown", formatRupees("12.5"), "₹12.50");
+expect("paise shown, API string", formatRupees("1280.50"), "₹1,280.50");
+expect("zero", formatRupees("0.00"), "₹0");
+expect("not a number", formatRupees("abc"), "₹0");
+
+// Sold quantities: never "3.000".
+expect("whole number", formatSoldQty(3), "3");
+expect("API string with three decimals", formatSoldQty("3.000"), "3");
+expect("one decimal", formatSoldQty(2.5), "2.5");
+expect("two decimals at most", formatSoldQty(0.333), "0.33");
+expect("trailing zeros trimmed", formatSoldQty("1.500"), "1.5");
+expect("thousands grouped", formatSoldQty("1234.5"), "1,234.5");
+expect("not a number", formatSoldQty("abc"), "0");
+for (const value of [3, "3.000", "7.000", 12]) {
+  if (formatSoldQty(value).includes(".")) failures.push(`formatSoldQty(${value}) must have no decimals`);
+}
+
+if (failures.length) {
+  console.error("check_format FAILED:\n" + failures.join("\n"));
+  process.exit(1);
+}
+console.log("check_format: formatRupees and formatSoldQty match the rules (Indian grouping, no 3-decimal quantities).");
