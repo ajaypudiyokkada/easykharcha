@@ -51,13 +51,11 @@ import {
   Sheet,
   TextField,
 } from '../../src/ui';
-import {
-  BREAKPOINT_DESKTOP,
-  MIN_TOUCH_TARGET,
-  NAV_SIDE_BREAKPOINT,
-  NAV_SIDE_WIDTH,
-  WORK_MAX_WIDTH,
-} from '../../src/ui/constants';
+import { contentWidthFor } from '../../src/orders/orderLayout';
+import { MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../../src/ui/constants';
+
+/** Two panels (items | side panel) only when the content is at least this wide. */
+const INVOICE_TWO_PANEL_MIN = 760;
 
 const s = strings.invoice.manage;
 const pay = strings.invoice.payment;
@@ -121,10 +119,10 @@ export default function InvoiceDetail() {
   const share = useInvoiceShare(invoice);
   const [moreOpen, setMoreOpen] = useState(false);
   const { width } = useWindowDimensions();
-  // Desktop (docs/design/LAYOUT.md): items left, the side panel right. The side menu takes its own
-  // width from the window from NAV_SIDE_BREAKPOINT up.
-  const twoPanel = width >= BREAKPOINT_DESKTOP;
-  const contentWidth = width - (width >= NAV_SIDE_BREAKPOINT ? NAV_SIDE_WIDTH : 0);
+  // Desktop (docs/design/LAYOUT.md): items left, the side panel right, decided from the width the
+  // content really has (window minus the side menu), the same helper as the order screen.
+  const contentWidth = contentWidthFor(width);
+  const twoPanel = contentWidth >= INVOICE_TWO_PANEL_MIN;
   const sideWidth = contentWidth >= 960 ? 360 : 300;
 
   if (status === 'bootstrapping') {
