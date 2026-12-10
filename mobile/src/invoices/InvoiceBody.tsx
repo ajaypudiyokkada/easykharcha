@@ -29,7 +29,7 @@ const paise = (value: string): number => parseScaled(value, 2) ?? 0;
  * the three can't drift apart. */
 const gi = strings.gstInvoice;
 
-/** The one status chip of an invoice (Step L1: shown once, in the page header): Voided, Paid by UPI,
+/** The one status chip of an invoice (Step L1: shown once, in the page header): Voided, Paid,
  * Part paid · ₹X due, or Unpaid. */
 export function InvoiceStatusChip({ invoice }: { invoice: Invoice }) {
   if (invoice.status === 'void') {
@@ -46,7 +46,7 @@ export function InvoiceStatusChip({ invoice }: { invoice: Invoice }) {
     <View style={[styles.pill, paid ? styles.pillPaid : styles.pillUnpaid]}>
       <Small style={paid ? styles.pillPaidText : styles.pillUnpaidText}>
         {paid
-          ? pay.pillPaid(modeLabel(invoice.payment_mode))
+          ? pay.paid
           : partPaid
             ? pay.split.partPaidChip(formatPaise(duePaise))
             : pay.pillUnpaid}

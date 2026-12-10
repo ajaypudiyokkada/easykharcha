@@ -1219,3 +1219,6 @@ Every payment line can take a Received amount (digital: "+ Customer paid more?")
 
 ## L2: New order beside the side menu
 New order picks three / two / phone columns from the content width (window minus the 240px menu): three from 1000, two from 700, phone below. Two = category chips above the tiles + a 320px order panel; the search box keeps 240px. `scripts/check_order_layout.mjs`.
+
+## L2 batch 1: work screens by content width
+Create invoice, Recent invoices, invoice detail and owner Home use `contentWidthFor` (two panels / list panel / two columns from content 760, `WORK_TWO_PANEL_MIN`); from 840px they sit in the side-menu shell. Payment card `twoPerRow`; status chip shows only the status. Phone unchanged. Audit rows updated.

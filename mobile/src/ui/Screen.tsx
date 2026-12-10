@@ -4,12 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMinWidth } from '../hooks/useMinWidth';
 import { colours, spacing } from '../theme/tokens';
-import {
-  BREAKPOINT_DESKTOP,
-  MAX_CONTENT_WIDTH,
-  WIZARD_ASIDE_BREAKPOINT,
-  WIZARD_ASIDE_WIDTH,
-} from './constants';
+import { MAX_CONTENT_WIDTH, WIZARD_ASIDE_BREAKPOINT, WIZARD_ASIDE_WIDTH } from './constants';
 
 type Props = {
   children: React.ReactNode;
@@ -25,9 +20,9 @@ type Props = {
   aside?: React.ReactNode;
   asideWidth?: number;
   asideBreakpoint?: number;
-  /** Step L1: on a desktop-width window the page does not scroll — `children` fill the window height
-   * and own their panels' scrolling (docs/design/LAYOUT.md, "fit the window"). On a phone or tablet
-   * this has no effect: the page scrolls as usual. */
+  /** Steps L1/L2: the page does not scroll — `children` fill the window height and own their panels'
+   * scrolling (docs/design/LAYOUT.md, "fit the window"). The screen decides when (from its content
+   * width, see `contentWidthFor`) and passes `fit` only then; otherwise the page scrolls as usual. */
   fit?: boolean;
 };
 
@@ -53,13 +48,11 @@ export function Screen({
   const showAsideBeside = Boolean(aside) && isWideEnoughForAside;
   const outerMaxWidth = showAsideBeside ? maxWidth + asideWidth + spacing.xl : maxWidth;
 
-  const isDesktop = useMinWidth(BREAKPOINT_DESKTOP);
-
   const onBarLayout = (event: LayoutChangeEvent) => {
     setBarHeight(event.nativeEvent.layout.height);
   };
 
-  if (fit && isDesktop) {
+  if (fit) {
     return (
       <View style={styles.outer}>
         <View

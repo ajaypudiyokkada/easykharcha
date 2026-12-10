@@ -51,11 +51,13 @@ import {
   Sheet,
   TextField,
 } from '../../src/ui';
-import { contentWidthFor } from '../../src/orders/orderLayout';
+import {
+  contentWidthFor,
+  shellHasSideMenu,
+  WORK_TWO_PANEL_MIN,
+} from '../../src/orders/orderLayout';
+import { AppShell } from '../../src/ui/AppShell';
 import { MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../../src/ui/constants';
-
-/** Two panels (items | side panel) only when the content is at least this wide. */
-const INVOICE_TWO_PANEL_MIN = 760;
 
 const s = strings.invoice.manage;
 const pay = strings.invoice.payment;
@@ -122,8 +124,11 @@ export default function InvoiceDetail() {
   // Desktop (docs/design/LAYOUT.md): items left, the side panel right, decided from the width the
   // content really has (window minus the side menu), the same helper as the order screen.
   const contentWidth = contentWidthFor(width);
-  const twoPanel = contentWidth >= INVOICE_TWO_PANEL_MIN;
+  const twoPanel = contentWidth >= WORK_TWO_PANEL_MIN;
   const sideWidth = contentWidth >= 960 ? 360 : 300;
+  // From NAV_SIDE_BREAKPOINT up the side menu shows beside the screen (Sales is the nearest entry).
+  const inShell = (screen: React.ReactElement) =>
+    shellHasSideMenu(width) ? <AppShell active="sales">{screen}</AppShell> : screen;
 
   if (status === 'bootstrapping') {
     return (
@@ -550,7 +555,7 @@ export default function InvoiceDetail() {
   if (twoPanel) {
     // Desktop: the page does not scroll. Items scroll in their own panel; the side panel keeps its
     // actions pinned at the bottom.
-    return (
+    return inShell(
       <Screen fit maxWidth={WORK_MAX_WIDTH}>
         {header}
         {notices}
@@ -591,12 +596,12 @@ export default function InvoiceDetail() {
           </View>
         ) : null}
         {sheets}
-      </Screen>
+      </Screen>,
     );
   }
 
   // Phone and tablet: one column; the primary action sticks to the bottom, the rest sit under More.
-  return (
+  return inShell(
     <Screen
       bottomBar={
         primary ? (
@@ -623,7 +628,7 @@ export default function InvoiceDetail() {
         {itemsPanel}
       </View>
       {sheets}
-    </Screen>
+    </Screen>,
   );
 }
 

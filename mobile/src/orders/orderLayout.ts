@@ -28,3 +28,7 @@ export function orderLayoutFor(contentWidth: number): OrderLayout {
   if (contentWidth >= ORDER_TWO_MIN) return 'two';
   return 'phone';
 }
+
+/** Step L2: work screens (invoice detail, Create invoice, Recent invoices) show two panels, or a
+ * list that fills the height, only when the content is at least this wide; otherwise one column. */
+export const WORK_TWO_PANEL_MIN = 760;

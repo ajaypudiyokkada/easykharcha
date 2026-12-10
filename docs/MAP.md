@@ -636,3 +636,4 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
 - Q1-Q5: `app/setup/5.tsx` (`peopleToSave`), `ui/AppShell.tsx` + `app/home.tsx` (New order via `useKitchenOn(enabled)`), `app/settings/orders-kitchen.tsx` (mode picker), `scripts/check_format.mjs`.
 - F-a/b/c: `invoices/PaymentLines.tsx` + `splitPayment.ts` (`lineExtraAsTip`), `src/countStatus.ts` + `app/home.tsx` (`countRowInfo`), `app/orders/new.tsx` (AppShell on desktop), `scripts/check_count_status.mjs`.
 - L2: `src/orders/orderLayout.ts` (breakpoints), `src/orders/ItemTiles.tsx` (`layout`), `app/orders/new.tsx`, `scripts/check_order_layout.mjs`.
+- L2 batch 1: `orders/orderLayout.ts` (`WORK_TWO_PANEL_MIN`), `invoices/new.tsx`, `invoices/index.tsx`, `invoices/[id].tsx`, `home.tsx` (`homeWide`), `ui/Screen.tsx` (`fit` explicit), `PaymentLines.tsx` (`twoPerRow`).

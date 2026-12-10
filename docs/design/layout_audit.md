@@ -5,15 +5,15 @@ Read-only, from the code (each screen's page wrapper, widths, sticky bar and bre
 | Screen | Result | Reason |
 | --- | --- | --- |
 | New order (`orders/new`) | fix needed | Already desktop-aware (1280 wide, sticky bar) but the page still scrolls as a whole; tiles and the order panel should each scroll on their own (desktop 2, 6) |
-| Take payment (payment card in New order / Create invoice) | fix needed | One tall stacked card; "Add another payment" and "Split equally" buttons wrap to two lines; short fields should sit two per row (desktop 5, phone 3) |
-| Create invoice (`invoices/new`) | fix needed | 480px column on desktop, no sticky Save on phone, page scroll (desktop 1, 2, 5, 6; phone 2) |
+| Take payment (payment card in New order / Create invoice) | fixed (L2) | Amount and Who paid sit two per row and the two buttons wrap to their own rows in the desktop side panels (`twoPerRow`); the phone card is unchanged |
+| Create invoice (`invoices/new`) | fixed (L2) | Desktop (content 760+): customer and items left, totals, payment and Review / Cancel pinned right, no page scroll; phone is unchanged (its sticky Save is still open) |
 | Invoice detail (`invoices/[id]`) | pass (fixed in L1) | Two panels on desktop, sticky actions on phone, status chip once |
-| Recent invoices (`invoices/index`) | fix needed | 480px column and the whole page scrolls; no list panel (desktop 1, 2, 4). Filter row not checked |
+| Recent invoices (`invoices/index`) | fixed (L2) | Desktop: filters in one row, the list fills the height and scrolls in its panel, rows in a multi-column grid; phone is unchanged. Opening a row in a side panel is not done |
 | Sales (`sales`) | fix needed | 720px column, whole page scrolls (desktop 1, 2, 3). Card layout inside not checked |
 | Floor (`floor`) | fix needed | Page width capped at 900px, under the 1100px target (desktop 1). Card columns not checked |
 | Kitchen (`kitchen`) | pass | 1600px board, column grid; check that only the board scrolls |
 | Stock count (`count`) | fix needed | 720px single column of long item rows; Save not pinned (desktop 1, 2, 5, 6) |
-| Home (`home`) | fix needed | 720px column; cards could fill the width in a grid (desktop 1, 7) |
+| Home (`home`) | fixed (L2) | Owner / Manager Home: work width with two columns (alerts and setup left, sales, money and counts right) from content 760; phone is unchanged. Staff Home not changed |
 | Record a sale (`record-sale`) | fix needed | 480px column, form fields stacked one per row (desktop 1, 5) |
 | Import a bill (`import-invoice`) | fix needed | 480px column for a review that wants two panels: photo / lines (desktop 1, 3) |
 | Import a stock count (`import-count`) | fix needed | 480px column; same as above (desktop 1, 3) |
