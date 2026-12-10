@@ -53,8 +53,14 @@ export function startSplit(totalPaise: number): SplitPayment {
 }
 
 export const linePaise = (line: PayLine): number => paise(line.amount);
+/** True when an amount received was typed and it is less than the amount on the line. */
+export const receivedShort = (line: PayLine): boolean =>
+  line.received.trim() !== '' && paise(line.received) < linePaise(line);
+/** What a line really paid: the amount, but never more than what was received when that is less. */
+const countedPaise = (line: PayLine): number =>
+  receivedShort(line) ? paise(line.received) : linePaise(line);
 export const paidPaise = (split: SplitPayment): number =>
-  split.lines.reduce((sum, line) => sum + linePaise(line), 0);
+  split.lines.reduce((sum, line) => sum + countedPaise(line), 0);
 export const stillPaise = (totalPaise: number, split: SplitPayment): number =>
   Math.max(0, totalPaise - paidPaise(split));
 export const extraPaise = (totalPaise: number, split: SplitPayment): number =>

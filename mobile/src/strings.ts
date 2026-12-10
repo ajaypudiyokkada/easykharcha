@@ -744,7 +744,8 @@ export const strings = {
         tipModes: { cash: 'Cash', upi: 'UPI' },
         errors: {
           amountRequired: 'Enter the amount for the bill.',
-          receivedLess: "Cash received can't be less than the amount.",
+          receivedLess:
+            "The amount received can't be less than the amount for the bill. Lower the amount or enter more.",
           payerTooLong: 'The name can be up to 40 characters.',
         },
         detail: {
