@@ -777,6 +777,7 @@ export const strings = {
       tryAgain: 'Try again',
       back: 'Back',
       backToInvoices: 'Back to invoices',
+      moreActions: 'More',
       detailTitle: 'Invoice',
       body: {
         number: 'Invoice number',

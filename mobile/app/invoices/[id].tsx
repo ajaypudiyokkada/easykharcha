@@ -1,6 +1,13 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import { refusalMessage } from '../../src/invoices/refusal';
 import { useRequireProof } from '../../src/invoices/useRequireProof';
@@ -12,8 +19,13 @@ import { can } from '../../src/auth/permissions';
 import { AddProofAction } from '../../src/invoices/AddProofAction';
 import { useKitchenOn } from '../../src/invoices/useKitchenOn';
 import { InvoiceOrderBlock } from '../../src/orders/InvoiceOrderBlock';
-import { InvoiceActions } from '../../src/invoices/InvoiceActions';
-import { InvoiceBody } from '../../src/invoices/InvoiceBody';
+import { useInvoiceShare } from '../../src/invoices/InvoiceActions';
+import {
+  InvoiceInfo,
+  InvoiceItems,
+  InvoicePayments,
+  InvoiceStatusChip,
+} from '../../src/invoices/InvoiceBody';
 import { PaymentPicker } from '../../src/invoices/PaymentPicker';
 import { newIdempotencyKey } from '../../src/invoices/draft';
 import { formatPaise } from '../../src/invoices/money';
@@ -27,7 +39,7 @@ import {
   type SplitPayment,
 } from '../../src/invoices/splitPayment';
 import { strings } from '../../src/strings';
-import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
+import { colours, radii, spacing } from '../../src/theme/tokens';
 import {
   Banner,
   Body,
@@ -37,10 +49,15 @@ import {
   NoAccess,
   Screen,
   Sheet,
-  Small,
   TextField,
 } from '../../src/ui';
-import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
+import {
+  BREAKPOINT_DESKTOP,
+  MIN_TOUCH_TARGET,
+  NAV_SIDE_BREAKPOINT,
+  NAV_SIDE_WIDTH,
+  WORK_MAX_WIDTH,
+} from '../../src/ui/constants';
 
 const s = strings.invoice.manage;
 const pay = strings.invoice.payment;
@@ -100,6 +117,15 @@ export default function InvoiceDetail() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const share = useInvoiceShare(invoice);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const { width } = useWindowDimensions();
+  // Desktop (docs/design/LAYOUT.md): items left, the side panel right. The side menu takes its own
+  // width from the window from NAV_SIDE_BREAKPOINT up.
+  const twoPanel = width >= BREAKPOINT_DESKTOP;
+  const contentWidth = width - (width >= NAV_SIDE_BREAKPOINT ? NAV_SIDE_WIDTH : 0);
+  const sideWidth = contentWidth >= 960 ? 360 : 300;
 
   if (status === 'bootstrapping') {
     return (
@@ -260,108 +286,140 @@ export default function InvoiceDetail() {
   }
 
   const voided = invoice?.status === 'void';
-  return (
-    <Screen>
-      <View style={styles.page}>
-        <View style={styles.header}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            onPress={() => router.replace(backPath)}
-            style={styles.backBtn}
-          >
-            <Icon name="back" size={22} colour={colours.text} />
-          </Pressable>
-          <View style={styles.flex}>
-            <Heading level={2}>{s.detailTitle}</Heading>
-          </View>
-          {voided ? (
-            <View style={styles.voidPill}>
-              <Small style={styles.voidPillText}>{s.statusVoided}</Small>
-            </View>
-          ) : null}
-        </View>
 
-        {failed ? (
-          <View style={styles.stack}>
-            <Banner kind="error">{s.detailFailed}</Banner>
-            <Button label={s.tryAgain} variant="secondary" onPress={load} />
-          </View>
-        ) : null}
-        {!invoice && !failed ? <ActivityIndicator color={colours.primary} /> : null}
+  // The actions, primary first: Record payment while money is owed, otherwise Send on WhatsApp.
+  type ActionItem = { key: string; label: string; onPress: () => void; disabled?: boolean };
+  const actions: ActionItem[] = [];
+  if (invoice && !voided) {
+    const canShare = invoice.source !== 'imported';
+    if (invoice.payment_status !== 'paid') {
+      actions.push({ key: 'record', label: pay.split.recordPayment, onPress: openRecord });
+    }
+    if (canShare) {
+      actions.push({
+        key: 'send',
+        label: s.sendWhatsApp,
+        onPress: share.onSend,
+        disabled: share.busy,
+      });
+      actions.push({ key: 'print', label: s.print, onPress: share.onPrint, disabled: share.busy });
+    }
+    if (invoice.payment_status === 'unpaid') {
+      actions.push({
+        key: 'markPaid',
+        label: pay.markPaid,
+        onPress: () => {
+          setMarkSplit(startSplit(totalPaise));
+          setPayErrors({ lines: {} });
+          setPayFailed(null);
+          setPayVisible(true);
+        },
+      });
+    } else if (isOwner) {
+      actions.push({
+        key: 'markUnpaid',
+        label: pay.markUnpaid,
+        onPress: () => {
+          setUnpaidFailed(false);
+          setUnpaidVisible(true);
+        },
+      });
+    }
+    if (isOwner) {
+      actions.push({
+        key: 'void',
+        label: s.voidButton,
+        onPress: () => {
+          setVoidFailed(false);
+          setVoidVisible(true);
+        },
+      });
+    }
+  }
+  const [primary, ...others] = actions;
+  const needsProof =
+    invoice !== null &&
+    !voided &&
+    invoice.payment_status === 'paid' &&
+    invoice.payment_mode !== 'cash' &&
+    !invoice.proof_available &&
+    !invoice.proof_removed &&
+    Boolean(business);
 
-        {invoice ? (
-          <>
-            {voided ? <Banner kind="warning">{s.voidedBanner}</Banner> : null}
-            <InvoiceBody invoice={invoice} />
-            {kitchenOn && invoice.order_id ? (
-              <InvoiceOrderBlock
-                invoice={invoice}
-                canManageTokens={business?.role === 'owner' || business?.role === 'manager'}
-                onChanged={load}
-              />
-            ) : null}
-
-            {voided ? (
-              <Body style={styles.muted}>{s.voidedNote}</Body>
-            ) : (
-              <>
-                {invoice.source === 'imported' ? null : <InvoiceActions invoice={invoice} />}
-                {invoice.payment_status === 'paid' &&
-                invoice.payment_mode !== 'cash' &&
-                !invoice.proof_available &&
-                !invoice.proof_removed &&
-                business ? (
-                  <AddProofAction
-                    businessId={business.id}
-                    invoice={invoice}
-                    onAttached={setInvoice}
-                  />
-                ) : null}
-                {invoice.payment_status !== 'paid' ? (
-                  <Button label={pay.split.recordPayment} variant="primary" onPress={openRecord} />
-                ) : null}
-                {invoice.payment_status === 'unpaid' ? (
-                  <Button
-                    label={pay.markPaid}
-                    variant="secondary"
-                    onPress={() => {
-                      setMarkSplit(startSplit(totalPaise));
-                      setPayErrors({ lines: {} });
-                      setPayFailed(null);
-                      setPayVisible(true);
-                    }}
-                  />
-                ) : isOwner ? (
-                  <Button
-                    label={pay.markUnpaid}
-                    variant="secondary"
-                    onPress={() => {
-                      setUnpaidFailed(false);
-                      setUnpaidVisible(true);
-                    }}
-                  />
-                ) : null}
-                {isOwner ? (
-                  <Button
-                    label={s.voidButton}
-                    variant="secondary"
-                    onPress={() => {
-                      setVoidFailed(false);
-                      setVoidVisible(true);
-                    }}
-                  />
-                ) : null}
-              </>
-            )}
-            <Button
-              label={s.backToInvoices}
-              variant="secondary"
-              onPress={() => router.replace(backPath)}
-            />
-          </>
-        ) : null}
+  const header = (
+    <View style={styles.header}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+        onPress={() => router.replace(backPath)}
+        style={styles.backBtn}
+      >
+        <Icon name="back" size={22} colour={colours.text} />
+      </Pressable>
+      <View style={styles.flex}>
+        <Heading level={2}>{s.detailTitle}</Heading>
       </View>
+      {invoice ? <InvoiceStatusChip invoice={invoice} /> : null}
+    </View>
+  );
+
+  const notices = (
+    <>
+      {failed ? (
+        <View style={styles.stack}>
+          <Banner kind="error">{s.detailFailed}</Banner>
+          <Button label={s.tryAgain} variant="secondary" onPress={load} />
+        </View>
+      ) : null}
+      {!invoice && !failed ? <ActivityIndicator color={colours.primary} /> : null}
+      {voided ? <Banner kind="warning">{s.voidedBanner}</Banner> : null}
+    </>
+  );
+
+  const orderBlock =
+    invoice && kitchenOn && invoice.order_id ? (
+      <InvoiceOrderBlock
+        invoice={invoice}
+        canManageTokens={business?.role === 'owner' || business?.role === 'manager'}
+        onChanged={load}
+      />
+    ) : null;
+
+  // Left on desktop: what was sold. On a phone it follows the info and payments.
+  const itemsPanel = invoice ? <InvoiceItems invoice={invoice} /> : null;
+  // Right on desktop: who and when, what was paid, the proof. On a phone it comes first.
+  const sidePanel = invoice ? (
+    <>
+      <InvoiceInfo invoice={invoice} />
+      <InvoicePayments invoice={invoice} />
+      {needsProof && business ? (
+        <AddProofAction businessId={business.id} invoice={invoice} onAttached={setInvoice} />
+      ) : null}
+      {orderBlock}
+      {voided ? <Body style={styles.muted}>{s.voidedNote}</Body> : null}
+      {share.error ? <Banner kind="error">{share.error}</Banner> : null}
+    </>
+  ) : null;
+
+  const sheets = (
+    <>
+      {share.phoneSheet}
+      <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title={s.moreActions}>
+        <View style={styles.stack}>
+          {others.map((action) => (
+            <Button
+              key={action.key}
+              label={action.label}
+              variant="secondary"
+              disabled={action.disabled}
+              onPress={() => {
+                setMoreOpen(false);
+                action.onPress();
+              }}
+            />
+          ))}
+        </View>
+      </Sheet>
 
       <Sheet visible={payVisible} onClose={() => setPayVisible(false)} title={pay.markPaidTitle}>
         <View style={styles.stack}>
@@ -488,6 +546,85 @@ export default function InvoiceDetail() {
           />
         </View>
       </Sheet>
+    </>
+  );
+
+  if (twoPanel) {
+    // Desktop: the page does not scroll. Items scroll in their own panel; the side panel keeps its
+    // actions pinned at the bottom.
+    return (
+      <Screen fit maxWidth={WORK_MAX_WIDTH}>
+        {header}
+        {notices}
+        {invoice ? (
+          <View style={styles.panels}>
+            <ScrollView style={styles.main} contentContainerStyle={styles.panelContent}>
+              {itemsPanel}
+            </ScrollView>
+            <View style={[styles.side, { width: sideWidth }]}>
+              <ScrollView style={styles.main} contentContainerStyle={styles.panelContent}>
+                {sidePanel}
+              </ScrollView>
+              {primary ? (
+                <View style={styles.sideActions}>
+                  <Button
+                    label={primary.label}
+                    variant="primary"
+                    onPress={primary.onPress}
+                    disabled={primary.disabled}
+                  />
+                  {others.length > 0 ? (
+                    <View style={styles.actionGrid}>
+                      {others.map((action) => (
+                        <View key={action.key} style={styles.actionCell}>
+                          <Button
+                            label={action.label}
+                            variant="secondary"
+                            onPress={action.onPress}
+                            disabled={action.disabled}
+                          />
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+        {sheets}
+      </Screen>
+    );
+  }
+
+  // Phone and tablet: one column; the primary action sticks to the bottom, the rest sit under More.
+  return (
+    <Screen
+      bottomBar={
+        primary ? (
+          <View style={styles.bar}>
+            <View style={styles.flex}>
+              <Button
+                label={primary.label}
+                variant="primary"
+                onPress={primary.onPress}
+                disabled={primary.disabled}
+              />
+            </View>
+            {others.length > 0 ? (
+              <Button label={s.moreActions} variant="secondary" onPress={() => setMoreOpen(true)} />
+            ) : null}
+          </View>
+        ) : undefined
+      }
+    >
+      <View style={styles.page}>
+        {header}
+        {notices}
+        {sidePanel}
+        {itemsPanel}
+      </View>
+      {sheets}
     </Screen>
   );
 }
@@ -512,14 +649,27 @@ const styles = StyleSheet.create({
     backgroundColor: colours.mint,
   },
   muted: { color: colours.muted },
-  voidPill: {
-    minHeight: 28,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.pill,
-    backgroundColor: colours.background,
-    borderWidth: 1,
-    borderColor: colours.warning,
+  // Desktop two-panel layout.
+  panels: { flex: 1, flexDirection: 'row', gap: spacing.lg, minHeight: 0 },
+  main: { flex: 1, minWidth: 0 },
+  panelContent: { gap: spacing.md, paddingBottom: spacing.md },
+  side: { minHeight: 0, gap: spacing.md },
+  sideActions: {
+    gap: spacing.sm,
+    paddingTop: spacing.md,
+    borderTopWidth: 2,
+    borderTopColor: colours.mint,
   },
-  voidPillText: { color: colours.warning, fontFamily: fonts.bodyExtraBold },
+  actionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  actionCell: { flexGrow: 1, flexBasis: '45%' },
+  // Phone sticky bar.
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    backgroundColor: colours.card,
+    borderTopWidth: 2,
+    borderTopColor: colours.mint,
+  },
 });

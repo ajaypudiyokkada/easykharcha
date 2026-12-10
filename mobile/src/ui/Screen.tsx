@@ -4,7 +4,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useMinWidth } from '../hooks/useMinWidth';
 import { colours, spacing } from '../theme/tokens';
-import { MAX_CONTENT_WIDTH, WIZARD_ASIDE_BREAKPOINT, WIZARD_ASIDE_WIDTH } from './constants';
+import {
+  BREAKPOINT_DESKTOP,
+  MAX_CONTENT_WIDTH,
+  WIZARD_ASIDE_BREAKPOINT,
+  WIZARD_ASIDE_WIDTH,
+} from './constants';
 
 type Props = {
   children: React.ReactNode;
@@ -20,6 +25,10 @@ type Props = {
   aside?: React.ReactNode;
   asideWidth?: number;
   asideBreakpoint?: number;
+  /** Step L1: on a desktop-width window the page does not scroll — `children` fill the window height
+   * and own their panels' scrolling (docs/design/LAYOUT.md, "fit the window"). On a phone or tablet
+   * this has no effect: the page scrolls as usual. */
+  fit?: boolean;
 };
 
 /**
@@ -34,6 +43,7 @@ export function Screen({
   aside,
   asideWidth = WIZARD_ASIDE_WIDTH,
   asideBreakpoint = WIZARD_ASIDE_BREAKPOINT,
+  fit = false,
 }: Props) {
   const [barHeight, setBarHeight] = useState(0);
   const insets = useSafeAreaInsets();
@@ -43,9 +53,26 @@ export function Screen({
   const showAsideBeside = Boolean(aside) && isWideEnoughForAside;
   const outerMaxWidth = showAsideBeside ? maxWidth + asideWidth + spacing.xl : maxWidth;
 
+  const isDesktop = useMinWidth(BREAKPOINT_DESKTOP);
+
   const onBarLayout = (event: LayoutChangeEvent) => {
     setBarHeight(event.nativeEvent.layout.height);
   };
+
+  if (fit && isDesktop) {
+    return (
+      <View style={styles.outer}>
+        <View
+          style={[
+            styles.fit,
+            { maxWidth, paddingTop: spacing.lg + insets.top, paddingBottom: spacing.lg },
+          ]}
+        >
+          {children}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.outer}>
@@ -99,6 +126,14 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: spacing.lg,
     gap: spacing.xl,
+  },
+  fit: {
+    flex: 1,
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: spacing.lg,
+    gap: spacing.md,
+    minHeight: 0,
   },
   row: {
     flexDirection: 'row',

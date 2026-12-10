@@ -22,6 +22,25 @@ const s = strings.invoice.manage;
  * and detail screens so they behave identically. Bill header details (address, phone, GSTIN) are
  * read from the invoice settings at the moment of sending/printing. */
 export function InvoiceActions({ invoice }: { invoice: Invoice }) {
+  const share = useInvoiceShare(invoice);
+  return (
+    <View style={styles.stack}>
+      {share.error ? <Banner kind="error">{share.error}</Banner> : null}
+      <Button
+        label={s.sendWhatsApp}
+        variant="primary"
+        onPress={share.onSend}
+        disabled={share.busy}
+      />
+      <Button label={s.print} variant="secondary" onPress={share.onPrint} disabled={share.busy} />
+      {share.phoneSheet}
+    </View>
+  );
+}
+
+/** The send and print logic of `InvoiceActions`, for a screen that lays its own buttons out (the
+ * invoice detail: a side panel on desktop, a sticky bar on a phone). Render `phoneSheet` once. */
+export function useInvoiceShare(invoice: Invoice | null) {
   const { authedFetch, businesses } = useAuth();
   const business = businesses[0];
   const [busy, setBusy] = useState(false);
@@ -67,6 +86,7 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
   }
 
   async function sendTo(normalisedPhone: string) {
+    if (!invoice) return;
     setBusy(true);
     setError(null);
     const details = await billBusiness();
@@ -79,6 +99,7 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
   }
 
   function onSend() {
+    if (!invoice) return;
     if (invoice.customer_phone) {
       void sendTo(invoice.customer_phone);
     } else {
@@ -101,6 +122,7 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
   }
 
   async function onPrint() {
+    if (!invoice) return;
     setBusy(true);
     setError(null);
     const details = await billBusiness();
@@ -114,41 +136,33 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
     if (!printed) setError(s.printUnavailable);
   }
 
-  return (
-    <View style={styles.stack}>
-      {error ? <Banner kind="error">{error}</Banner> : null}
-      <Button label={s.sendWhatsApp} variant="primary" onPress={onSend} disabled={busy} />
-      <Button label={s.print} variant="secondary" onPress={onPrint} disabled={busy} />
-
-      <Sheet
-        visible={phoneVisible}
-        onClose={() => setPhoneVisible(false)}
-        title={s.phoneSheet.title}
-      >
-        <View style={styles.stack}>
-          <Body style={styles.muted}>{s.phoneSheet.lead}</Body>
-          <MobileField
-            label={s.phoneSheet.label}
-            value={phone}
-            onChangeText={(text) => {
-              setPhone(text);
-              setPhoneError(undefined);
-            }}
-            prefix={false}
-            optional={false}
-            error={phoneError}
-            autoFocus
-          />
-          <Button label={s.phoneSheet.send} variant="primary" onPress={onSendFromSheet} />
-          <Button
-            label={s.phoneSheet.cancel}
-            variant="secondary"
-            onPress={() => setPhoneVisible(false)}
-          />
-        </View>
-      </Sheet>
-    </View>
+  const phoneSheet = (
+    <Sheet visible={phoneVisible} onClose={() => setPhoneVisible(false)} title={s.phoneSheet.title}>
+      <View style={styles.stack}>
+        <Body style={styles.muted}>{s.phoneSheet.lead}</Body>
+        <MobileField
+          label={s.phoneSheet.label}
+          value={phone}
+          onChangeText={(text) => {
+            setPhone(text);
+            setPhoneError(undefined);
+          }}
+          prefix={false}
+          optional={false}
+          error={phoneError}
+          autoFocus
+        />
+        <Button label={s.phoneSheet.send} variant="primary" onPress={onSendFromSheet} />
+        <Button
+          label={s.phoneSheet.cancel}
+          variant="secondary"
+          onPress={() => setPhoneVisible(false)}
+        />
+      </View>
+    </Sheet>
   );
+
+  return { onSend, onPrint, busy, error, phoneSheet };
 }
 
 const styles = StyleSheet.create({

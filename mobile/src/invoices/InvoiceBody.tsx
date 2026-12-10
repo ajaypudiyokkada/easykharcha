@@ -29,29 +29,56 @@ const paise = (value: string): number => parseScaled(value, 2) ?? 0;
  * the three can't drift apart. */
 const gi = strings.gstInvoice;
 
-export function InvoiceBody({ invoice }: { invoice: Invoice }) {
-  const taxCharged = paise(invoice.tax_amount) > 0;
-  const imported = invoice.source === 'imported';
-  const notRecorded = imported ? invoice.lines.filter((line) => line.kind !== 'item') : [];
-  const shownLines = imported
-    ? invoice.lines.filter((line) => line.kind === 'item')
-    : invoice.lines;
-  const [proofOpen, setProofOpen] = useState(false);
-  const [billPhotoOpen, setBillPhotoOpen] = useState(false);
-  const { businesses } = useAuth();
-  const businessId = businesses[0]?.id;
-  const billPhoto = usePhotoUrl(
-    invoice.source === 'imported' && invoice.bill_photo_available && businessId
-      ? `/businesses/${businessId}/invoices/${invoice.id}/bill-photo/`
-      : null,
-  );
+/** The one status chip of an invoice (Step L1: shown once, in the page header): Voided, Paid by UPI,
+ * Part paid · ₹X due, or Unpaid. */
+export function InvoiceStatusChip({ invoice }: { invoice: Invoice }) {
+  if (invoice.status === 'void') {
+    return (
+      <View style={[styles.pill, styles.pillUnpaid]}>
+        <Small style={styles.pillUnpaidText}>{m.statusVoided}</Small>
+      </View>
+    );
+  }
   const paid = invoice.payment_status === 'paid';
   const partPaid = invoice.payment_status === 'part_paid';
   const duePaise = typedPaise(invoice.balance_due ?? '0');
+  return (
+    <View style={[styles.pill, paid ? styles.pillPaid : styles.pillUnpaid]}>
+      <Small style={paid ? styles.pillPaidText : styles.pillUnpaidText}>
+        {paid
+          ? pay.pillPaid(modeLabel(invoice.payment_mode))
+          : partPaid
+            ? pay.split.partPaidChip(formatPaise(duePaise))
+            : pay.pillUnpaid}
+      </Small>
+    </View>
+  );
+}
+
+/** The whole invoice stacked: info, payments, items. The detail screen lays the three out itself. */
+export function InvoiceBody({ invoice }: { invoice: Invoice }) {
+  return (
+    <View style={styles.stack}>
+      <InvoiceInfo invoice={invoice} showStatus />
+      <InvoicePayments invoice={invoice} />
+      <InvoiceItems invoice={invoice} />
+    </View>
+  );
+}
+
+/** Number, date, customer and phone (when given). `showStatus` adds the status chip row for screens
+ * that do not show the chip in their own header. */
+export function InvoiceInfo({
+  invoice,
+  showStatus = false,
+}: {
+  invoice: Invoice;
+  showStatus?: boolean;
+}) {
+  const imported = invoice.source === 'imported';
   const gstDoc =
     invoice.document_type === 'tax_invoice' || invoice.document_type === 'bill_of_supply';
   const voided = invoice.status === 'void';
-  const sacCodes = [...new Set(invoice.lines.map((l) => l.sac_code).filter(Boolean))];
   return (
     <View style={styles.stack}>
       {gstDoc ? (
@@ -107,31 +134,32 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
         {invoice.customer_phone ? (
           <InfoRow label={m.body.phone} value={formatPhone(invoice.customer_phone)} />
         ) : null}
-        <View style={styles.info}>
-          <Small style={styles.muted}>{pay.title}</Small>
-          <View style={styles.payRow}>
-            <View style={[styles.pill, paid ? styles.pillPaid : styles.pillUnpaid]}>
-              <Small style={paid ? styles.pillPaidText : styles.pillUnpaidText}>
-                {paid
-                  ? pay.pillPaid(modeLabel(invoice.payment_mode))
-                  : partPaid
-                    ? pay.split.partPaidChip(formatPaise(duePaise))
-                    : pay.pillUnpaid}
-              </Small>
-            </View>
-            {invoice.proof_available ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setProofOpen(true)}
-                style={styles.link}
-              >
-                <Small style={styles.linkText}>{pay.viewProof}</Small>
-              </Pressable>
-            ) : null}
-            {invoice.proof_removed ? <Small style={styles.muted}>{pay.proofRemoved}</Small> : null}
+        {showStatus ? (
+          <View style={styles.infoRow}>
+            <Small style={styles.muted}>{pay.title}</Small>
+            <InvoiceStatusChip invoice={invoice} />
           </View>
-        </View>
-        {(paid || partPaid) && (invoice.payments?.length ?? 0) > 0 ? (
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/** What was paid: each payment line, Paid / Balance due only when part paid, the tip on one line, and
+ * the payment proof link. Nothing at all for an unpaid invoice. */
+export function InvoicePayments({ invoice }: { invoice: Invoice }) {
+  const [proofOpen, setProofOpen] = useState(false);
+  const paid = invoice.payment_status === 'paid';
+  const partPaid = invoice.payment_status === 'part_paid';
+  const duePaise = typedPaise(invoice.balance_due ?? '0');
+  const hasLines = (invoice.payments?.length ?? 0) > 0;
+  if (!(paid || partPaid) || !(hasLines || invoice.proof_available || invoice.proof_removed)) {
+    return null;
+  }
+  return (
+    <View style={styles.stack}>
+      <View style={styles.card}>
+        {hasLines ? (
           <View style={styles.info}>
             <Small style={styles.muted}>{pay.split.detail.heading}</Small>
             {(invoice.payments ?? []).map((line) => (
@@ -155,38 +183,70 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
                 <Body style={styles.title}>{formatPaise(typedPaise(line.amount))}</Body>
               </View>
             ))}
-            <View style={styles.payLine}>
-              <Small style={[styles.muted, styles.flex]}>{pay.split.invoiceTotal}</Small>
-              <Body style={styles.title}>{formatPaise(typedPaise(invoice.total))}</Body>
-            </View>
-            <View style={styles.payLine}>
-              <Small style={[styles.muted, styles.flex]}>{pay.split.paidSoFar}</Small>
-              <Body style={styles.title}>{formatPaise(typedPaise(invoice.paid_total ?? '0'))}</Body>
-            </View>
             {partPaid ? (
-              <View style={styles.payLine}>
-                <Small style={[styles.muted, styles.flex]}>{pay.split.balanceRow}</Small>
-                <Body style={styles.due}>{formatPaise(duePaise)}</Body>
-              </View>
+              <>
+                <View style={styles.payLine}>
+                  <Small style={[styles.muted, styles.flex]}>{pay.split.paidSoFar}</Small>
+                  <Body style={styles.title}>
+                    {formatPaise(typedPaise(invoice.paid_total ?? '0'))}
+                  </Body>
+                </View>
+                <View style={styles.payLine}>
+                  <Small style={[styles.muted, styles.flex]}>{pay.split.balanceRow}</Small>
+                  <Body style={styles.due}>{formatPaise(duePaise)}</Body>
+                </View>
+              </>
             ) : null}
             {typedPaise(invoice.tip_amount ?? '0') > 0 ? (
-              <View style={styles.payLine}>
-                <View style={styles.flex}>
-                  <Body style={styles.title}>
-                    {pay.split.detail.tip(
-                      formatPaise(typedPaise(invoice.tip_amount ?? '0')),
-                      modeLabel(invoice.tip_mode ?? ''),
-                    )}
-                  </Body>
-                  <Small style={styles.muted}>{pay.split.detail.tipNote}</Small>
-                </View>
+              <View style={styles.tipRow}>
+                <Body style={styles.title}>
+                  {pay.split.detail.tip(
+                    formatPaise(typedPaise(invoice.tip_amount ?? '0')),
+                    modeLabel(invoice.tip_mode ?? ''),
+                  )}
+                </Body>
+                <Small style={styles.muted}>{pay.split.detail.tipNote}</Small>
               </View>
             ) : null}
           </View>
         ) : null}
+        {invoice.proof_available ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setProofOpen(true)}
+            style={styles.link}
+          >
+            <Small style={styles.linkText}>{pay.viewProof}</Small>
+          </Pressable>
+        ) : null}
+        {invoice.proof_removed ? <Small style={styles.muted}>{pay.proofRemoved}</Small> : null}
       </View>
       <ProofViewer invoiceId={invoice.id} visible={proofOpen} onClose={() => setProofOpen(false)} />
+    </View>
+  );
+}
 
+/** The items, their totals and (for an imported bill) the lines not recorded and the bill photo. */
+export function InvoiceItems({ invoice }: { invoice: Invoice }) {
+  const taxCharged = paise(invoice.tax_amount) > 0;
+  const imported = invoice.source === 'imported';
+  const notRecorded = imported ? invoice.lines.filter((line) => line.kind !== 'item') : [];
+  const shownLines = imported
+    ? invoice.lines.filter((line) => line.kind === 'item')
+    : invoice.lines;
+  const [billPhotoOpen, setBillPhotoOpen] = useState(false);
+  const { businesses } = useAuth();
+  const businessId = businesses[0]?.id;
+  const billPhoto = usePhotoUrl(
+    invoice.source === 'imported' && invoice.bill_photo_available && businessId
+      ? `/businesses/${businessId}/invoices/${invoice.id}/bill-photo/`
+      : null,
+  );
+  const gstDoc =
+    invoice.document_type === 'tax_invoice' || invoice.document_type === 'bill_of_supply';
+  const sacCodes = [...new Set(invoice.lines.map((l) => l.sac_code).filter(Boolean))];
+  return (
+    <View style={styles.stack}>
       <View style={styles.card}>
         <Body style={styles.title}>{m.items}</Body>
         {shownLines.map((line) => (
@@ -342,9 +402,9 @@ export function InvoiceBody({ invoice }: { invoice: Invoice }) {
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
-    <View style={styles.info}>
+    <View style={styles.infoRow}>
       <Small style={styles.muted}>{label}</Small>
-      <Body style={styles.title}>{value}</Body>
+      <Body style={[styles.title, styles.infoValue]}>{value}</Body>
     </View>
   );
 }
@@ -360,6 +420,16 @@ const styles = StyleSheet.create({
     backgroundColor: colours.card,
   },
   info: { gap: 2 },
+  // Label and value on one line where it fits; the value wraps under it only when it must.
+  infoRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    columnGap: spacing.sm,
+  },
+  infoValue: { flexShrink: 1, textAlign: 'right' },
+  tipRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: spacing.sm },
   flex: { flex: 1, minWidth: 0 },
   title: { fontFamily: fonts.bodyExtraBold },
   due: { fontFamily: fonts.bodyExtraBold, color: colours.warning },
