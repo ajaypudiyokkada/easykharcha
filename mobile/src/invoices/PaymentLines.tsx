@@ -14,6 +14,7 @@ import {
   extraAsTip,
   extraPaise,
   isFullyPaid,
+  lineExtraAsTip,
   linePaise,
   paidPaise,
   paise,
@@ -65,6 +66,8 @@ export function PaymentLines({
   recordOnly?: boolean;
 }) {
   const [splitOpen, setSplitOpen] = useState(false);
+  // Digital lines: which ones have the optional Received field open ("+ Customer paid more?").
+  const [receivedOpen, setReceivedOpen] = useState<Record<string, boolean>>({});
   const many = value.lines.length > 1;
   const extra = extraPaise(totalPaise, value);
   const still = stillPaise(totalPaise, value);
@@ -85,6 +88,7 @@ export function PaymentLines({
       // The amount received is kept while the mode stays the same; a real change of mode clears
       // it unless the new mode is cash.
       received: mode === line.mode || mode === 'cash' ? line.received : '',
+      returned: false,
     });
   }
 
@@ -153,7 +157,9 @@ export function PaymentLines({
                   label={sp.receivedLabel}
                   accessibilityLabel={`${sp.receivedLabel} ${index + 1}`}
                   value={line.received}
-                  onChangeText={(text) => patchLine(line.key, { received: cleanMoney(text) })}
+                  onChangeText={(text) =>
+                    patchLine(line.key, { received: cleanMoney(text), returned: false })
+                  }
                   keyboardType="decimal-pad"
                   error={
                     row?.received ?? (receivedShort(line) ? sp.errors.receivedLess : undefined)
@@ -190,14 +196,61 @@ export function PaymentLines({
               </View>
             ) : null}
 
-            {line.mode !== 'cash' && line.mode !== '' && change > 0 ? (
+            {line.mode !== 'cash' && line.mode !== '' ? (
               <View style={styles.stack}>
-                <Body style={styles.change} accessibilityLiveRegion="polite">
-                  {sp.changeToReturn(formatPaise(change))}
-                </Body>
-                <Small style={styles.muted}>
-                  {sp.changeFromDrawer(formatPaise(paise(line.received)))}
-                </Small>
+                {line.received.trim() !== '' || receivedOpen[line.key] ? (
+                  <TextField
+                    label={sp.receivedDigitalLabel}
+                    accessibilityLabel={`${sp.receivedDigitalLabel} ${index + 1}`}
+                    value={line.received}
+                    onChangeText={(text) =>
+                      patchLine(line.key, { received: cleanMoney(text), returned: false })
+                    }
+                    keyboardType="decimal-pad"
+                    error={
+                      row?.received ?? (receivedShort(line) ? sp.errors.receivedLess : undefined)
+                    }
+                  />
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setReceivedOpen((open) => ({ ...open, [line.key]: true }))}
+                    style={styles.link}
+                  >
+                    <Small style={styles.linkText}>{sp.customerPaidMore}</Small>
+                  </Pressable>
+                )}
+                {change > 0 && !line.returned ? (
+                  <View style={styles.extraBox}>
+                    <Body style={styles.bold}>{sp.extraTitle(formatPaise(change))}</Body>
+                    <View style={styles.buttonsRow}>
+                      <View style={styles.flex}>
+                        <Button
+                          label={sp.extraTip}
+                          variant="secondary"
+                          onPress={() => onChange(lineExtraAsTip(value, line.key))}
+                        />
+                      </View>
+                      <View style={styles.flex}>
+                        <Button
+                          label={sp.extraReturn}
+                          variant="secondary"
+                          onPress={() => patchLine(line.key, { returned: true })}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                ) : null}
+                {change > 0 && line.returned ? (
+                  <>
+                    <Body style={styles.change} accessibilityLiveRegion="polite">
+                      {sp.changeToReturn(formatPaise(change))}
+                    </Body>
+                    <Small style={styles.muted}>
+                      {sp.changeFromDrawer(formatPaise(paise(line.received)))}
+                    </Small>
+                  </>
+                ) : null}
               </View>
             ) : null}
 
@@ -414,6 +467,7 @@ const styles = StyleSheet.create({
   error: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
   link: { minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET, justifyContent: 'center' },
   removeText: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
+  linkText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   singleAmount: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   change: { fontFamily: fonts.headingBold, fontSize: type.xl, color: colours.success },
   buttonsRow: { flexDirection: 'row', gap: spacing.sm },

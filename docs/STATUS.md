@@ -1213,3 +1213,6 @@ docs/design/LAYOUT.md + layout_audit.md added; CLAUDE.md points at it. Invoice d
 
 ## Q1-Q5: quick fixes
 Setup step 5 adds a typed-but-not-added person on Next (or blocks with what is missing + Skip this person); New order button on Home and a New order menu entry when Kitchen tokens are on; done screen lost its Coming soon button; default order mode picker (only Prepaid selectable); `scripts/check_format.mjs` pins formatRupees/formatSoldQty.
+
+## F-a/b/c: small fixes
+Every payment line can take a Received amount (digital: "+ Customer paid more?") with the Tip / Return as cash prompt; Home count rows say "missed (was due 11:00 am)" after the deadline (`src/countStatus.ts`); mode radios have names and disabled state; New order highlights in the desktop menu.

@@ -9,6 +9,7 @@ import type { Invoice } from '../../src/api/invoices';
 import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
+import { AppShell } from '../../src/ui/AppShell';
 import { useMinWidth } from '../../src/hooks/useMinWidth';
 import { useTapHint } from '../../src/orders/tapHint';
 import { ItemTiles } from '../../src/orders/ItemTiles';
@@ -835,7 +836,7 @@ export default function NewOrder() {
   }`;
 
   // --- the form ---
-  return (
+  const screen = (
     <Screen
       maxWidth={wide ? WIDE_MAX_WIDTH : undefined}
       bottomBar={
@@ -966,6 +967,9 @@ export default function NewOrder() {
       />
     </Screen>
   );
+  // On desktop the side menu is shown, with New order highlighted; a phone keeps this full-screen flow
+  // without the bottom tab bar (the order bar sits there).
+  return wide ? <AppShell active="newOrder">{screen}</AppShell> : screen;
 }
 
 /** Phone only: always visible at the bottom. The left part opens the order; the button takes payment. */
