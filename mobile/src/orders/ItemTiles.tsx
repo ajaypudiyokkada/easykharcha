@@ -10,6 +10,7 @@ import { Body, Icon, Small } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
 import { orderCategories } from './categoryOrder';
 import { FoodMark } from './FoodMark';
+import { ORDER_SEARCH_MIN, type OrderLayout } from './orderLayout';
 import { tapSearch } from './tapSearch';
 
 const s = strings.order.tap;
@@ -20,14 +21,14 @@ function priceText(item: SellItem): string {
   return formatPaise(parseScaled(item.selling_price, 2) ?? 0);
 }
 
-/** Search + category list + item tiles. One tap on a tile adds one. On wide
- * screens the categories sit in a column on the left; on a phone they are chips above two columns. */
+/** Search + category list + item tiles. One tap on a tile adds one. In the `three` layout the
+ * categories sit in a column on the left; in `two` and on a phone they are chips above the tiles. */
 export function ItemTiles({
   items,
   popularIds,
   counts,
   onAdd,
-  wide,
+  layout,
   groupOrder,
   tipVisible,
   onCloseTip,
@@ -36,7 +37,7 @@ export function ItemTiles({
   popularIds: number[];
   counts: Map<number, number>;
   onAdd: (item: SellItem) => void;
-  wide: boolean;
+  layout: OrderLayout;
   /** The Owner's category order (names not listed go after, A to Z). */
   groupOrder: string[];
   tipVisible: boolean;
@@ -53,6 +54,9 @@ export function ItemTiles({
     return top.length > 0 ? [{ key: POPULAR_KEY, title: s.popular, items: top }, ...list] : list;
   }, [active, popularIds, groupOrder]);
 
+  // The order panel sits beside the items in `three` and `two`; the categories are a left column only in `three`.
+  const wide = layout !== 'phone';
+  const sideCats = layout === 'three';
   const [picked, setPicked] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const input = useRef<TextInput>(null);
@@ -82,7 +86,7 @@ export function ItemTiles({
   const hint = !searching ? s.enterIdle : top ? `${s.enterHint}: ${top.name}` : s.enterNone;
 
   const categoryList = (
-    <View accessibilityLabel={s.categories} style={wide ? styles.sideList : styles.chipList}>
+    <View accessibilityLabel={s.categories} style={sideCats ? styles.sideList : styles.chipList}>
       {categories.map((c) => {
         const on = !searching && c.key === selected?.key;
         return (
@@ -95,7 +99,7 @@ export function ItemTiles({
               setPicked(c.key);
               setQuery('');
             }}
-            style={[wide ? styles.sideItem : styles.chip, on ? styles.chipOn : null]}
+            style={[sideCats ? styles.sideItem : styles.chip, on ? styles.chipOn : null]}
           >
             <Small style={[styles.chipText, on ? styles.chipTextOn : null]} numberOfLines={1}>
               {c.title}
@@ -121,7 +125,7 @@ export function ItemTiles({
           placeholderTextColor={colours.muted}
           returnKeyType="done"
           autoCorrect={false}
-          style={[styles.search, styles.flexInput]}
+          style={[styles.search, styles.flexInput, wide ? styles.searchMin : null]}
         />
       </View>
       <Small style={styles.muted}>{hint}</Small>
@@ -186,7 +190,7 @@ export function ItemTiles({
     </View>
   );
 
-  if (wide) {
+  if (sideCats) {
     return (
       <View style={styles.wideRow}>
         <ScrollView style={styles.sideScroll}>{categoryList}</ScrollView>
@@ -219,6 +223,7 @@ const styles = StyleSheet.create({
   searchBox: { gap: spacing.xs },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   flexInput: { flex: 1, minWidth: 0 },
+  searchMin: { minWidth: ORDER_SEARCH_MIN },
   tilesBox: { gap: spacing.sm },
   chipScroll: { flexGrow: 0, flexShrink: 0, height: CHIP_HEIGHT },
   chipScrollContent: { alignItems: 'flex-start' },

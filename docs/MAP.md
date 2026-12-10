@@ -635,3 +635,4 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
 - L1: `docs/design/{LAYOUT,layout_audit}.md`; `ui/Screen.tsx` (`fit`), `ui/constants.ts` (`WORK_MAX_WIDTH`, `NAV_SIDE_WIDTH`); `invoices/InvoiceBody.tsx` (`InvoiceInfo/Payments/Items/StatusChip`), `InvoiceActions.tsx` (`useInvoiceShare`), `app/invoices/[id].tsx`.
 - Q1-Q5: `app/setup/5.tsx` (`peopleToSave`), `ui/AppShell.tsx` + `app/home.tsx` (New order via `useKitchenOn(enabled)`), `app/settings/orders-kitchen.tsx` (mode picker), `scripts/check_format.mjs`.
 - F-a/b/c: `invoices/PaymentLines.tsx` + `splitPayment.ts` (`lineExtraAsTip`), `src/countStatus.ts` + `app/home.tsx` (`countRowInfo`), `app/orders/new.tsx` (AppShell on desktop), `scripts/check_count_status.mjs`.
+- L2: `src/orders/orderLayout.ts` (breakpoints), `src/orders/ItemTiles.tsx` (`layout`), `app/orders/new.tsx`, `scripts/check_order_layout.mjs`.

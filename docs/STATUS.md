@@ -1216,3 +1216,6 @@ Setup step 5 adds a typed-but-not-added person on Next (or blocks with what is m
 
 ## F-a/b/c: small fixes
 Every payment line can take a Received amount (digital: "+ Customer paid more?") with the Tip / Return as cash prompt; Home count rows say "missed (was due 11:00 am)" after the deadline (`src/countStatus.ts`); mode radios have names and disabled state; New order highlights in the desktop menu.
+
+## L2: New order beside the side menu
+New order picks three / two / phone columns from the content width (window minus the 240px menu): three from 1000, two from 700, phone below. Two = category chips above the tiles + a 320px order panel; the search box keeps 240px. `scripts/check_order_layout.mjs`.
