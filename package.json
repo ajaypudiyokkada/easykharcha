@@ -30,6 +30,7 @@
     "verify:full": "node scripts/verify.mjs verify:full",
     "icons": "node scripts/generate_icons.mjs",
     "pwa-check": "node scripts/pwa_check.mjs",
+    "build:privacy": "node scripts/build_privacy.mjs",
     "build:web": "npm --prefix mobile run build:web && node scripts/patch_web_shell.mjs",
     "serve:web": "node scripts/serve_web.mjs"
   },

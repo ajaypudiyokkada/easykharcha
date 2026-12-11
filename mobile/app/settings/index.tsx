@@ -1,6 +1,8 @@
 import { Redirect, useRouter } from 'expo-router';
 import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+
+import { links } from '../../src/config';
 
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
@@ -117,6 +119,14 @@ export default function SettingsHub() {
           </View>
         </View>
 
+        <Pressable
+          accessibilityRole="link"
+          onPress={() => Linking.openURL(links.privacyUrl)}
+          style={styles.privacyLink}
+        >
+          <Small style={styles.privacyText}>{s.privacyPolicy}</Small>
+        </Pressable>
+
         {buildVersion ? <Small style={styles.version}>{s.version(buildVersion)}</Small> : null}
       </Screen>
     </AppShell>
@@ -206,6 +216,8 @@ const styles = StyleSheet.create({
     color: colours.muted,
     fontFamily: fonts.bodyExtraBold,
   },
+  privacyLink: { minHeight: MIN_TOUCH_TARGET, justifyContent: 'center', alignSelf: 'center' },
+  privacyText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   version: {
     color: colours.muted,
     textAlign: 'center',

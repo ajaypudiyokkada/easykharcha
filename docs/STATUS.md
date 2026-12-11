@@ -1225,3 +1225,6 @@ Create invoice, Recent invoices, invoice detail and owner Home use `contentWidth
 
 ## L2b: Take payment layout
 New order's Take payment screen: shell visible, two panels from content 760 (order + customer | totals, payment, pinned button). `useKitchenOn` keeps the last known value so New order does not vanish from the menu while loading.
+
+## Q7: Privacy policy
+Policy text in `docs/legal/privacy-policy.md`; `npm run build:privacy` builds `landing/privacy.html` (served at /privacy). Landing and app link https://easykharcha.com/privacy; Settings has a Privacy policy link.
