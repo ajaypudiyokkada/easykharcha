@@ -1228,3 +1228,6 @@ New order's Take payment screen: shell visible, two panels from content 760 (ord
 
 ## Q7: Privacy policy
 Policy text in `docs/legal/privacy-policy.md`; `npm run build:privacy` builds `landing/privacy.html` (served at /privacy). Landing and app link https://easykharcha.com/privacy; Settings has a Privacy policy link.
+
+## A/B step 1: landing variant B
+New landing page in `landing/b/` (served at /b/, review only, nobody sent there). Its Start free goes to /signup?v=b, Log in to /login. The current page (A) now sends Start free to /signup?v=a. Google Fonts link kept on B until the self-hosted fonts land.
