@@ -72,6 +72,9 @@ class SignupView(APIView):
                 name=data["business_name"],
                 business_type=data.get("business_type", ""),
             )
+            if data.get("signup_variant"):
+                business.signup_variant = data["signup_variant"]
+                business.save(update_fields=["signup_variant"])
             if data.get("gst_enabled"):
                 row = business.settings
                 row.gst_enabled = True

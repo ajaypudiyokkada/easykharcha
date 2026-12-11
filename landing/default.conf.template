@@ -1,0 +1,61 @@
+# Landing nginx config, a template: the official nginx image fills in ${AB_SPLIT} from the container
+# environment at start (/etc/nginx/templates -> /etc/nginx/conf.d). See docs/ops/ab-test.md.
+
+# Behind Caddy the peer is a private address; take the visitor from X-Forwarded-For so the split
+# below really is per visitor.
+set_real_ip_from 10.0.0.0/8;
+set_real_ip_from 172.16.0.0/12;
+set_real_ip_from 192.168.0.0/16;
+real_ip_header X-Forwarded-For;
+real_ip_recursive on;
+
+# 50/50 by visitor (address + browser), so the same visitor keeps the same page. No cookies.
+split_clients "$remote_addr$http_user_agent" $ab_pick {
+    50% "b";
+    *   "a";
+}
+
+# The kill switch: unless AB_SPLIT is "on", everyone gets A.
+map "${AB_SPLIT}:$ab_pick" $ab_variant {
+    default "a";
+    "on:b"  "b";
+}
+
+# Direct requests to /b/... are noindex; "/" served as B (an internal rewrite) keeps its original
+# request URI "/", so it is not. An empty value adds no header.
+map $request_uri $ab_noindex {
+    ~^/b(/|$|\?) "noindex";
+    default       "";
+}
+
+# The variant is logged for page views of "/" only; every other request logs "-".
+map $request_uri $ab_logged {
+    ~^/(\?.*)?$ $ab_variant;
+    default     "-";
+}
+
+log_format ab '$remote_addr - [$time_local] "$request" $status $body_bytes_sent '
+              '"$http_user_agent" ab=$ab_logged';
+access_log /var/log/nginx/access.log ab;
+
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    add_header X-Robots-Tag $ab_noindex always;
+
+    # The home page: variant A (index.html) or, for half the visitors while the split is on, B.
+    location = / {
+        add_header X-Robots-Tag $ab_noindex always;
+        add_header Cache-Control "no-cache" always;
+        if ($ab_variant = "b") {
+            rewrite ^ /b/index.html last;
+        }
+        try_files /index.html =404;
+    }
+
+    location / {
+        try_files $uri $uri.html $uri/ =404;
+    }
+}

@@ -6,7 +6,10 @@ FROM nginx:1.27-alpine
 
 ARG APP_URL=https://app.easykharcha.com
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# The official image turns templates/*.template into conf.d/*.conf at start, filling in ${AB_SPLIT}.
+# "off" sends everyone to variant A; docker-compose.prod.yml sets the real value.
+ENV AB_SPLIT=off
+COPY default.conf.template /etc/nginx/templates/default.conf.template
 COPY index.html /usr/share/nginx/html/index.html
 COPY privacy.html /usr/share/nginx/html/privacy.html
 COPY b /usr/share/nginx/html/b

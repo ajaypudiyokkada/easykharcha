@@ -640,3 +640,4 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
 - L2b: `app/orders/new.tsx` (payment stage `payTwoPanel`), `invoices/useKitchenOn.ts` (`lastKnown`).
 - Q7: `docs/legal/privacy-policy.md` (source), `scripts/build_privacy.mjs` + `landing/privacy.template.html` -> `landing/privacy.html`, `src/config.ts` (`privacyUrl`), `app/settings/index.tsx`.
 - A/B: `landing/b/` (variant B, `index.html` + `img/`), `landing/index.html` (`SIGNUP_URL` ?v=a), `landing/Dockerfile` (copies b/), `scripts/lib/landing_server.mjs` (/b/).
+- A/B step 2: `landing/default.conf.template` (split, log, noindex), `docker-compose.prod.yml` (`AB_SPLIT`), `accounts/` + `businesses/` (`signup_variant`), `businesses/management/commands/signup_variants.py`, `deploy/ab_report.sh`.

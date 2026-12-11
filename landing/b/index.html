@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
 <title>EasyKharcha: Know where your money goes</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&amp;family=Poppins:wght@500;600;700&amp;display=swap">
 <style>
@@ -21,6 +20,12 @@ a{color:#1F6F63}a:hover{color:#164f47}
 .box{padding:24px!important}
 .phone{width:220px}
 .fc{left:auto!important;right:0!important}
+/* phones: no top nav links; logo, Log in and Start free stay on one line */
+.hn{display:none!important}
+.hd{flex-wrap:nowrap!important;gap:12px!important;padding:12px 16px!important}
+.hd>div{font-size:22px!important;white-space:nowrap}
+.hl{margin-left:auto;white-space:nowrap}
+.hs{padding:10px 16px!important;white-space:nowrap}
 }
 </style>
 <style>html{scroll-behavior:smooth}</style>
@@ -29,16 +34,16 @@ a{color:#1F6F63}a:hover{color:#164f47}
 <div style="font-family:'Nunito Sans',sans-serif;color:#22312E;background:#FFF9F2">
 
 <header style="position:relative;background:#FFF9F2;border-bottom:1px solid #EFE6DA">
-<div style="max-width:1160px;margin:0 auto;padding:16px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:16px 32px">
+<div class="hd" style="max-width:1160px;margin:0 auto;padding:16px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:16px 32px">
 <div style="font-family:Poppins,sans-serif;font-weight:700;font-size:26px;color:#1F6F63">Easy<span style="color:#6F72C9">Kharcha</span></div>
-<nav style="display:flex;flex-wrap:wrap;gap:24px;font-weight:700;font-size:16px;flex:1 1 auto">
+<nav class="hn" style="display:flex;flex-wrap:wrap;gap:24px;font-weight:700;font-size:16px;flex:1 1 auto">
 <a href="#features" style="text-decoration:none;color:#22312E">Features</a>
 <a href="#how" style="text-decoration:none;color:#22312E">How it works</a>
 <a href="#pricing" style="text-decoration:none;color:#22312E">Pricing</a>
 <a href="#faq" style="text-decoration:none;color:#22312E">FAQ</a>
 </nav>
-<a href="https://app.easykharcha.com/login" style="font-weight:700;text-decoration:none">Log in</a>
-<a href="https://app.easykharcha.com/signup?v=b" style="background:#1F6F63;color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px">Start free</a>
+<a class="hl" href="https://app.easykharcha.com/login" style="font-weight:700;text-decoration:none">Log in</a>
+<a class="hs" href="https://app.easykharcha.com/signup?v=b" style="background:#1F6F63;color:#fff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px">Start free</a>
 </div>
 </header>
 
@@ -56,8 +61,8 @@ a{color:#1F6F63}a:hover{color:#164f47}
 </div>
 </div>
 <div style="flex:1 1 420px;min-width:0;display:flex;justify-content:center;position:relative;padding:20px 0 40px">
-<div class="phone ph1" style="transform:rotate(-4deg);margin-right:-40px;margin-top:40px"><img src="img/new-order.jpg" alt="New order screen with dish tiles"></div>
-<div class="phone ph2" style="transform:rotate(3deg);position:relative;z-index:1"><img src="img/payment.jpg" alt="Take payment screen showing change to return"></div>
+<div class="phone ph1" style="transform:rotate(-4deg);margin-right:-40px;margin-top:40px"><img src="/b/img/new-order.jpg" alt="New order screen with dish tiles"></div>
+<div class="phone ph2" style="transform:rotate(3deg);position:relative;z-index:1"><img src="/b/img/payment.jpg" alt="Take payment screen showing change to return"></div>
 <div class="fc" style="position:absolute;left:0;bottom:0;z-index:2;background:#fff;border-radius:20px;padding:16px 20px;box-shadow:0 16px 36px rgba(34,49,46,.16);display:flex;flex-direction:column;gap:4px;min-width:210px">
 <span style="font-size:13px;font-weight:700;color:#65736F">Food cost this week</span>
 <span style="font-family:Poppins,sans-serif;font-size:30px;font-weight:700;color:#1F6F63">31%</span>
@@ -90,10 +95,10 @@ a{color:#1F6F63}a:hover{color:#164f47}
 <p style="font-size:18px;line-height:1.6;color:#4A5754">Your bills, purchases and counts come together in plain reports. Alerts tell you once when something needs your attention.</p>
 </div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px">
-<div style="background:#EAF6F2;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:8px"><span style="font-weight:700;color:#4A5754;font-size:14px">Sales vs cost</span><span style="font-family:Poppins,sans-serif;font-size:32px;font-weight:700;color:#1F6F63">31%</span><span style="font-size:14px;color:#4A5754">Stock cost of sales · target 30%</span></div>
-<div style="background:#FDEFE4;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:8px"><span style="font-weight:700;color:#4A5754;font-size:14px">Biggest gap</span><span style="font-family:Poppins,sans-serif;font-size:32px;font-weight:700;color:#A9550F">Chicken 4.2 kg</span><span style="font-size:14px;color:#4A5754">Used more than sales say</span></div>
-<div style="background:#EEEEFA;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:8px"><span style="font-weight:700;color:#4A5754;font-size:14px">Price rising</span><span style="font-family:Poppins,sans-serif;font-size:32px;font-weight:700;color:#4E51A8">Tomato +40%</span><span style="font-size:14px;color:#4A5754">Over the last 4 purchases</span></div>
-<div style="background:#F6F1EA;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:8px"><span style="font-weight:700;color:#4A5754;font-size:14px">Wastage this month</span><span style="font-family:Poppins,sans-serif;font-size:32px;font-weight:700;color:#22312E">₹3,180</span><span style="font-size:14px;color:#4A5754">Paneer is the top item</span></div>
+<div style="background:#EAF6F2;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:8px"><span style="font-weight:700;color:#4A5754;font-size:14px">Sales vs cost</span><span style="font-family:Poppins,sans-serif;font-size:26px;font-weight:700;color:#1F6F63">31%</span><span style="font-size:14px;color:#4A5754">Stock cost of sales · target 30%</span></div>
+<div style="background:#FDEFE4;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:8px"><span style="font-weight:700;color:#4A5754;font-size:14px">Biggest gap</span><span style="font-family:Poppins,sans-serif;font-size:26px;font-weight:700;color:#A9550F">Chicken 4.2 kg</span><span style="font-size:14px;color:#4A5754">Used more than sales say</span></div>
+<div style="background:#EEEEFA;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:8px"><span style="font-weight:700;color:#4A5754;font-size:14px">Price rising</span><span style="font-family:Poppins,sans-serif;font-size:26px;font-weight:700;color:#4E51A8">Tomato +40%</span><span style="font-size:14px;color:#4A5754">Over the last 4 purchases</span></div>
+<div style="background:#F6F1EA;border-radius:24px;padding:22px;display:flex;flex-direction:column;gap:8px"><span style="font-weight:700;color:#4A5754;font-size:14px">Wastage this month</span><span style="font-family:Poppins,sans-serif;font-size:26px;font-weight:700;color:#22312E">₹3,180</span><span style="font-size:14px;color:#4A5754">Paneer is the top item</span></div>
 </div>
 <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
 <span style="font-weight:700;margin-right:6px">Alerts for:</span>
@@ -122,14 +127,14 @@ a{color:#1F6F63}a:hover{color:#164f47}
 </ul>
 </div>
 <div style="flex:1 1 420px;min-width:0;display:flex;justify-content:center">
-<div class="phone"><img src="img/purchase.jpg" alt="Record purchase screen"></div>
+<div class="phone"><img src="/b/img/purchase.jpg" alt="Record purchase screen"></div>
 </div>
 </section>
 
 <section style="max-width:1160px;margin:0 auto;padding:72px 24px 32px;display:flex;flex-wrap:wrap-reverse;gap:56px;align-items:center">
 <div style="flex:1 1 420px;min-width:0;display:flex;justify-content:center;gap:24px;flex-wrap:wrap">
-<div class="phone"><img src="img/new-order.jpg" alt="New order with tap-to-add dish tiles"></div>
-<div class="phone ph2" style="margin-top:48px"><img src="img/payment.jpg" alt="Payment with cash received and change"></div>
+<div class="phone"><img src="/b/img/new-order.jpg" alt="New order with tap-to-add dish tiles"></div>
+<div class="phone ph2" style="margin-top:48px"><img src="/b/img/payment.jpg" alt="Payment with cash received and change"></div>
 </div>
 <div style="flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:18px">
 <span style="font-weight:800;color:#F28C45;font-size:15px">BILLING</span>
@@ -157,8 +162,8 @@ a{color:#1F6F63}a:hover{color:#164f47}
 </ul>
 </div>
 <div style="flex:1 1 420px;min-width:0;display:flex;justify-content:center;gap:24px;flex-wrap:wrap">
-<div class="phone"><img src="img/kitchen.jpg" alt="Kitchen board with order tokens"></div>
-<div class="phone ph2" style="margin-top:48px"><img src="img/floor.jpg" alt="Floor view with ready and preparing orders"></div>
+<div class="phone"><img src="/b/img/kitchen.jpg" alt="Kitchen board with order tokens"></div>
+<div class="phone ph2" style="margin-top:48px"><img src="/b/img/floor.jpg" alt="Floor view with ready and preparing orders"></div>
 </div>
 </section>
 

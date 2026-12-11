@@ -97,6 +97,8 @@ class Business(models.Model):
     timezone = models.CharField(max_length=64, default="Asia/Kolkata")
     currency = models.CharField(max_length=8, default="INR")
     onboarding_step = models.PositiveSmallIntegerField(default=1)
+    # A/B test of the landing page: "a" or "b" from the ?v= the signup link carried, else blank.
+    signup_variant = models.CharField(max_length=1, blank=True, default="")
     # Step O1: which way the owner chose at the "How do you want to set up?" fork (between steps 1
     # and 2, shown only for menuScanEnabled sectors) — "" until chosen, so a reload or "Save and
     # continue later" resumes at the fork itself rather than silently picking a path.
