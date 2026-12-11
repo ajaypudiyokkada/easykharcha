@@ -9,6 +9,7 @@ ARG APP_URL=https://app.easykharcha.com
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY index.html /usr/share/nginx/html/index.html
 COPY privacy.html /usr/share/nginx/html/privacy.html
+COPY b /usr/share/nginx/html/b
 COPY assets /usr/share/nginx/html/assets
 
 RUN sed -i "s#http://localhost:8081#${APP_URL}#g" /usr/share/nginx/html/index.html
