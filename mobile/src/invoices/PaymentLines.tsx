@@ -52,6 +52,7 @@ export function PaymentLines({
   proofRequired,
   allowBalance = false,
   recordOnly = false,
+  twoPerRow = false,
 }: {
   totalPaise: number;
   value: SplitPayment;
@@ -64,6 +65,9 @@ export function PaymentLines({
   allowBalance?: boolean;
   /** Record payment on an invoice: one payment, no splitting, no tip. */
   recordOnly?: boolean;
+  /** Step L2: on a desktop side panel the short fields (amount, who paid, received) sit two per
+   * row and the two buttons below wrap to their own rows rather than breaking their labels. */
+  twoPerRow?: boolean;
 }) {
   const [splitOpen, setSplitOpen] = useState(false);
   // Digital lines: which ones have the optional Received field open ("+ Customer paid more?").
@@ -91,6 +95,13 @@ export function PaymentLines({
       returned: false,
     });
   }
+
+  // Plain functions, not components: a component defined here would remount (and drop focus from)
+  // its text fields on every keystroke.
+  const cell = (node: React.ReactNode) =>
+    twoPerRow ? <View style={styles.half}>{node}</View> : node;
+  const fieldsRow = (nodes: React.ReactNode) =>
+    twoPerRow ? <View style={styles.fieldsRow}>{nodes}</View> : <>{nodes}</>;
 
   return (
     <View style={styles.stack}>
@@ -125,31 +136,42 @@ export function PaymentLines({
             </View>
             {row?.mode ? <Small style={styles.error}>{row.mode}</Small> : null}
 
-            {many || allowBalance ? (
-              <TextField
-                label={sp.amountLabel}
-                accessibilityLabel={`${sp.amountLabel} ${index + 1}`}
-                value={line.amount}
-                onChangeText={(text) => patchLine(line.key, { amount: cleanMoney(text) })}
-                keyboardType="decimal-pad"
-                error={row?.amount}
-              />
-            ) : (
-              <View style={styles.singleAmount}>
-                <Small style={styles.muted}>{sp.amountLabel}</Small>
-                <Body style={styles.bold}>{formatPaise(linePaise(line))}</Body>
-              </View>
+            {fieldsRow(
+              <>
+                {cell(
+                  <>
+                    {many || allowBalance ? (
+                      <TextField
+                        label={sp.amountLabel}
+                        accessibilityLabel={`${sp.amountLabel} ${index + 1}`}
+                        value={line.amount}
+                        onChangeText={(text) => patchLine(line.key, { amount: cleanMoney(text) })}
+                        keyboardType="decimal-pad"
+                        error={row?.amount}
+                      />
+                    ) : (
+                      <View style={styles.singleAmount}>
+                        <Small style={styles.muted}>{sp.amountLabel}</Small>
+                        <Body style={styles.bold}>{formatPaise(linePaise(line))}</Body>
+                      </View>
+                    )}
+                  </>,
+                )}
+                {cell(
+                  <TextField
+                    label={sp.payerLabel}
+                    accessibilityLabel={`${sp.payerLabel} ${index + 1}`}
+                    value={line.payer}
+                    onChangeText={(text) =>
+                      patchLine(line.key, { payer: text.slice(0, PAYER_MAX) })
+                    }
+                    placeholder={sp.payerPlaceholder}
+                    maxLength={PAYER_MAX}
+                    error={row?.payer}
+                  />,
+                )}
+              </>,
             )}
-
-            <TextField
-              label={sp.payerLabel}
-              accessibilityLabel={`${sp.payerLabel} ${index + 1}`}
-              value={line.payer}
-              onChangeText={(text) => patchLine(line.key, { payer: text.slice(0, PAYER_MAX) })}
-              placeholder={sp.payerPlaceholder}
-              maxLength={PAYER_MAX}
-              error={row?.payer}
-            />
 
             {line.mode === 'cash' ? (
               <View style={styles.stack}>
@@ -224,14 +246,14 @@ export function PaymentLines({
                   <View style={styles.extraBox}>
                     <Body style={styles.bold}>{sp.extraTitle(formatPaise(change))}</Body>
                     <View style={styles.buttonsRow}>
-                      <View style={styles.flex}>
+                      <View style={twoPerRow ? styles.btnCell : styles.flex}>
                         <Button
                           label={sp.extraTip}
                           variant="secondary"
                           onPress={() => onChange(lineExtraAsTip(value, line.key))}
                         />
                       </View>
-                      <View style={styles.flex}>
+                      <View style={twoPerRow ? styles.btnCell : styles.flex}>
                         <Button
                           label={sp.extraReturn}
                           variant="secondary"
@@ -268,14 +290,14 @@ export function PaymentLines({
 
       {recordOnly ? null : (
         <View style={styles.buttonsRow}>
-          <View style={styles.flex}>
+          <View style={twoPerRow ? styles.btnCell : styles.flex}>
             <Button
               label={sp.addAnother}
               variant="secondary"
               onPress={() => onChange(addLine(totalPaise, value))}
             />
           </View>
-          <View style={styles.flex}>
+          <View style={twoPerRow ? styles.btnCell : styles.flex}>
             <Button
               label={`${sp.splitEqually}…`}
               variant="secondary"
@@ -317,14 +339,14 @@ export function PaymentLines({
         <View style={styles.extraBox}>
           <Body style={styles.bold}>{sp.extraTitle(formatPaise(extra))}</Body>
           <View style={styles.buttonsRow}>
-            <View style={styles.flex}>
+            <View style={twoPerRow ? styles.btnCell : styles.flex}>
               <Button
                 label={sp.extraTip}
                 variant="secondary"
                 onPress={() => onChange(extraAsTip(totalPaise, value))}
               />
             </View>
-            <View style={styles.flex}>
+            <View style={twoPerRow ? styles.btnCell : styles.flex}>
               <Button
                 label={sp.extraReturn}
                 variant="secondary"
@@ -470,7 +492,10 @@ const styles = StyleSheet.create({
   linkText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   singleAmount: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   change: { fontFamily: fonts.headingBold, fontSize: type.xl, color: colours.success },
-  buttonsRow: { flexDirection: 'row', gap: spacing.sm },
+  buttonsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  fieldsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  btnCell: { flexGrow: 1, flexBasis: 150, minWidth: 150 },
+  half: { flexGrow: 1, flexBasis: 130, minWidth: 130 },
   summary: {
     gap: spacing.xs,
     padding: spacing.md,

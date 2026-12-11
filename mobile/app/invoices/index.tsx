@@ -1,6 +1,13 @@
 import { Redirect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import type { Invoice } from '../../src/api/invoices';
 import { useKitchenOn } from '../../src/invoices/useKitchenOn';
@@ -14,7 +21,13 @@ import { maskPhone } from '../../src/invoices/validate';
 import { strings } from '../../src/strings';
 import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
 import { Banner, Body, Button, Heading, Icon, NoAccess, Screen, Small } from '../../src/ui';
-import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
+import { AppShell } from '../../src/ui/AppShell';
+import { MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../../src/ui/constants';
+import {
+  contentWidthFor,
+  shellHasSideMenu,
+  WORK_TWO_PANEL_MIN,
+} from '../../src/orders/orderLayout';
 
 const s = strings.invoice.manage;
 const FORM_PATH = '/invoices/new';
@@ -59,6 +72,11 @@ export default function RecentInvoices() {
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const { width } = useWindowDimensions();
+  const wide = contentWidthFor(width) >= WORK_TWO_PANEL_MIN;
+  // From NAV_SIDE_BREAKPOINT up the side menu shows beside the screen (Sales is the nearest entry).
+  const inShell = (screen: React.ReactElement) =>
+    shellHasSideMenu(width) ? <AppShell active="sales">{screen}</AppShell> : screen;
 
   const businessId = business?.id;
   const load = useCallback(
@@ -111,133 +129,143 @@ export default function RecentInvoices() {
 
   const empty = !loading && !failed && rows.length === 0;
 
-  return (
+  const header = (
+    <View style={styles.header}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
+        onPress={() => router.replace(FORM_PATH)}
+        style={styles.backBtn}
+      >
+        <Icon name="back" size={22} colour={colours.text} />
+      </Pressable>
+      <Heading level={2}>{s.listTitle}</Heading>
+    </View>
+  );
+
+  const chipGroup = <K extends string>(
+    list: { key: K; label: string }[],
+    current: K,
+    set: (key: K) => void,
+  ) => (
+    <View style={styles.chips}>
+      {list.map((f) => {
+        const active = f.key === current;
+        return (
+          <Pressable
+            key={f.key}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: active }}
+            onPress={() => set(f.key)}
+            style={[styles.chip, active ? styles.chipActive : null]}
+          >
+            <Small style={active ? styles.chipTextActive : styles.chipText}>{f.label}</Small>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
+  const openTokensChip = kitchenOn ? (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: openTokens }}
+      onPress={() => setOpenTokens((v) => !v)}
+      style={[styles.chip, openTokens ? styles.chipActive : null]}
+    >
+      <Small style={openTokens ? styles.chipTextActive : styles.chipText}>
+        {strings.orderBits.openTokensFilter}
+      </Small>
+    </Pressable>
+  ) : null;
+
+  const filters = (
+    <>
+      {chipGroup(FILTERS, filter, setFilter)}
+      {chipGroup(PAY_FILTERS, payFilter, setPayFilter)}
+      <View style={styles.chips}>
+        {chipGroup(SOURCE_FILTERS, sourceFilter, setSourceFilter)}
+        {openTokensChip}
+      </View>
+    </>
+  );
+
+  const failedBox = failed ? (
+    <View style={styles.stack}>
+      <Banner kind="error">{s.loadFailed}</Banner>
+      <Button
+        label={s.tryAgain}
+        variant="secondary"
+        onPress={() => load(1, filter, payFilter, sourceFilter, openTokens)}
+      />
+    </View>
+  ) : null;
+
+  const rowCards = rows.map((invoice) => (
+    <InvoiceRow
+      key={invoice.id}
+      showOrder={kitchenOn}
+      invoice={invoice}
+      grid={wide}
+      onPress={() => router.push(`/invoices/${invoice.id}`)}
+    />
+  ));
+
+  const listFooter = (
+    <>
+      {loading ? <ActivityIndicator color={colours.primary} /> : null}
+      {hasMore && !loading ? (
+        <Button
+          label={s.loadMore}
+          variant="secondary"
+          onPress={() => load(page + 1, filter, payFilter, sourceFilter, openTokens)}
+        />
+      ) : null}
+      {empty ? (
+        <View style={styles.empty}>
+          <View style={styles.emptyIcon}>
+            <Icon name="invoice" size={24} colour={colours.primary} />
+          </View>
+          <Body style={styles.title}>{s.emptyTitle}</Body>
+          <Small style={styles.muted}>{s.emptyBody}</Small>
+          <Button
+            label={s.createInvoice}
+            variant="primary"
+            onPress={() => router.push(FORM_PATH)}
+          />
+        </View>
+      ) : null}
+    </>
+  );
+
+  if (wide) {
+    // Desktop (docs/design/LAYOUT.md): the filters sit in one row and the list fills the rest of the
+    // window and scrolls inside its own panel; rows fill the width in as many columns as fit.
+    return inShell(
+      <Screen fit maxWidth={WORK_MAX_WIDTH}>
+        {header}
+        <View style={styles.filterRow}>{filters}</View>
+        <ScrollView style={styles.flex} contentContainerStyle={styles.listPanel}>
+          {failedBox}
+          <View style={styles.grid}>{rowCards}</View>
+          {listFooter}
+        </ScrollView>
+      </Screen>,
+    );
+  }
+
+  return inShell(
     <Screen>
       <View style={styles.page}>
-        <View style={styles.header}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            onPress={() => router.replace(FORM_PATH)}
-            style={styles.backBtn}
-          >
-            <Icon name="back" size={22} colour={colours.text} />
-          </Pressable>
-          <Heading level={2}>{s.listTitle}</Heading>
-        </View>
+        {header}
         <Small style={styles.muted}>{s.listSubtitle}</Small>
-
-        <View style={styles.chips}>
-          {FILTERS.map((f) => {
-            const active = f.key === filter;
-            return (
-              <Pressable
-                key={f.key}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: active }}
-                onPress={() => setFilter(f.key)}
-                style={[styles.chip, active ? styles.chipActive : null]}
-              >
-                <Small style={active ? styles.chipTextActive : styles.chipText}>{f.label}</Small>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.chips}>
-          {PAY_FILTERS.map((f) => {
-            const active = f.key === payFilter;
-            return (
-              <Pressable
-                key={f.key}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: active }}
-                onPress={() => setPayFilter(f.key)}
-                style={[styles.chip, active ? styles.chipActive : null]}
-              >
-                <Small style={active ? styles.chipTextActive : styles.chipText}>{f.label}</Small>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.chips}>
-          {SOURCE_FILTERS.map((f) => {
-            const active = f.key === sourceFilter;
-            return (
-              <Pressable
-                key={f.key}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: active }}
-                onPress={() => setSourceFilter(f.key)}
-                style={[styles.chip, active ? styles.chipActive : null]}
-              >
-                <Small style={active ? styles.chipTextActive : styles.chipText}>{f.label}</Small>
-              </Pressable>
-            );
-          })}
-          {kitchenOn ? (
-            <Pressable
-              accessibilityRole="radio"
-              accessibilityState={{ checked: openTokens }}
-              onPress={() => setOpenTokens((v) => !v)}
-              style={[styles.chip, openTokens ? styles.chipActive : null]}
-            >
-              <Small style={openTokens ? styles.chipTextActive : styles.chipText}>
-                {strings.orderBits.openTokensFilter}
-              </Small>
-            </Pressable>
-          ) : null}
-        </View>
-
-        {failed ? (
-          <View style={styles.stack}>
-            <Banner kind="error">{s.loadFailed}</Banner>
-            <Button
-              label={s.tryAgain}
-              variant="secondary"
-              onPress={() => load(1, filter, payFilter, sourceFilter, openTokens)}
-            />
-          </View>
-        ) : null}
-
-        {rows.map((invoice) => (
-          <InvoiceRow
-            key={invoice.id}
-            showOrder={kitchenOn}
-            invoice={invoice}
-            onPress={() => router.push(`/invoices/${invoice.id}`)}
-          />
-        ))}
-
-        {loading ? <ActivityIndicator color={colours.primary} /> : null}
-
-        {hasMore && !loading ? (
-          <Button
-            label={s.loadMore}
-            variant="secondary"
-            onPress={() => load(page + 1, filter, payFilter, sourceFilter, openTokens)}
-          />
-        ) : null}
-
-        {empty ? (
-          <View style={styles.empty}>
-            <View style={styles.emptyIcon}>
-              <Icon name="invoice" size={24} colour={colours.primary} />
-            </View>
-            <Body style={styles.title}>{s.emptyTitle}</Body>
-            <Small style={styles.muted}>{s.emptyBody}</Small>
-            <Button
-              label={s.createInvoice}
-              variant="primary"
-              onPress={() => router.push(FORM_PATH)}
-            />
-          </View>
-        ) : null}
-
+        {filters}
+        {failedBox}
+        {rowCards}
+        {listFooter}
         <Button label={s.back} variant="secondary" onPress={() => router.replace(FORM_PATH)} />
       </View>
-    </Screen>
+    </Screen>,
   );
 }
 
@@ -245,10 +273,13 @@ function InvoiceRow({
   invoice,
   onPress,
   showOrder,
+  grid,
 }: {
   invoice: Invoice;
   onPress: () => void;
   showOrder: boolean;
+  /** Desktop: the row is one cell of a multi-column grid. */
+  grid?: boolean;
 }) {
   const voided = invoice.status === 'void';
   const paid = invoice.payment_status === 'paid';
@@ -275,7 +306,7 @@ function InvoiceRow({
       accessibilityRole="button"
       accessibilityLabel={invoice.number}
       onPress={onPress}
-      style={styles.row}
+      style={[styles.row, grid ? styles.rowGrid : null]}
     >
       <View style={styles.rowTop}>
         <Body style={[styles.title, styles.flex]}>
@@ -384,6 +415,10 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     backgroundColor: colours.card,
   },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.lg },
+  listPanel: { gap: spacing.md, paddingBottom: spacing.md },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  rowGrid: { flexGrow: 1, flexBasis: 340, minWidth: 300, maxWidth: 560 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   pill: {
     minHeight: 24,

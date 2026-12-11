@@ -49,6 +49,8 @@ type Props = {
     allowBalance?: boolean;
     /** Record payment: one payment, no splitting, no tip. */
     recordOnly?: boolean;
+    /** Step L2: short fields sit two per row (desktop side panels). */
+    twoPerRow?: boolean;
   };
 };
 
@@ -97,6 +99,7 @@ export function PaymentPicker({
           proofRequired={proofRequired}
           allowBalance={split.allowBalance}
           recordOnly={split.recordOnly}
+          twoPerRow={split.twoPerRow}
         />
       ) : null}
 

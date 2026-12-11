@@ -1,6 +1,13 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import type { Alert, AlertListResponse } from '../src/api/alerts';
 import type { PurchaseListResponse } from '../src/api/purchases';
@@ -40,7 +47,8 @@ import {
   Toast,
 } from '../src/ui';
 import { AppShell } from '../src/ui/AppShell';
-import { HOME_CONTENT_WIDTH, MIN_TOUCH_TARGET } from '../src/ui/constants';
+import { contentWidthFor, WORK_TWO_PANEL_MIN } from '../src/orders/orderLayout';
+import { HOME_CONTENT_WIDTH, MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../src/ui/constants';
 import { colours, fonts, radii, spacing, type } from '../src/theme/tokens';
 
 const s = strings.home;
@@ -334,6 +342,10 @@ function TodayHome() {
 /** Owner / Manager: the existing brand header + checklist, now with real Today cards (purchases,
  * stock count state, wastage entries, sales) and working quick actions. */
 function OwnerHome() {
+  const { width: windowWidth } = useWindowDimensions();
+  // Desktop (docs/design/LAYOUT.md): the cards fill the work width in two columns once the content,
+  // beside the side menu, is wide enough; a phone keeps the one column.
+  const homeWide = contentWidthFor(windowWidth) >= WORK_TWO_PANEL_MIN;
   const router = useRouter();
   const params = useLocalSearchParams<{ saved?: string }>();
   const { user, businesses, authedFetch, refreshMe } = useAuth();
@@ -463,9 +475,243 @@ function OwnerHome() {
 
   const startLabel = nextActionLabel(today?.next_action);
 
+  const left = (
+    <>
+      {showChecklist ? (
+        <Card>
+          <View style={styles.checklistHeader}>
+            <Body style={styles.checklistTitle}>{s.checklistTitle}</Body>
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleDismissChecklist}
+              disabled={dismissing}
+            >
+              <Small style={styles.dismissLink}>{s.dismissChecklist}</Small>
+            </Pressable>
+          </View>
+          {skippedSteps.map((step) => (
+            <View key={step} style={styles.checklistRow}>
+              <Body style={styles.checklistStepTitle}>{s.stepTitles[step] ?? `Step ${step}`}</Body>
+              <Pressable accessibilityRole="button" onPress={() => router.push(`/setup/${step}`)}>
+                <Small style={styles.continueLink}>{s.continueStep}</Small>
+              </Pressable>
+            </View>
+          ))}
+        </Card>
+      ) : null}
+
+      {canSeeAlerts && alerts && alerts.length > 0 ? (
+        <View>
+          <Small style={styles.sectionLabel}>{s.needsAttention}</Small>
+          <Small style={styles.sectionSub}>{s.needsAttentionSubtitle}</Small>
+          <View style={styles.entryList}>
+            {alerts.slice(0, 4).map((alert) => (
+              <Pressable
+                key={alert.key}
+                accessibilityRole="button"
+                accessibilityLabel={alert.title}
+                style={styles.attentionCard}
+                onPress={() =>
+                  router.push({ pathname: '/alerts/[key]', params: { key: alert.key } })
+                }
+              >
+                <View
+                  style={[
+                    styles.attentionIcon,
+                    {
+                      backgroundColor:
+                        alert.severity === 'danger' ? colours.danger : colours.warning,
+                    },
+                  ]}
+                >
+                  <Icon name={alertIconFor(alert.type)} size={20} colour={colours.card} />
+                </View>
+                <View style={styles.entryMain}>
+                  <Body style={styles.attentionTitle}>{alert.title}</Body>
+                  <Small style={styles.entryMeta}>{alert.detail}</Small>
+                </View>
+                <Icon name="chevronRight" size={20} colour={colours.muted} />
+              </Pressable>
+            ))}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            style={styles.allAlertsLink}
+            onPress={() => router.push('/alerts')}
+          >
+            <Small style={styles.continueLink}>{s.allAlerts}</Small>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {isOwner && today?.is_first_count ? (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.setupCard}
+          onPress={() => router.push('/count')}
+        >
+          <View style={styles.setupIcon}>
+            <Icon name="info" size={20} colour={colours.card} />
+          </View>
+          <View style={styles.entryMain}>
+            <Body style={styles.attentionTitle}>{s.firstCountTitle}</Body>
+            <Small style={styles.entryMeta}>{s.firstCountBody}</Small>
+          </View>
+          <Icon name="chevronRight" size={20} colour={colours.muted} />
+        </Pressable>
+      ) : null}
+
+      {isOwner && needsIngredientsCount > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.setupCard}
+          onPress={() => router.push('/settings/sell?filter=needs_ingredients')}
+        >
+          <View style={styles.setupIcon}>
+            <Icon name="info" size={20} colour={colours.card} />
+          </View>
+          <View style={styles.entryMain}>
+            <Body style={styles.attentionTitle}>
+              {s.needsIngredientsTitle(needsIngredientsCount)}
+            </Body>
+            <Small style={styles.entryMeta}>{s.needsIngredientsBody}</Small>
+          </View>
+          <Icon name="chevronRight" size={20} colour={colours.muted} />
+        </Pressable>
+      ) : null}
+
+      {canSeeLowStock && lowStockCount > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          style={styles.setupCard}
+          onPress={() => router.push('/stock/low-stock')}
+        >
+          <View style={styles.setupIcon}>
+            <Icon name="alert" size={20} colour={colours.card} />
+          </View>
+          <View style={styles.entryMain}>
+            <Body style={styles.attentionTitle}>{s.lowStockTitle(lowStockCount)}</Body>
+            <Small style={styles.entryMeta}>{s.lowStockBody}</Small>
+          </View>
+          <Icon name="chevronRight" size={20} colour={colours.muted} />
+        </Pressable>
+      ) : null}
+
+      {canSeeReports && recipeCoveragePct !== null ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={s.recipeCoverageTitle(recipeCoveragePct)}
+          style={styles.setupCard}
+          onPress={() => router.push('/settings/sell?filter=needs_ingredients')}
+        >
+          <View style={styles.setupIcon}>
+            <Icon name="reports" size={20} colour={colours.card} />
+          </View>
+          <View style={styles.entryMain}>
+            <Body style={styles.attentionTitle}>{s.recipeCoverageTitle(recipeCoveragePct)}</Body>
+            <Small style={styles.entryMeta}>{s.recipeCoverageBody}</Small>
+          </View>
+          <Icon name="chevronRight" size={20} colour={colours.muted} />
+        </Pressable>
+      ) : null}
+    </>
+  );
+  const right = (
+    <>
+      {canSeeSales && salesSummary ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={s.salesToday}
+          onPress={() => router.push('/sales')}
+        >
+          <Card style={styles.salesCard}>
+            <Small style={styles.statLabel}>{s.salesToday}</Small>
+            <Heading level={1}>{formatRupees(salesSummary.sales_total)}</Heading>
+            <Small style={styles.deadlineSub}>
+              {salesSummary.invoices + salesSummary.manual_entries === 0
+                ? s.salesNone
+                : [
+                    salesSummary.invoices > 0 ? s.salesInvoices(salesSummary.invoices) : null,
+                    salesSummary.manual_entries > 0
+                      ? s.salesManual(salesSummary.manual_entries)
+                      : null,
+                    s.salesItems(formatSoldQty(salesSummary.items_sold)),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+            </Small>
+            {Number(salesSummary.unpaid_total) > 0 ? (
+              <Small style={styles.deadlineSub}>
+                {s.salesUnpaid(formatRupees(salesSummary.unpaid_total))}
+              </Small>
+            ) : null}
+          </Card>
+        </Pressable>
+      ) : null}
+
+      {canSeePurchases && purchaseSummary ? (
+        <View>
+          <Small style={styles.sectionLabel}>{s.moneyToday}</Small>
+          <View style={styles.statRow}>
+            {canSeePurchases && purchaseSummary ? (
+              <Card style={styles.statCard}>
+                <Small style={styles.statLabel}>{s.boughtToday}</Small>
+                <Heading level={3}>{formatRupees(purchaseSummary.bought_today)}</Heading>
+              </Card>
+            ) : null}
+            {canSeePurchases && purchaseSummary ? (
+              <Card style={styles.statCard}>
+                <Small style={styles.statLabel}>{s.last7Days}</Small>
+                <Heading level={3}>{formatRupees(purchaseSummary.last_7_days)}</Heading>
+              </Card>
+            ) : null}
+          </View>
+          {can(permissions, 'reports.view') ? (
+            <Pressable
+              accessibilityRole="button"
+              style={styles.allAlertsLink}
+              onPress={() => router.push('/reports?period=7d' as Parameters<typeof router.push>[0])}
+            >
+              <Small style={styles.continueLink}>{s.reportsLink}</Small>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {today ? (
+        <View style={styles.statRow}>
+          <Card style={styles.ownerTodayCountCard}>
+            <Small style={styles.statLabel}>{s.stockCountToday}</Small>
+            {(['opening', 'closing'] as const).map((kind) => {
+              const row = countRowInfo(kind, today[kind], timezone, today.is_first_count);
+              return (
+                <View key={kind} style={styles.countStateRow}>
+                  <Icon name={row.icon} size={16} colour={row.colour} />
+                  <View style={styles.countStateTextWrap}>
+                    <Small style={[styles.countStateLabel, { color: row.colour }]}>
+                      {row.label}
+                    </Small>
+                    {row.detail ? <Small style={styles.deadlineSub}>{row.detail}</Small> : null}
+                  </View>
+                </View>
+              );
+            })}
+            {canStartCount && startLabel ? (
+              <Button label={startLabel} variant="primary" onPress={() => router.push('/count')} />
+            ) : null}
+          </Card>
+          <Card style={styles.statCard}>
+            <Small style={styles.statLabel}>{s.wastageToday}</Small>
+            <Heading level={3}>{s.wastageEntriesCount(today.wastage_entries_today)}</Heading>
+          </Card>
+        </View>
+      ) : null}
+    </>
+  );
+
   return (
     <AppShell active="home">
-      <Screen maxWidth={HOME_CONTENT_WIDTH}>
+      <Screen maxWidth={homeWide ? WORK_MAX_WIDTH : HOME_CONTENT_WIDTH}>
         {isOwner ? (
           <View style={[styles.brandHeader, { backgroundColor: brandColour }]}>
             <View style={styles.brandDecoration} />
@@ -489,240 +735,17 @@ function OwnerHome() {
           />
         ) : null}
 
-        {showChecklist ? (
-          <Card>
-            <View style={styles.checklistHeader}>
-              <Body style={styles.checklistTitle}>{s.checklistTitle}</Body>
-              <Pressable
-                accessibilityRole="button"
-                onPress={handleDismissChecklist}
-                disabled={dismissing}
-              >
-                <Small style={styles.dismissLink}>{s.dismissChecklist}</Small>
-              </Pressable>
-            </View>
-            {skippedSteps.map((step) => (
-              <View key={step} style={styles.checklistRow}>
-                <Body style={styles.checklistStepTitle}>
-                  {s.stepTitles[step] ?? `Step ${step}`}
-                </Body>
-                <Pressable accessibilityRole="button" onPress={() => router.push(`/setup/${step}`)}>
-                  <Small style={styles.continueLink}>{s.continueStep}</Small>
-                </Pressable>
-              </View>
-            ))}
-          </Card>
-        ) : null}
-
-        {canSeeAlerts && alerts && alerts.length > 0 ? (
-          <View>
-            <Small style={styles.sectionLabel}>{s.needsAttention}</Small>
-            <Small style={styles.sectionSub}>{s.needsAttentionSubtitle}</Small>
-            <View style={styles.entryList}>
-              {alerts.slice(0, 4).map((alert) => (
-                <Pressable
-                  key={alert.key}
-                  accessibilityRole="button"
-                  accessibilityLabel={alert.title}
-                  style={styles.attentionCard}
-                  onPress={() =>
-                    router.push({ pathname: '/alerts/[key]', params: { key: alert.key } })
-                  }
-                >
-                  <View
-                    style={[
-                      styles.attentionIcon,
-                      {
-                        backgroundColor:
-                          alert.severity === 'danger' ? colours.danger : colours.warning,
-                      },
-                    ]}
-                  >
-                    <Icon name={alertIconFor(alert.type)} size={20} colour={colours.card} />
-                  </View>
-                  <View style={styles.entryMain}>
-                    <Body style={styles.attentionTitle}>{alert.title}</Body>
-                    <Small style={styles.entryMeta}>{alert.detail}</Small>
-                  </View>
-                  <Icon name="chevronRight" size={20} colour={colours.muted} />
-                </Pressable>
-              ))}
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              style={styles.allAlertsLink}
-              onPress={() => router.push('/alerts')}
-            >
-              <Small style={styles.continueLink}>{s.allAlerts}</Small>
-            </Pressable>
+        {homeWide ? (
+          <View style={styles.homeCols}>
+            <View style={styles.homeCol}>{left}</View>
+            <View style={styles.homeCol}>{right}</View>
           </View>
-        ) : null}
-
-        {isOwner && today?.is_first_count ? (
-          <Pressable
-            accessibilityRole="button"
-            style={styles.setupCard}
-            onPress={() => router.push('/count')}
-          >
-            <View style={styles.setupIcon}>
-              <Icon name="info" size={20} colour={colours.card} />
-            </View>
-            <View style={styles.entryMain}>
-              <Body style={styles.attentionTitle}>{s.firstCountTitle}</Body>
-              <Small style={styles.entryMeta}>{s.firstCountBody}</Small>
-            </View>
-            <Icon name="chevronRight" size={20} colour={colours.muted} />
-          </Pressable>
-        ) : null}
-
-        {isOwner && needsIngredientsCount > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            style={styles.setupCard}
-            onPress={() => router.push('/settings/sell?filter=needs_ingredients')}
-          >
-            <View style={styles.setupIcon}>
-              <Icon name="info" size={20} colour={colours.card} />
-            </View>
-            <View style={styles.entryMain}>
-              <Body style={styles.attentionTitle}>
-                {s.needsIngredientsTitle(needsIngredientsCount)}
-              </Body>
-              <Small style={styles.entryMeta}>{s.needsIngredientsBody}</Small>
-            </View>
-            <Icon name="chevronRight" size={20} colour={colours.muted} />
-          </Pressable>
-        ) : null}
-
-        {canSeeLowStock && lowStockCount > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            style={styles.setupCard}
-            onPress={() => router.push('/stock/low-stock')}
-          >
-            <View style={styles.setupIcon}>
-              <Icon name="alert" size={20} colour={colours.card} />
-            </View>
-            <View style={styles.entryMain}>
-              <Body style={styles.attentionTitle}>{s.lowStockTitle(lowStockCount)}</Body>
-              <Small style={styles.entryMeta}>{s.lowStockBody}</Small>
-            </View>
-            <Icon name="chevronRight" size={20} colour={colours.muted} />
-          </Pressable>
-        ) : null}
-
-        {canSeeReports && recipeCoveragePct !== null ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={s.recipeCoverageTitle(recipeCoveragePct)}
-            style={styles.setupCard}
-            onPress={() => router.push('/settings/sell?filter=needs_ingredients')}
-          >
-            <View style={styles.setupIcon}>
-              <Icon name="reports" size={20} colour={colours.card} />
-            </View>
-            <View style={styles.entryMain}>
-              <Body style={styles.attentionTitle}>{s.recipeCoverageTitle(recipeCoveragePct)}</Body>
-              <Small style={styles.entryMeta}>{s.recipeCoverageBody}</Small>
-            </View>
-            <Icon name="chevronRight" size={20} colour={colours.muted} />
-          </Pressable>
-        ) : null}
-
-        {canSeeSales && salesSummary ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={s.salesToday}
-            onPress={() => router.push('/sales')}
-          >
-            <Card style={styles.salesCard}>
-              <Small style={styles.statLabel}>{s.salesToday}</Small>
-              <Heading level={1}>{formatRupees(salesSummary.sales_total)}</Heading>
-              <Small style={styles.deadlineSub}>
-                {salesSummary.invoices + salesSummary.manual_entries === 0
-                  ? s.salesNone
-                  : [
-                      salesSummary.invoices > 0 ? s.salesInvoices(salesSummary.invoices) : null,
-                      salesSummary.manual_entries > 0
-                        ? s.salesManual(salesSummary.manual_entries)
-                        : null,
-                      s.salesItems(formatSoldQty(salesSummary.items_sold)),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-              </Small>
-              {Number(salesSummary.unpaid_total) > 0 ? (
-                <Small style={styles.deadlineSub}>
-                  {s.salesUnpaid(formatRupees(salesSummary.unpaid_total))}
-                </Small>
-              ) : null}
-            </Card>
-          </Pressable>
-        ) : null}
-
-        {canSeePurchases && purchaseSummary ? (
-          <View>
-            <Small style={styles.sectionLabel}>{s.moneyToday}</Small>
-            <View style={styles.statRow}>
-              {canSeePurchases && purchaseSummary ? (
-                <Card style={styles.statCard}>
-                  <Small style={styles.statLabel}>{s.boughtToday}</Small>
-                  <Heading level={3}>{formatRupees(purchaseSummary.bought_today)}</Heading>
-                </Card>
-              ) : null}
-              {canSeePurchases && purchaseSummary ? (
-                <Card style={styles.statCard}>
-                  <Small style={styles.statLabel}>{s.last7Days}</Small>
-                  <Heading level={3}>{formatRupees(purchaseSummary.last_7_days)}</Heading>
-                </Card>
-              ) : null}
-            </View>
-            {can(permissions, 'reports.view') ? (
-              <Pressable
-                accessibilityRole="button"
-                style={styles.allAlertsLink}
-                onPress={() =>
-                  router.push('/reports?period=7d' as Parameters<typeof router.push>[0])
-                }
-              >
-                <Small style={styles.continueLink}>{s.reportsLink}</Small>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-
-        {today ? (
-          <View style={styles.statRow}>
-            <Card style={styles.ownerTodayCountCard}>
-              <Small style={styles.statLabel}>{s.stockCountToday}</Small>
-              {(['opening', 'closing'] as const).map((kind) => {
-                const row = countRowInfo(kind, today[kind], timezone, today.is_first_count);
-                return (
-                  <View key={kind} style={styles.countStateRow}>
-                    <Icon name={row.icon} size={16} colour={row.colour} />
-                    <View style={styles.countStateTextWrap}>
-                      <Small style={[styles.countStateLabel, { color: row.colour }]}>
-                        {row.label}
-                      </Small>
-                      {row.detail ? <Small style={styles.deadlineSub}>{row.detail}</Small> : null}
-                    </View>
-                  </View>
-                );
-              })}
-              {canStartCount && startLabel ? (
-                <Button
-                  label={startLabel}
-                  variant="primary"
-                  onPress={() => router.push('/count')}
-                />
-              ) : null}
-            </Card>
-            <Card style={styles.statCard}>
-              <Small style={styles.statLabel}>{s.wastageToday}</Small>
-              <Heading level={3}>{s.wastageEntriesCount(today.wastage_entries_today)}</Heading>
-            </Card>
-          </View>
-        ) : null}
+        ) : (
+          <>
+            {left}
+            {right}
+          </>
+        )}
 
         <View>
           <Small style={styles.sectionLabel}>{s.quickActions}</Small>
@@ -951,6 +974,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  homeCols: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl },
+  homeCol: { flex: 1, minWidth: 0, gap: spacing.xl },
   actionsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

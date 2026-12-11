@@ -637,6 +637,7 @@ export default function NewOrder() {
                   setSplitErrors({ lines: {} });
                   touch();
                 },
+                twoPerRow: wide,
               }}
             />
             {split.lines.every((line) => line.mode !== '') && split.lines.length > 1 ? (

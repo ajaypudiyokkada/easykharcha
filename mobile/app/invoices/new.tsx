@@ -1,6 +1,13 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import { ApiError } from '../../src/api/client';
 import type { Invoice, InvoiceSettings } from '../../src/api/invoices';
@@ -65,7 +72,13 @@ import {
   TextField,
   MobileField,
 } from '../../src/ui';
-import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
+import { AppShell } from '../../src/ui/AppShell';
+import { MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../../src/ui/constants';
+import {
+  contentWidthFor,
+  shellHasSideMenu,
+  WORK_TWO_PANEL_MIN,
+} from '../../src/orders/orderLayout';
 
 const s = strings.invoice;
 const g = strings.gstInvoice;
@@ -90,6 +103,9 @@ const NO_ERRORS: FormErrors = { rows: {} };
 
 export default function CreateInvoice() {
   const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
+  const contentWidth = contentWidthFor(windowWidth);
+  const twoPanel = contentWidth >= WORK_TWO_PANEL_MIN;
   const { status, user, businesses, authedFetch } = useAuth();
   const params = useLocalSearchParams<{ returnTo?: string; date?: string }>();
   const business = businesses[0];
@@ -630,145 +646,148 @@ export default function CreateInvoice() {
   // --- the form ---
   const visibleItems = sellItems ?? [];
 
-  return (
-    <Screen>
-      <View style={styles.page}>
-        <Header
-          title={s.title}
-          onBack={() => router.replace(hubPath)}
-          right={
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push('/invoices')}
-              style={styles.linkBtn}
-            >
-              <Small style={styles.linkText}>{s.recentInvoices}</Small>
-            </Pressable>
-          }
-        />
-        <Small style={styles.subtitle}>{s.subtitle}</Small>
-        {isOwner ? (
-          <Pressable
-            accessibilityRole="link"
-            onPress={() => router.push('/invoices/settings')}
-            style={styles.linkBtn}
-          >
-            <Small style={styles.linkText}>{s.billSettings}</Small>
-          </Pressable>
-        ) : null}
-
-        {itemsFailed ? <Banner kind="error">{s.errors.loadItems}</Banner> : null}
-
-        <DateField
-          label={s.dateLabel}
-          value={draft.date}
-          max={today}
-          placeholder={s.datePlaceholder}
-          error={errors.date}
-          onChange={(value) => {
-            update({ date: value });
-            setErrors((e) => ({ ...e, date: undefined }));
-          }}
-        />
-        {dateIsOld ? <OldDateBanner onChange={() => undefined} /> : null}
-
-        <MobileField
-          label={s.phoneLabel}
-          hint={s.phoneHint}
-          value={draft.phone}
-          onChangeText={(value) => {
-            update({ phone: value });
-            setErrors((e) => ({ ...e, phone: undefined }));
-          }}
-          prefix={false}
-          error={errors.phone}
-        />
-        <TextField
-          label={s.nameLabel}
-          value={draft.name}
-          onChangeText={(value) => {
-            update({ name: value });
-            setErrors((e) => ({ ...e, name: undefined }));
-          }}
-          maxLength={80}
-          error={errors.name}
-        />
-
-        <Heading level={3}>{s.itemsTitle}</Heading>
-        {lines.length === 0 ? (
-          <View style={[styles.card, styles.emptyCard]}>
-            <View style={styles.emptyIcon}>
-              <Icon name="plus" size={24} colour={colours.primary} />
-            </View>
-            <Body style={styles.lineName}>{s.emptyItems}</Body>
-            <Small style={errors.lines ? styles.errorText : styles.muted}>
-              {errors.lines ?? s.emptyItemsHint}
-            </Small>
+  const headerEl = (
+    <Header
+      title={s.title}
+      onBack={() => router.replace(hubPath)}
+      right={
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/invoices')}
+          style={styles.linkBtn}
+        >
+          <Small style={styles.linkText}>{s.recentInvoices}</Small>
+        </Pressable>
+      }
+    />
+  );
+  const dateEl = (
+    <DateField
+      label={s.dateLabel}
+      value={draft.date}
+      max={today}
+      placeholder={s.datePlaceholder}
+      error={errors.date}
+      onChange={(value) => {
+        update({ date: value });
+        setErrors((e) => ({ ...e, date: undefined }));
+      }}
+    />
+  );
+  const phoneEl = (
+    <MobileField
+      label={s.phoneLabel}
+      hint={s.phoneHint}
+      value={draft.phone}
+      onChangeText={(value) => {
+        update({ phone: value });
+        setErrors((e) => ({ ...e, phone: undefined }));
+      }}
+      prefix={false}
+      error={errors.phone}
+    />
+  );
+  const nameEl = (
+    <TextField
+      label={s.nameLabel}
+      value={draft.name}
+      onChangeText={(value) => {
+        update({ name: value });
+        setErrors((e) => ({ ...e, name: undefined }));
+      }}
+      maxLength={80}
+      error={errors.name}
+    />
+  );
+  const itemsEl = (
+    <>
+      <Heading level={3}>{s.itemsTitle}</Heading>
+      {lines.length === 0 ? (
+        <View style={[styles.card, styles.emptyCard]}>
+          <View style={styles.emptyIcon}>
+            <Icon name="plus" size={24} colour={colours.primary} />
           </View>
-        ) : (
-          lines.map((line, index) => (
-            <LineCard
-              key={line.sellItemId}
-              line={line}
-              amount={amounts[index]}
-              errors={errors.rows[index]}
-              onRate={(value) => updateLine(index, { rate: value })}
-              onQuantity={(value) => updateLine(index, { quantity: value })}
-              onStep={(delta) => step(index, delta)}
-              onRemove={() => removeWithUndo(index)}
-            />
-          ))
-        )}
-        {removed ? (
-          <View style={styles.undoBar}>
-            <Small style={styles.lineName}>{s.removedMessage}</Small>
-            <Button label={s.undo} variant="link" onPress={undoRemove} />
-          </View>
-        ) : null}
-        <Button label={s.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
-
-        {lines.length > 0 ? (
-          <View style={styles.card}>
-            <TotalsBlock
-              totals={totals}
-              taxEnabled={taxEnabled}
-              taxRateLabel={taxRateLabel}
-              gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
-              note={gstCompositionNote}
-            />
-            {taxEnabled ? <Small style={styles.muted}>{s.taxNote(taxRateLabel)}</Small> : null}
-          </View>
-        ) : null}
-
-        <View style={styles.card}>
-          <Heading level={3}>{strings.invoice.payment.title}</Heading>
-          <PaymentPicker
-            allowUnpaid
-            value={{ paid: draft.paid, mode: draft.mode, proofId: draft.proofId }}
-            onChange={(next) => {
-              update(next);
-              setErrors((e) => ({ ...e, mode: undefined, proof: undefined }));
-            }}
-            modeError={errors.mode}
-            proofError={errors.proof}
-            proofRequired={requireProof}
-            split={{
-              totalPaise: totals.total,
-              value: splitNow,
-              errors: splitErrors,
-              onChange: (next) => {
-                update({ split: next, splitTotal: totals.total });
-                setSplitErrors({ lines: {} });
-              },
-              allowBalance: true,
-            }}
-          />
+          <Body style={styles.lineName}>{s.emptyItems}</Body>
+          <Small style={errors.lines ? styles.errorText : styles.muted}>
+            {errors.lines ?? s.emptyItemsHint}
+          </Small>
         </View>
-
-        <Button label={s.review} variant="primary" onPress={goToReview} />
-        <Button label={s.cancel} variant="secondary" onPress={() => setCancelVisible(true)} />
+      ) : (
+        lines.map((line, index) => (
+          <LineCard
+            key={line.sellItemId}
+            line={line}
+            amount={amounts[index]}
+            errors={errors.rows[index]}
+            onRate={(value) => updateLine(index, { rate: value })}
+            onQuantity={(value) => updateLine(index, { quantity: value })}
+            onStep={(delta) => step(index, delta)}
+            onRemove={() => removeWithUndo(index)}
+          />
+        ))
+      )}
+      {removed ? (
+        <View style={styles.undoBar}>
+          <Small style={styles.lineName}>{s.removedMessage}</Small>
+          <Button label={s.undo} variant="link" onPress={undoRemove} />
+        </View>
+      ) : null}
+      <Button label={s.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
+    </>
+  );
+  const totalsEl = (
+    <>
+      {lines.length > 0 ? (
+        <View style={styles.card}>
+          <TotalsBlock
+            totals={totals}
+            taxEnabled={taxEnabled}
+            taxRateLabel={taxRateLabel}
+            gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
+            note={gstCompositionNote}
+          />
+          {taxEnabled ? <Small style={styles.muted}>{s.taxNote(taxRateLabel)}</Small> : null}
+        </View>
+      ) : null}
+    </>
+  );
+  const payEl = (
+    <>
+      <View style={styles.card}>
+        <Heading level={3}>{strings.invoice.payment.title}</Heading>
+        <PaymentPicker
+          allowUnpaid
+          value={{ paid: draft.paid, mode: draft.mode, proofId: draft.proofId }}
+          onChange={(next) => {
+            update(next);
+            setErrors((e) => ({ ...e, mode: undefined, proof: undefined }));
+          }}
+          modeError={errors.mode}
+          proofError={errors.proof}
+          proofRequired={requireProof}
+          split={{
+            totalPaise: totals.total,
+            value: splitNow,
+            errors: splitErrors,
+            onChange: (next) => {
+              update({ split: next, splitTotal: totals.total });
+              setSplitErrors({ lines: {} });
+            },
+            allowBalance: true,
+            twoPerRow: twoPanel,
+          }}
+        />
       </View>
-
+    </>
+  );
+  const actionsEl = (
+    <>
+      <Button label={s.review} variant="primary" onPress={goToReview} />
+      <Button label={s.cancel} variant="secondary" onPress={() => setCancelVisible(true)} />
+    </>
+  );
+  const sheetsEl = (
+    <>
       <AddItemSheet
         visible={addVisible}
         onClose={() => setAddVisible(false)}
@@ -790,7 +809,68 @@ export default function CreateInvoice() {
         onConfirm={cancelDraft}
         onCancel={() => setCancelVisible(false)}
       />
-    </Screen>
+    </>
+  );
+  const inShell = (screen: React.ReactElement) =>
+    shellHasSideMenu(windowWidth) ? <AppShell active="sales">{screen}</AppShell> : screen;
+
+  if (twoPanel) {
+    // Desktop (docs/design/LAYOUT.md): the bill's customer and items on the left, which scroll in
+    // their own panel; totals, payment and the actions on the right, with the actions pinned.
+    return inShell(
+      <Screen fit maxWidth={WORK_MAX_WIDTH}>
+        {headerEl}
+        {itemsFailed ? <Banner kind="error">{s.errors.loadItems}</Banner> : null}
+        <View style={styles.panels}>
+          <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
+            <View style={styles.fieldsRow}>
+              <View style={styles.third}>{dateEl}</View>
+              <View style={styles.third}>{phoneEl}</View>
+              <View style={styles.third}>{nameEl}</View>
+            </View>
+            {dateIsOld ? <OldDateBanner onChange={() => undefined} /> : null}
+            {itemsEl}
+          </ScrollView>
+          <View style={[styles.side, { width: contentWidth >= 960 ? 380 : 340 }]}>
+            <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
+              {totalsEl}
+              {payEl}
+            </ScrollView>
+            <View style={styles.sideActions}>{actionsEl}</View>
+          </View>
+        </View>
+        {sheetsEl}
+      </Screen>,
+    );
+  }
+
+  return inShell(
+    <Screen>
+      <View style={styles.page}>
+        {headerEl}
+        <Small style={styles.subtitle}>{s.subtitle}</Small>
+        {isOwner ? (
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => router.push('/invoices/settings')}
+            style={styles.linkBtn}
+          >
+            <Small style={styles.linkText}>{s.billSettings}</Small>
+          </Pressable>
+        ) : null}
+
+        {itemsFailed ? <Banner kind="error">{s.errors.loadItems}</Banner> : null}
+        {dateEl}
+        {dateIsOld ? <OldDateBanner onChange={() => undefined} /> : null}
+        {phoneEl}
+        {nameEl}
+        {itemsEl}
+        {totalsEl}
+        {payEl}
+        {actionsEl}
+      </View>
+      {sheetsEl}
+    </Screen>,
   );
 }
 
@@ -873,6 +953,12 @@ const styles = StyleSheet.create({
     backgroundColor: colours.background,
   },
   page: { gap: spacing.md },
+  panels: { flex: 1, flexDirection: 'row', gap: spacing.lg, minHeight: 0 },
+  panelContent: { gap: spacing.md, paddingBottom: spacing.md },
+  side: { minHeight: 0, gap: spacing.md },
+  sideActions: { gap: spacing.sm },
+  fieldsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  third: { flexGrow: 1, flexBasis: 180, minWidth: 160 },
   flex: { flex: 1, minWidth: 0 },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   backBtn: {
