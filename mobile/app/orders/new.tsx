@@ -1,6 +1,13 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -70,8 +77,9 @@ import {
   ORDER_PANEL_TWO,
   orderLayoutFor,
   shellHasSideMenu,
+  WORK_TWO_PANEL_MIN,
 } from '../../src/orders/orderLayout';
-import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
+import { MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../../src/ui/constants';
 import type { InvoiceSettings } from '../../src/api/invoices';
 
 const s = strings.order;
@@ -544,30 +552,177 @@ export default function NewOrder() {
   }
 
   if (stage.kind === 'payment') {
-    return (
+    const inShell = (screen: React.ReactElement) =>
+      shellHasSideMenu(windowWidth) ? <AppShell active="newOrder">{screen}</AppShell> : screen;
+    const payTwoPanel = contentWidthFor(windowWidth) >= WORK_TWO_PANEL_MIN;
+    const payHeader = <Header title={s.paymentTitle} onBack={() => setStage({ kind: 'form' })} />;
+    const payNotices = (
+      <>
+        {refusal ? (
+          <View style={styles.failBox}>
+            <Banner kind="error">{refusal}</Banner>
+            <Small>{inv.refusal.fixAndRetry}</Small>
+          </View>
+        ) : null}
+        {failedText ? (
+          <View style={styles.failBox}>
+            <Banner kind="error">{failedText}</Banner>
+            <Button label={s.tryAgain} variant="secondary" onPress={placeOrder} disabled={saving} />
+          </View>
+        ) : null}
+      </>
+    );
+    const payButtons = (
+      <>
+        {gstError ? (
+          <View style={styles.failBox}>
+            <Banner kind="error">{gstError === 'setup' ? g.setupIncomplete : g.rateMissing}</Banner>
+            {gstError === 'setup' ? (
+              <Button
+                label={g.goSettings}
+                variant="secondary"
+                onPress={() => router.push('/invoices/settings')}
+              />
+            ) : null}
+          </View>
+        ) : null}
+        <Button
+          label={saving ? s.placing : s.place}
+          variant="primary"
+          onPress={placeOrder}
+          disabled={saving || !isFullyPaid(totals.total, split)}
+        />
+        <Button
+          label={s.back}
+          variant="secondary"
+          onPress={() => setStage({ kind: 'form' })}
+          disabled={saving}
+        />
+      </>
+    );
+    const customerCard = (
+      <>
+        <View style={styles.card}>
+          <Heading level={3}>{s.customerHeading}</Heading>
+          <MobileField
+            label={inv.phoneLabel}
+            hint={inv.phoneHint}
+            value={phone}
+            onChangeText={(value) => {
+              setPhone(value);
+              setErrors((e) => ({ ...e, phone: undefined }));
+              touch();
+            }}
+            prefix={false}
+            error={errors.phone}
+          />
+          <TextField label={inv.nameLabel} value={name} onChangeText={setName} maxLength={80} />
+        </View>
+      </>
+    );
+    const payCard = (
+      <>
+        <View style={styles.card}>
+          <Heading level={3}>{inv.payment.title}</Heading>
+          <PaymentPicker
+            allowUnpaid={false}
+            value={payment}
+            onChange={(next) => {
+              setPayment(next);
+              touch();
+            }}
+            proofRequired={requireProof}
+            split={{
+              totalPaise: totals.total,
+              value: split,
+              errors: splitErrors,
+              onChange: (next) => {
+                setSplit(next);
+                setSplitErrors({ lines: {} });
+                touch();
+              },
+              twoPerRow: payTwoPanel,
+            }}
+          />
+          {split.lines.every((line) => line.mode !== '') && split.lines.length > 1 ? (
+            <Small style={styles.muted}>
+              {linesSummary(
+                split.lines.map((line) => ({ mode: line.mode, amount: line.amount })),
+                modeLabel,
+                formatPaise,
+              )}
+            </Small>
+          ) : null}
+        </View>
+      </>
+    );
+
+    if (payTwoPanel) {
+      // Desktop (docs/design/LAYOUT.md): the order and customer on the left; payment, totals and the
+      // main button on the right, with the buttons pinned so they never sit below the fold.
+      const summaryCard = (
+        <View style={styles.card}>
+          <SummaryRow
+            label={s.orderRow}
+            value={`${effectiveLabel} · ${s.types[orderType]}`}
+            action={{ label: inv.reviewScreen.change, onPress: () => setStage({ kind: 'form' }) }}
+          />
+          {gstMode !== 'off' ? (
+            <SummaryRow
+              label={inv.reviewScreen.title}
+              value={gstMode === 'bill_of_supply' ? g.billOfSupply : g.taxInvoice}
+            />
+          ) : null}
+          {lines.map((line, index) => (
+            <View key={line.sellItemId} style={styles.reviewLine}>
+              <View style={styles.flex}>
+                <Body style={styles.bold}>{line.name}</Body>
+                <Small style={styles.muted}>
+                  {line.quantity} × {formatPaise(ratePaise(line) ?? 0)}
+                  {line.note?.trim() ? ` · ${line.note.trim()}` : ''}
+                </Small>
+              </View>
+              <Body style={styles.bold}>{formatPaise(amounts[index])}</Body>
+            </View>
+          ))}
+        </View>
+      );
+      return inShell(
+        <Screen fit maxWidth={WORK_MAX_WIDTH}>
+          {payHeader}
+          {payNotices}
+          <View style={styles.panels}>
+            <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
+              {summaryCard}
+              {customerCard}
+            </ScrollView>
+            <View style={[styles.side, { width: ORDER_PANEL_THREE }]}>
+              <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
+                <View style={styles.card}>
+                  <TotalsBlock
+                    totals={totals}
+                    taxEnabled={taxEnabled}
+                    taxRateLabel={taxRateLabel}
+                    gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
+                    note={gstCompositionNote}
+                  />
+                </View>
+                {payCard}
+              </ScrollView>
+              <View style={styles.sideActions}>{payButtons}</View>
+            </View>
+          </View>
+        </Screen>,
+      );
+    }
+
+    return inShell(
       <Screen>
         <View style={styles.page}>
-          <Header title={s.paymentTitle} onBack={() => setStage({ kind: 'form' })} />
+          {payHeader}
           <Small style={styles.muted}>{s.paymentSubtitle}</Small>
 
-          {refusal ? (
-            <View style={styles.failBox}>
-              <Banner kind="error">{refusal}</Banner>
-              <Small>{inv.refusal.fixAndRetry}</Small>
-            </View>
-          ) : null}
-          {failedText ? (
-            <View style={styles.failBox}>
-              <Banner kind="error">{failedText}</Banner>
-              <Button
-                label={s.tryAgain}
-                variant="secondary"
-                onPress={placeOrder}
-                disabled={saving}
-              />
-            </View>
-          ) : null}
-
+          {payNotices}
           <View style={styles.card}>
             <SummaryRow
               label={s.orderRow}
@@ -601,84 +756,11 @@ export default function NewOrder() {
             />
           </View>
 
-          <View style={styles.card}>
-            <Heading level={3}>{s.customerHeading}</Heading>
-            <MobileField
-              label={inv.phoneLabel}
-              hint={inv.phoneHint}
-              value={phone}
-              onChangeText={(value) => {
-                setPhone(value);
-                setErrors((e) => ({ ...e, phone: undefined }));
-                touch();
-              }}
-              prefix={false}
-              error={errors.phone}
-            />
-            <TextField label={inv.nameLabel} value={name} onChangeText={setName} maxLength={80} />
-          </View>
-
-          <View style={styles.card}>
-            <Heading level={3}>{inv.payment.title}</Heading>
-            <PaymentPicker
-              allowUnpaid={false}
-              value={payment}
-              onChange={(next) => {
-                setPayment(next);
-                touch();
-              }}
-              proofRequired={requireProof}
-              split={{
-                totalPaise: totals.total,
-                value: split,
-                errors: splitErrors,
-                onChange: (next) => {
-                  setSplit(next);
-                  setSplitErrors({ lines: {} });
-                  touch();
-                },
-                twoPerRow: wide,
-              }}
-            />
-            {split.lines.every((line) => line.mode !== '') && split.lines.length > 1 ? (
-              <Small style={styles.muted}>
-                {linesSummary(
-                  split.lines.map((line) => ({ mode: line.mode, amount: line.amount })),
-                  modeLabel,
-                  formatPaise,
-                )}
-              </Small>
-            ) : null}
-          </View>
-
-          {gstError ? (
-            <View style={styles.failBox}>
-              <Banner kind="error">
-                {gstError === 'setup' ? g.setupIncomplete : g.rateMissing}
-              </Banner>
-              {gstError === 'setup' ? (
-                <Button
-                  label={g.goSettings}
-                  variant="secondary"
-                  onPress={() => router.push('/invoices/settings')}
-                />
-              ) : null}
-            </View>
-          ) : null}
-          <Button
-            label={saving ? s.placing : s.place}
-            variant="primary"
-            onPress={placeOrder}
-            disabled={saving || !isFullyPaid(totals.total, split)}
-          />
-          <Button
-            label={s.back}
-            variant="secondary"
-            onPress={() => setStage({ kind: 'form' })}
-            disabled={saving}
-          />
+          {customerCard}
+          {payCard}
+          {payButtons}
         </View>
-      </Screen>
+      </Screen>,
     );
   }
 
@@ -1115,6 +1197,10 @@ const styles = StyleSheet.create({
     backgroundColor: colours.background,
   },
   page: { gap: spacing.md },
+  panels: { flex: 1, flexDirection: 'row', gap: spacing.lg, minHeight: 0 },
+  panelContent: { gap: spacing.md, paddingBottom: spacing.md },
+  side: { minHeight: 0, gap: spacing.md },
+  sideActions: { gap: spacing.sm },
   summaryLine: {
     minHeight: MIN_TOUCH_TARGET,
     flexDirection: 'row',

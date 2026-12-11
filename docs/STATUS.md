@@ -1222,3 +1222,6 @@ New order picks three / two / phone columns from the content width (window minus
 
 ## L2 batch 1: work screens by content width
 Create invoice, Recent invoices, invoice detail and owner Home use `contentWidthFor` (two panels / list panel / two columns from content 760, `WORK_TWO_PANEL_MIN`); from 840px they sit in the side-menu shell. Payment card `twoPerRow`; status chip shows only the status. Phone unchanged. Audit rows updated.
+
+## L2b: Take payment layout
+New order's Take payment screen: shell visible, two panels from content 760 (order + customer | totals, payment, pinned button). `useKitchenOn` keeps the last known value so New order does not vanish from the menu while loading.
