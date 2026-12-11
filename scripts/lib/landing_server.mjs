@@ -28,7 +28,9 @@ const MIME_TYPES = {
 export function startLandingServer(port) {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://localhost');
-    const requested = url.pathname === '/' ? '/index.html' : url.pathname;
+    let requested = url.pathname === '/' ? '/index.html' : url.pathname;
+    // Clean URLs, like the production nginx: /privacy serves privacy.html.
+    if (!extname(requested)) requested = `${requested.replace(/\/$/, '')}.html`;
     const filePath = join(LANDING_DIR, requested);
 
     try {

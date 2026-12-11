@@ -638,3 +638,4 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
 - L2: `src/orders/orderLayout.ts` (breakpoints), `src/orders/ItemTiles.tsx` (`layout`), `app/orders/new.tsx`, `scripts/check_order_layout.mjs`.
 - L2 batch 1: `orders/orderLayout.ts` (`WORK_TWO_PANEL_MIN`), `invoices/new.tsx`, `invoices/index.tsx`, `invoices/[id].tsx`, `home.tsx` (`homeWide`), `ui/Screen.tsx` (`fit` explicit), `PaymentLines.tsx` (`twoPerRow`).
 - L2b: `app/orders/new.tsx` (payment stage `payTwoPanel`), `invoices/useKitchenOn.ts` (`lastKnown`).
+- Q7: `docs/legal/privacy-policy.md` (source), `scripts/build_privacy.mjs` + `landing/privacy.template.html` -> `landing/privacy.html`, `src/config.ts` (`privacyUrl`), `app/settings/index.tsx`.

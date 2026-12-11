@@ -2300,6 +2300,7 @@ export const strings = {
     hub: {
       title: 'Settings',
       businessGroup: 'Business',
+      privacyPolicy: 'Privacy policy',
       stockGroup: 'Stock & sales',
       businessDetails: 'Business details',
       billSettings: 'Bill settings',
