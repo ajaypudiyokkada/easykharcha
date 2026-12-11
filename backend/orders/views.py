@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from businesses.models import Business
 from businesses.permissions import require_permission
+from businesses.plans import require_feature
 from counts.business_day import business_date_for
 
 from .exceptions import KitchenOff, OrderRuleError
@@ -26,6 +27,8 @@ TOKEN_RELATED = ("order", "order__invoice", "closed_by", "created_by")
 def _require_kitchen_on(business: Business) -> None:
     if not business.settings.kitchen_tokens_enabled:
         raise KitchenOff()
+    # Pricing step 1: the add-on also needs a plan that includes it (data already saved stays).
+    require_feature(business, "kitchen", "Kitchen tokens, Floor and tables")
 
 
 def _gate(request, business_id, permission: str) -> Business:

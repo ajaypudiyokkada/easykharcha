@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from businesses.creation import create_business
+from businesses.models import Business
 from invoices.models import Invoice, InvoicePayment
 from stock.models import SellItem
 
@@ -19,6 +20,8 @@ class BalanceDueTests(TestCase):
     def setUp(self):
         self.owner = User.objects.create_user(mobile="9100005000", name="O", password="x-Pass-1")
         self.business = create_business(user=self.owner, name="Due Cafe", business_type="cafe")
+        Business.objects.filter(pk=self.business.pk).update(plan="pro")  # Pricing step 1: Kitchen
+        self.business.refresh_from_db()
         self.item = SellItem.objects.create(
             business=self.business,
             name="Thali",

@@ -1,4 +1,3 @@
-from django.conf import settings
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -18,10 +17,10 @@ from .exceptions import (
     CannotChangeOwnerRole,
     CannotRemoveSelf,
     CannotResetSelf,
-    TeamLimitReached,
 )
 from .models import PIN_ROLES, TEAM_ROLES, Access, AccessRole, Business
 from .permissions import access_or_403, permissions_for, require_permission
+from .plans import PlanLimitReached, plan_def
 
 
 def mask_mobile(mobile: str) -> str:
@@ -97,8 +96,12 @@ class TeamListCreateView(APIView):
         require_permission(business, request.user, "team.manage")
 
         count = business.access.filter(role__in=TEAM_ROLES).count()
-        if count >= settings.MAX_TEAM_MEMBERS_PER_BUSINESS:
-            raise TeamLimitReached()
+        # Pricing step 1: the plan sets how many people besides the Owner (Pro: no limit).
+        allowed = plan_def(business).team_members
+        if allowed is not None and count >= allowed:
+            raise PlanLimitReached(
+                f"Your plan includes {allowed} team members besides you. Upgrade to add more."
+            )
 
         base = _MobileRoleSerializer(data=request.data)
         base.is_valid(raise_exception=True)

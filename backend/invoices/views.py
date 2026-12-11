@@ -12,6 +12,7 @@ from businesses.access import owner_access_or_403
 from businesses.gst import resolve_gst_rate
 from businesses.models import Business
 from businesses.permissions import require_permission
+from businesses.plans import plan_def
 from sales.service import business_today
 
 from .exceptions import InvoiceValidationError, ProofNotAvailable, ProofRemoved
@@ -163,7 +164,10 @@ class InvoiceSettingsView(APIView):
         data.update(gst_preview(row))
         # Read-only here (Owner changes it in Orders & Kitchen settings): lets a Manager's New order
         # entry know whether the add-on is on.
-        data["kitchen_tokens_enabled"] = row.kitchen_tokens_enabled
+        # Off on a plan without the add-on, whatever the saved switch says (Pricing step 1).
+        data["kitchen_tokens_enabled"] = (
+            row.kitchen_tokens_enabled and plan_def(row.business).kitchen
+        )
         data["show_token_on_bill"] = row.show_token_on_bill
         return data
 

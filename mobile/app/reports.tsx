@@ -43,6 +43,8 @@ function pushRoute(router: ReturnType<typeof useRouter>, route: string) {
   router.push(route as Parameters<typeof router.push>[0]);
 }
 
+const PERIOD_DAYS: Record<ReportPeriod, number> = { today: 1, '7d': 7, '30d': 30, '90d': 90 };
+
 export default function Reports() {
   const router = useRouter();
   const params = useLocalSearchParams<{ period?: string }>();
@@ -51,12 +53,18 @@ export default function Reports() {
   const permissions = business?.permissions ?? [];
   const timezone = business?.timezone ?? 'Asia/Kolkata';
 
+  // Pricing step 1: a plan may show only the last few days of reports (Free: 7); longer periods
+  // stay visible but locked, with an "Available on Growth" note.
+  const reportDays = business?.plan.limits.report_days ?? null;
+  const isLocked = (key: ReportPeriod) => reportDays !== null && PERIOD_DAYS[key] > reportDays;
   const requestedPeriod = params.period;
   const [period, setPeriod] = useState<ReportPeriod>(
-    (PERIODS as string[]).includes(requestedPeriod ?? '')
+    (PERIODS as string[]).includes(requestedPeriod ?? '') &&
+      !isLocked(requestedPeriod as ReportPeriod)
       ? (requestedPeriod as ReportPeriod)
       : '7d',
   );
+  const [lockedNote, setLockedNote] = useState(false);
   const [priceItem, setPriceItem] = useState<number | null>(null);
   const [data, setData] = useState<ReportsSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -122,11 +130,21 @@ export default function Reports() {
                 key={key}
                 accessibilityRole="button"
                 accessibilityLabel={s.periods[key]}
+                accessibilityState={{ disabled: isLocked(key) }}
                 onPress={() => {
+                  if (isLocked(key)) {
+                    setLockedNote(true);
+                    return;
+                  }
+                  setLockedNote(false);
                   setPriceItem(null);
                   setPeriod(key);
                 }}
-                style={[styles.chip, active ? styles.chipActive : null]}
+                style={[
+                  styles.chip,
+                  active ? styles.chipActive : null,
+                  isLocked(key) ? { opacity: 0.55 } : null,
+                ]}
               >
                 <Small style={active ? styles.chipTextActive : styles.chipText}>
                   {s.periods[key]}
@@ -135,6 +153,12 @@ export default function Reports() {
             );
           })}
         </View>
+
+        {lockedNote ? (
+          <Small style={styles.chipText}>
+            {strings.plan.reportsLimited(reportDays ?? 7)} {strings.plan.availableOnGrowthNote}
+          </Small>
+        ) : null}
 
         {failed ? (
           <ReadError onRetry={load} loading={loading} />

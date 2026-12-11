@@ -11,6 +11,9 @@ from audit.log import jsonable, log_action
 
 from .models import Business, BusinessSettings
 from .permissions import require_permission
+from .plans import require_feature
+
+KITCHEN_SWITCHES = ("kitchen_tokens_enabled", "open_orders_enabled")
 
 FIELDS = (
     "day_starts_hour",
@@ -111,6 +114,10 @@ class BusinessSettingsView(APIView):
         settings_row = business.settings
         serializer = BusinessSettingsSerializer(settings_row, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+        # Pricing step 1: turning the Kitchen add-on on needs a plan that includes it (turning it off
+        # always works, and a saved switch stays as it is after a downgrade).
+        if any(serializer.validated_data.get(f) for f in KITCHEN_SWITCHES):
+            require_feature(business, "kitchen", "Kitchen tokens, Floor and tables")
         changed = list(serializer.validated_data.keys())
         before = {f: jsonable(getattr(settings_row, f)) for f in changed}
         serializer.save()

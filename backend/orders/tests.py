@@ -10,6 +10,7 @@ from django.test import TestCase
 from accounts.models import User
 from businesses.business_settings import BusinessSettingsSerializer
 from businesses.creation import create_business
+from businesses.models import Business
 from invoices.models import Invoice
 from invoices.service import create_invoice_from_lines
 from sales.models import Sale
@@ -26,6 +27,10 @@ class _Base(TestCase):
     def setUp(self):
         self.user = User.objects.create_user(mobile="9876500001", name="Owner", password="x-Pass-1")
         self.business = create_business(user=self.user, name="Test Cafe")
+        Business.objects.filter(pk=self.business.pk).update(
+            plan="pro"
+        )  # Pricing step 1: Kitchen needs a plan
+        self.business.refresh_from_db()
 
 
 class TokenNumberingTests(_Base):

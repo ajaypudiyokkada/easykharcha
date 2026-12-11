@@ -14,6 +14,7 @@ from .models import (
     hex_colour_validator,
 )
 from .permissions import permissions_for
+from .plans import plan_summary
 from .types import active_type_keys
 
 
@@ -162,6 +163,7 @@ class BusinessSerializer(serializers.ModelSerializer):
     skipped_steps = serializers.SerializerMethodField()
     role = serializers.SerializerMethodField()
     permissions = serializers.SerializerMethodField()
+    plan = serializers.SerializerMethodField()
 
     class Meta:
         model = Business
@@ -185,9 +187,13 @@ class BusinessSerializer(serializers.ModelSerializer):
             "skipped_steps",
             "role",
             "permissions",
+            "plan",
             "checklist_dismissed_at",
             "created_at",
         )
+
+    def get_plan(self, obj: Business) -> dict:
+        return plan_summary(obj)
 
     def get_logo(self, obj: Business) -> str | None:
         if not obj.logo:
