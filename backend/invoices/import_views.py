@@ -19,6 +19,7 @@ from ai import limits
 from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
+from businesses.plans import consume_ai_photos
 
 from .duplicates import draft_bill_date, find_duplicates
 from .images import ImageTooLarge, InvalidImage, absolute_path, delete_file, store_image
@@ -145,6 +146,8 @@ class InvoiceImportCreateView(APIView):
                 finished_at=timezone.now(),
             )
             return Response(_payload(imp), status=202)
+        # Pricing step 1: one bill read is one photo against the plan's monthly allowance.
+        consume_ai_photos(business, 1)
 
         fixture = ""
         if settings.AI_FAKE:

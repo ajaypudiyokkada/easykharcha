@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 
 from businesses.models import Business
 from businesses.permissions import require_permission
+from businesses.plans import consume_ai_photos
 
 from . import files as ai_files
 from . import limits, prompts
@@ -121,6 +122,8 @@ class MenuScanCreateView(APIView):
             raise AiDailyLimitReached()
         if not limits.check_daily_pages_limit(business.id, page_count):
             raise AiDailyLimitReached()
+        # Pricing step 1: every page read is one photo against the plan's monthly allowance.
+        consume_ai_photos(business, page_count)
 
         scan = MenuScan.objects.create(
             business=business,

@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
+from businesses.plans import plan_def
 
 from .models import AlertCheck
 from .serializers import AlertCheckSerializer
@@ -19,6 +20,16 @@ class AlertListView(APIView):
     def get(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
         access = require_permission(business, request.user, "alerts.view")
+
+        # Pricing step 1: alerts are off on FREE. An empty, locked answer, never an error.
+        if not plan_def(business).alerts:
+            return Response(
+                {
+                    "results": [],
+                    "counts": {**{t: 0 for t in ALERT_TYPES}, "total": 0},
+                    "locked": True,
+                }
+            )
 
         alerts = open_alerts(business, access.role)
 

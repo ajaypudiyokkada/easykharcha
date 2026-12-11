@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from businesses.creation import create_business
+from businesses.models import Business
 
 PIN = "4827"
 OWNER_PASSWORD = "Owner-Pass-123"
@@ -20,6 +21,8 @@ class TeamPinLoginTests(TestCase):
             mobile="9100000100", name="Owner", password=OWNER_PASSWORD
         )
         self.business = create_business(user=self.owner, name="Pin Cafe")
+        Business.objects.filter(pk=self.business.pk).update(plan="pro")  # Pricing step 1: team size
+        self.business.refresh_from_db()
         self.owner_client = APIClient()
         self.owner_client.force_authenticate(self.owner)
         self.anon = APIClient()

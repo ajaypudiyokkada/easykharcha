@@ -7,6 +7,10 @@ hex_colour_validator = RegexValidator(
 )
 
 
+PLAN_CHOICES = [("free", "Free"), ("growth", "Growth"), ("pro", "Pro")]
+PRICE_TIER_CHOICES = [("launch", "Launch"), ("regular", "Regular")]
+
+
 class OnboardingPath(models.TextChoices):
     QUICK = "quick", "Quick setup from menu"
     DIY = "diy", "Set up myself"
@@ -99,6 +103,13 @@ class Business(models.Model):
     onboarding_step = models.PositiveSmallIntegerField(default=1)
     # A/B test of the landing page: "a" or "b" from the ?v= the signup link carried, else blank.
     signup_variant = models.CharField(max_length=1, blank=True, default="")
+    # Pricing step 1 (businesses/plans.py). No payment yet: an admin sets these by hand; a new signup
+    # gets a three-month GROWTH trial. plan_ends_at blank = no end.
+    plan = models.CharField(max_length=10, choices=PLAN_CHOICES, default="free")
+    price_tier = models.CharField(max_length=10, choices=PRICE_TIER_CHOICES, default="launch")
+    plan_started_at = models.DateTimeField(null=True, blank=True)
+    plan_ends_at = models.DateTimeField(null=True, blank=True)
+    is_trial = models.BooleanField(default=False)
     # Step O1: which way the owner chose at the "How do you want to set up?" fork (between steps 1
     # and 2, shown only for menuScanEnabled sectors) — "" until chosen, so a reload or "Save and
     # continue later" resumes at the fork itself rather than silently picking a path.
@@ -261,3 +272,22 @@ class BusinessSettings(models.Model):
 
     def __str__(self) -> str:
         return f"Settings for {self.business_id}"
+
+
+class BusinessUsage(models.Model):
+    """What a business has used in one calendar month (its own time zone): AI photo readings, and the
+    automatic WhatsApp bills sent (the counter for later; nothing sends them yet)."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="usage")
+    month = models.DateField(help_text="First day of the month.")
+    ai_photos_used = models.PositiveIntegerField(default=0)
+    whatsapp_bills_sent = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["business", "month"], name="unique_usage_per_month")
+        ]
+        ordering = ("-month",)
+
+    def __str__(self) -> str:
+        return f"{self.business_id} {self.month:%Y-%m}"

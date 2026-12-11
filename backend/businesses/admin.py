@@ -55,8 +55,18 @@ def delete_business_and_its_data(business: Business) -> None:
 
 @admin.register(Business)
 class BusinessAdmin(admin.ModelAdmin):
-    list_display = ("name", "business_type", "city", "signup_variant", "created_by", "created_at")
-    list_filter = ("business_type", "signup_variant")
+    list_display = (
+        "name",
+        "business_type",
+        "city",
+        "plan",
+        "is_trial",
+        "plan_ends_at",
+        "signup_variant",
+        "created_by",
+        "created_at",
+    )
+    list_filter = ("plan", "is_trial", "price_tier", "business_type", "signup_variant")
     search_fields = ("name", "city", "created_by__mobile", "created_by__name")
     readonly_fields = ("created_at",)
     actions = ["delete_business_and_data"]

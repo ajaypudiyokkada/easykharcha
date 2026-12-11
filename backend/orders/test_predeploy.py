@@ -30,6 +30,8 @@ class Base(TestCase):
             mobile="9100000001", name="Owner", password="x-Pass-1"
         )
         self.business = create_business(user=self.owner, name="Pre Cafe", business_type="cafe")
+        Business.objects.filter(pk=self.business.pk).update(plan="pro")  # Pricing step 1
+        self.business.refresh_from_db()
         self.bid = self.business.id
         self.tea = SellItem.objects.create(
             business=self.business, name="Tea", selling_price=Decimal("100"), created_by=self.owner

@@ -13,6 +13,7 @@ from audit.log import jsonable, log_action
 from businesses.access import owner_access_or_403
 from businesses.models import Business
 from businesses.permissions import access_or_403, permissions_for, require_permission
+from businesses.plans import check_recipe_room
 from counts.gap import unit_cost_for
 from counts.models import CountLine, CountLineState
 from purchases.models import Purchase, PurchaseLine
@@ -531,6 +532,7 @@ class SellItemListView(APIView):
         if business.sell_items.filter(name__iexact=data["name"]).exists():
             raise ValidationError({"name": "An item with this name already exists."})
         check_short_code_free(business, data["short_code"])
+        check_recipe_room(business)  # Pricing step 1: a new recipe needs room under the plan
 
         ingredient_rows = _resolve_ingredient_rows(
             data.pop("ingredients"), _linkable_stock_items(business)
@@ -657,6 +659,10 @@ class SellItemDetailView(APIView):
 
         # Editing a dish goes through the same form as creating one — present at all means "save
         # this recipe", so it fully replaces that kind's rows and re-confirms, same as create.
+        if (
+            "ingredients" in data or "bases" in data
+        ) and item.recipe_status != RecipeStatus.CONFIRMED:
+            check_recipe_room(business)  # a dish getting its first recipe counts as a new one
         ingredient_rows = None
         if "ingredients" in data:
             ingredient_rows = _resolve_ingredient_rows(

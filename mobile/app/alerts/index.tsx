@@ -9,6 +9,7 @@ import { strings } from '../../src/strings';
 import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
   AppShell,
+  Banner,
   Body,
   EmptyState,
   Heading,
@@ -107,6 +108,7 @@ export default function Alerts() {
       <Screen maxWidth={HOME_CONTENT_WIDTH}>
         <Heading level={1}>{s.title}</Heading>
         <Small style={styles.subtitle}>{s.subtitle}</Small>
+        {data?.locked ? <Banner kind="info">{strings.plan.alertsLocked}</Banner> : null}
 
         <View style={styles.filterRow}>
           {FILTERS.map((item) => {

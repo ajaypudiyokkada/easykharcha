@@ -104,6 +104,7 @@ export default function OrdersKitchenSettings() {
   }
 
   const businessId = business.id;
+  const kitchenLocked = !business.plan.limits.kitchen;
 
   function validate(): FieldErrors {
     const next: FieldErrors = {};
@@ -169,6 +170,7 @@ export default function OrdersKitchenSettings() {
           {saveError ? <Banner kind="error">{saveError}</Banner> : null}
           {saved ? <Banner kind="success">{s.saved}</Banner> : null}
 
+          {kitchenLocked ? <Banner kind="info">{strings.plan.kitchenLocked}</Banner> : null}
           <Toggle
             value={kitchenOn}
             onChange={(value) => {
@@ -177,6 +179,7 @@ export default function OrdersKitchenSettings() {
             }}
             title={s.kitchenTitle}
             helpText={s.kitchenHelp}
+            disabled={kitchenLocked && !kitchenOn}
           />
           {dependent ? <Small style={styles.muted}>{s.dependsNote}</Small> : null}
 
