@@ -1231,3 +1231,6 @@ Policy text in `docs/legal/privacy-policy.md`; `npm run build:privacy` builds `l
 
 ## A/B step 1: landing variant B
 New landing page in `landing/b/` (served at /b/, review only, nobody sent there). Its Start free goes to /signup?v=b, Log in to /login. The current page (A) now sends Start free to /signup?v=a. Google Fonts link kept on B until the self-hosted fonts land.
+
+## A/B step 2: split and signup variant
+Landing nginx splits "/" 50/50 (A=landing/index.html, B=landing/b) behind `AB_SPLIT` (ships `off`); signup stores `Business.signup_variant`; `deploy/ab_report.sh` reports. See `docs/ops/ab-test.md`. Not run against real nginx here.

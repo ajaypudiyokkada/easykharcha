@@ -108,6 +108,10 @@ services:
       context: ./landing
       args:
         APP_URL: https://app.easykharcha.com
+    environment:
+      # The A/B kill switch (docs/ops/ab-test.md): "on" splits 50/50 between A and B, "off" sends
+      # everyone to A.
+      AB_SPLIT: "${AB_SPLIT:-off}"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]

@@ -29,6 +29,8 @@ export type SignupPayload = {
   utm_source?: string;
   utm_medium?: string;
   utm_campaign?: string;
+  /** Landing A/B variant, "a" or "b" (blank when the link carried none). */
+  signup_variant?: string;
   /** Honeypot — a real caller never sets this. See app/signup.tsx. */
   website?: string;
 };

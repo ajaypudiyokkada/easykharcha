@@ -46,9 +46,17 @@ class SignupSerializer(serializers.Serializer):
     utm_campaign = serializers.CharField(
         max_length=120, required=False, allow_blank=True, default=""
     )
+    # A/B test of the landing page: only "a" or "b" is kept, anything else becomes blank.
+    signup_variant = serializers.CharField(
+        max_length=20, required=False, allow_blank=True, default=""
+    )
     # Honeypot — hidden on the real form, so only a bot fills it in. The view checks this field
     # before anything else and short-circuits to a fake success; it is never saved anywhere.
     website = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate_signup_variant(self, value: str) -> str:
+        value = value.strip().lower()
+        return value if value in ("a", "b") else ""
 
     def validate_consent(self, value: bool) -> bool:
         if not value:

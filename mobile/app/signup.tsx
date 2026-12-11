@@ -34,6 +34,12 @@ function paramString(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
 }
 
+/** The landing A/B variant the link carried (?v=a or ?v=b); anything else is sent as blank. */
+function landingVariant(value: string): string {
+  const v = value.trim().toLowerCase();
+  return v === 'a' || v === 'b' ? v : '';
+}
+
 type FieldErrors = {
   name?: string;
   businessName?: string;
@@ -51,6 +57,7 @@ export default function Signup() {
     utm_source?: string;
     utm_medium?: string;
     utm_campaign?: string;
+    v?: string;
   }>();
 
   const [name, setName] = useState('');
@@ -122,6 +129,7 @@ export default function Signup() {
         utm_source: paramString(params.utm_source),
         utm_medium: paramString(params.utm_medium),
         utm_campaign: paramString(params.utm_campaign),
+        signup_variant: landingVariant(paramString(params.v)),
         website,
       });
       router.replace({ pathname: '/login', params: { mobile, banner: 'created' } });
