@@ -5,7 +5,7 @@ Read-only, from the code (each screen's page wrapper, widths, sticky bar and bre
 | Screen | Result | Reason |
 | --- | --- | --- |
 | New order (`orders/new`) | fix needed | Already desktop-aware (1280 wide, sticky bar) but the page still scrolls as a whole; tiles and the order panel should each scroll on their own (desktop 2, 6) |
-| Take payment (payment card in New order / Create invoice) | fixed (L2) | Amount and Who paid sit two per row and the two buttons wrap to their own rows in the desktop side panels (`twoPerRow`); the phone card is unchanged |
+| Take payment (payment card in New order / Create invoice) | fixed (L2, L2b) | New order's Take payment screen sits in the side-menu shell; from content 760: order and customer left, totals, payment lines and the main button pinned right, no page scroll; payment card `twoPerRow` in side panels; phone unchanged |
 | Create invoice (`invoices/new`) | fixed (L2) | Desktop (content 760+): customer and items left, totals, payment and Review / Cancel pinned right, no page scroll; phone is unchanged (its sticky Save is still open) |
 | Invoice detail (`invoices/[id]`) | pass (fixed in L1) | Two panels on desktop, sticky actions on phone, status chip once |
 | Recent invoices (`invoices/index`) | fixed (L2) | Desktop: filters in one row, the list fills the height and scrolls in its panel, rows in a multi-column grid; phone is unchanged. Opening a row in a side panel is not done |

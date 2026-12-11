@@ -637,3 +637,4 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
 - F-a/b/c: `invoices/PaymentLines.tsx` + `splitPayment.ts` (`lineExtraAsTip`), `src/countStatus.ts` + `app/home.tsx` (`countRowInfo`), `app/orders/new.tsx` (AppShell on desktop), `scripts/check_count_status.mjs`.
 - L2: `src/orders/orderLayout.ts` (breakpoints), `src/orders/ItemTiles.tsx` (`layout`), `app/orders/new.tsx`, `scripts/check_order_layout.mjs`.
 - L2 batch 1: `orders/orderLayout.ts` (`WORK_TWO_PANEL_MIN`), `invoices/new.tsx`, `invoices/index.tsx`, `invoices/[id].tsx`, `home.tsx` (`homeWide`), `ui/Screen.tsx` (`fit` explicit), `PaymentLines.tsx` (`twoPerRow`).
+- L2b: `app/orders/new.tsx` (payment stage `payTwoPanel`), `invoices/useKitchenOn.ts` (`lastKnown`).
