@@ -15,7 +15,6 @@ import { FoodMark } from '../orders/FoodMark';
 import type { FoodType } from '../api/stock';
 import { defaultEntryUnit, QuantityInput } from './QuantityInput';
 import { emptyStockItemDraft, StockItemForm, type StockItemDraft } from './StockItemForm';
-import { stockGroupChoices } from './unitGuess';
 import { UnitPicker } from './UnitPicker';
 
 const sd = strings.dishForm;
