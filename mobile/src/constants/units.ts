@@ -17,6 +17,18 @@ export const UNITS = [
   { value: 'bag', label: 'bag' },
   { value: 'tray', label: 'tray' },
   { value: 'bottle', label: 'bottle' },
+  { value: 'can', label: 'can' },
+  { value: 'packet', label: 'packet' },
 ] as const;
 
 export type UnitValue = (typeof UNITS)[number]['value'];
+
+/** Setup UX step 1: the short list a new item's unit is picked from — three kinds, a few labels
+ * each. Every other `UNITS` label still works for an item that already uses it. */
+export const PICKER_UNITS = {
+  count: ['piece', 'can', 'bottle', 'packet', 'box'],
+  weight: ['kg', 'g'],
+  volume: ['L', 'ml'],
+} as const;
+
+export type PickerFamily = keyof typeof PICKER_UNITS;

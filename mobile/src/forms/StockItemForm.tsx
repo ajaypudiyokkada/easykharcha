@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, View, type TextInput } from 'react-native';
 
 import type { StockItem } from '../api/stock';
-import { UNITS, type UnitValue } from '../constants/units';
+import type { UnitValue } from '../constants/units';
 import {
   LOW_STOCK_CATEGORIES,
   LOW_STOCK_CATEGORY_DEFAULT_DAYS,
@@ -12,6 +12,8 @@ import { sectorCopyFor } from '../sectorCopy';
 import { strings } from '../strings';
 import { baseUnitFor, convertEntryQuantity, displayQuantity, unitFamily } from '../units';
 import { QuantityInput } from './QuantityInput';
+import { guessStockGroup, guessUnit, stockGroupChoices } from './unitGuess';
+import { UnitPicker } from './UnitPicker';
 import { Banner, Small, TextField, Toggle } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
@@ -159,62 +161,38 @@ export function StockItemForm({
   thresholdsOnly,
 }: Props) {
   const cfg = sectorCopyFor(businessType);
-  const [showMoreUnits, setShowMoreUnits] = useState(
-    () => !!value.unit && !cfg.allowedUnits.includes(value.unit),
-  );
+  // A guess from the name only fills what the owner hasn't chosen themselves (new items only).
+  const unitTouched = useRef(false);
+  const autoGroup = useRef('');
   const [showMoreOptions, setShowMoreOptions] = useState(() => cfg.goesOffDefault || value.goesOff);
 
-  const groupSuggestions =
-    existingGroups && existingGroups.length > 0 ? existingGroups : cfg.stockGroupSuggestions;
-  const primaryUnits = UNITS.filter((unit) => cfg.allowedUnits.includes(unit.value));
-  const moreUnits = UNITS.filter((unit) => !cfg.allowedUnits.includes(unit.value));
+  const groupSuggestions = stockGroupChoices(existingGroups);
 
-  function unitChip(unit: (typeof UNITS)[number]) {
-    const selected = value.unit === unit.value;
-    return (
-      <Pressable
-        key={unit.value}
-        accessibilityRole="radio"
-        accessibilityState={{ checked: selected }}
-        onPress={() => onChange({ unit: unit.value })}
-        style={[styles.unitChip, selected ? styles.unitChipSelected : null]}
-      >
-        <Small style={selected ? styles.unitChipTextSelected : styles.unitChipText}>
-          {unit.label}
-        </Small>
-      </Pressable>
-    );
+  function handleChange(patch: Partial<StockItemDraft>) {
+    const next = { ...patch };
+    if (!showActive && 'name' in patch) {
+      const name = patch.name ?? '';
+      if (!unitTouched.current) {
+        const unit = guessUnit(name, value.group);
+        if (unit) next.unit = unit;
+      }
+      if (!value.group.trim() || value.group === autoGroup.current) {
+        const group = guessStockGroup(name);
+        autoGroup.current = group;
+        next.group = group;
+      }
+    }
+    onChange(next);
   }
 
-  /** Groups a row of unit chips into Weight/Volume/Count sections (src/units.ts's families) so the
-   * picker reads as "what kind of thing is this" first, "which label exactly" second — without
-   * dropping any unit from the row it's given (sectorCopy.json's lists plus the "More units"
-   * fallback already guarantee every Unit choice is reachable). */
-  function unitFamilyGroups(units: (typeof UNITS)[number][]) {
-    return (['weight', 'volume', 'count'] as const)
-      .map((family) => ({
-        family,
-        units: units.filter((unit) => unitFamily(unit.value) === family),
-      }))
-      .filter((group) => group.units.length > 0);
-  }
-
-  function unitFamilyRows(units: (typeof UNITS)[number][]) {
-    return unitFamilyGroups(units).map((group) => (
-      <View key={group.family} style={styles.unitFamilyBlock}>
-        <Small style={styles.unitFamilyLabel}>{s3.unitFamilyLabels[group.family]}</Small>
-        <View style={styles.unitRow}>{group.units.map(unitChip)}</View>
-      </View>
-    ));
-  }
-
-  // Weight/volume items (g/ml base, kg/L/tonne entry aliases) and a count item whose own unit is
-  // "bottle" (a pack of pieces with a known size, Decision 5 — U1b-1 report) can set a pack size;
-  // any other count label (piece, dozen, box, ...) has no meaningful "1 pack = N" to ask for.
-  const canSetPackSize =
-    !!value.unit && (unitFamily(value.unit) !== 'count' || value.unit === 'bottle');
-  const packSizeUnit =
-    value.unit && unitFamily(value.unit) !== 'count' ? baseUnitFor(value.unit) : 'ml';
+  // Setup UX step 1: "1 pack = how many ..." is asked for count units only, in the item's own unit
+  // (a bottle's pack size is display-only, so it isn't asked either). A weight/volume item that
+  // already has a pack size keeps its field, in its stored base unit, so nothing is lost on edit.
+  const isCount = !!value.unit && unitFamily(value.unit) === 'count' && value.unit !== 'bottle';
+  const hasLegacyPack =
+    !!value.unit && unitFamily(value.unit) !== 'count' && !!value.packSizeBaseQty.trim();
+  const canSetPackSize = isCount || hasLegacyPack;
+  const packSizeUnit = hasLegacyPack ? baseUnitFor(value.unit) : value.unit;
 
   const thresholdStockItem = {
     unit: value.unit || 'g',
@@ -285,26 +263,21 @@ export function StockItemForm({
         ref={nameFieldRef}
         label={s3.nameLabel}
         value={value.name}
-        onChangeText={(name) => onChange({ name })}
+        onChangeText={(name) => handleChange({ name })}
         placeholder={cfg.stockNamePlaceholder}
         maxLength={120}
         error={errors?.name}
       />
 
       <View style={styles.field}>
-        <Small style={styles.unitLabel}>{s3.unitLabel}</Small>
-        {unitFamilyRows(primaryUnits)}
-        {moreUnits.length > 0 ? (
-          <>
-            {showMoreUnits ? unitFamilyRows(moreUnits) : null}
-            <Pressable accessibilityRole="button" onPress={() => setShowMoreUnits((s) => !s)}>
-              <Small style={styles.disclosureText}>
-                {showMoreUnits ? s3.fewerUnits : s3.moreUnits}
-              </Small>
-            </Pressable>
-          </>
-        ) : null}
-        {errors?.unit ? <Small style={styles.errorText}>{errors.unit}</Small> : null}
+        <UnitPicker
+          value={value.unit}
+          onChange={(unit) => {
+            unitTouched.current = true;
+            onChange({ unit });
+          }}
+          error={errors?.unit}
+        />
         {unitLocked ? (
           <View style={styles.lockBanner}>
             <Banner kind="info">{unitLockedText ?? s3.unitLockedMessage}</Banner>
@@ -314,7 +287,7 @@ export function StockItemForm({
 
       {!minimal && canSetPackSize ? (
         <TextField
-          label={s3.packSizeLabel(packSizeUnit)}
+          label={s3.packSizeLabel(isCount ? strings.addItem.plural(packSizeUnit) : packSizeUnit)}
           value={value.packSizeBaseQty}
           onChangeText={(packSizeBaseQty) => onChange({ packSizeBaseQty })}
           placeholder={s3.packSizePlaceholder}
@@ -436,6 +409,8 @@ export function StockItemForm({
 
 const styles = StyleSheet.create({
   field: {
+    minWidth: 0,
+    maxWidth: '100%',
     gap: spacing.sm,
   },
   unitLabel: {

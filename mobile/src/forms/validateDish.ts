@@ -13,6 +13,30 @@ const MAX_INGREDIENT_QTY = 100000;
  * sheets, and by Step 22a2's onboarding dish form. Mirrors validateStockItem.ts's split:
  * client-side first for a fast, friendly message; the server re-checks everything regardless.
  */
+/** The "sell as bought" version: name and price as for a dish, then the unit (unless linked to an
+ * existing stock item), an optional pack size and an optional buying price. */
+export function validateBoughtDraft(
+  draft: DishDraft,
+  existingItems: { name: string }[],
+): DishFieldErrors {
+  const errors = validateDishDraft(draft, existingItems, true);
+  delete errors.ingredients;
+  delete errors.rows;
+  if (draft.linkStockItemId === null && !draft.unit)
+    errors.unit = strings.addItem.errors.unitRequired;
+  const pack = draft.packSize.trim();
+  if (pack) {
+    const value = parseDecimalInput(pack);
+    if (value === null || value <= 0) errors.packSize = strings.addItem.errors.packSizeInvalid;
+  }
+  const buying = draft.buyingPrice.trim();
+  if (buying) {
+    const value = parseDecimalInput(buying);
+    if (value === null || value < 0) errors.buyingPrice = strings.addItem.errors.buyingPriceInvalid;
+  }
+  return errors;
+}
+
 export function validateDishDraft(
   draft: DishDraft,
   existingItems: { name: string }[],

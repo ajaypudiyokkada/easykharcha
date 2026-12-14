@@ -8,6 +8,7 @@ from .models import (
     Base,
     BaseIngredient,
     FoodType,
+    ItemKind,
     LowStockCategory,
     SellItem,
     SellItemBase,
@@ -333,6 +334,31 @@ def _validate_base_rows(rows: list[dict]) -> list[dict]:
     return rows
 
 
+class BoughtStockSerializer(serializers.Serializer):
+    """The stock side of a "sell as bought" item: link an existing stock item (`stock_item`) or
+    describe the one to create (`unit`, optional pack size and buying price per unit)."""
+
+    stock_item = serializers.IntegerField(required=False, allow_null=True)
+    unit = serializers.ChoiceField(choices=Unit.choices, required=False)
+    pack_size_base_qty = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=3,
+        required=False,
+        allow_null=True,
+        min_value=MIN_POSITIVE_PACK_SIZE,
+    )
+    usual_price = serializers.DecimalField(
+        max_digits=12, decimal_places=4, required=False, allow_null=True, min_value=ZERO
+    )
+
+    def validate(self, attrs: dict) -> dict:
+        if not attrs.get("stock_item") and not attrs.get("unit"):
+            raise serializers.ValidationError({"unit": "Choose the unit this is sold in."})
+        if attrs.get("unit"):
+            _resolve_unit_and_family(attrs)
+        return attrs
+
+
 class SellItemCreateSerializer(serializers.Serializer):
     """POST sell-items/ — the manual dish form's single-item create, with its full recipe (Step
     22a; Step 42b1c1 added `bases`). The view resolves `ingredients[].stock_item`/`bases[].base`
@@ -351,6 +377,12 @@ class SellItemCreateSerializer(serializers.Serializer):
     )
     ingredients = IngredientRowSerializer(many=True, required=False, default=list)
     bases = BaseUsageRowSerializer(many=True, required=False, default=list)
+    # Setup UX step 1: "made" (a dish; ingredients optional, saved as "Recipe needed" when none) or
+    # "bought" (sold as bought; `bought` says which stock item it is 1:1 with).
+    item_kind = serializers.ChoiceField(
+        choices=ItemKind.choices, required=False, default=ItemKind.MADE
+    )
+    bought = BoughtStockSerializer(required=False)
 
     def validate_name(self, value: str) -> str:
         value = value.strip()
@@ -374,10 +406,13 @@ class SellItemCreateSerializer(serializers.Serializer):
         return _validate_base_rows(value)
 
     def validate(self, attrs: dict) -> dict:
-        if not attrs.get("ingredients") and not attrs.get("bases"):
-            raise serializers.ValidationError(
-                {"ingredients": "Add at least one ingredient or a base."}
-            )
+        if attrs["item_kind"] == ItemKind.BOUGHT:
+            if not attrs.get("bought"):
+                raise serializers.ValidationError({"bought": "Choose the unit this is sold in."})
+            attrs["ingredients"] = []
+            attrs["bases"] = []
+        else:
+            attrs.pop("bought", None)
         return attrs
 
 
@@ -494,6 +529,7 @@ class SellItemSerializer(serializers.ModelSerializer):
             "selling_price",
             "portion_label",
             "recipe_status",
+            "item_kind",
             "ingredients",
             "bases",
             "group",

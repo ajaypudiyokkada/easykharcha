@@ -32,6 +32,8 @@ type Props = {
   stockItem: UnitStockItem;
   error?: string;
   missingPackSizeHint?: string;
+  /** Shows the unit beside the label when there is only one to pick ("Amount (can)"). */
+  showUnitInLabel?: boolean;
 };
 
 /**
@@ -50,6 +52,7 @@ export function QuantityInput({
   stockItem,
   error,
   missingPackSizeHint,
+  showUnitInLabel,
 }: Props) {
   const units = Object.keys(entryUnitsFor(stockItem)).sort();
   const selected = entryUnit || stockItem.unit;
@@ -61,7 +64,7 @@ export function QuantityInput({
   return (
     <View style={styles.wrap}>
       <TextField
-        label={label}
+        label={showUnitInLabel && units.length <= 1 ? `${label} (${selected})` : label}
         value={quantity}
         onChangeText={onQuantityChange}
         keyboardType="decimal-pad"

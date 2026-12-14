@@ -247,7 +247,8 @@ export const strings = {
     firstCountBody: 'Count what you can — the rest can wait.',
     lowStockTitle: (n: number) => `${n} ${n === 1 ? 'item is' : 'items are'} running low`,
     lowStockBody: 'See the shopping list.',
-    recipeCoverageTitle: (pct: string) => `Recipes cover ${pct}% of your sales`,
+    recipeCoverageTitle: (pct: string) =>
+      `Recipes cover ${Number.isFinite(Number(pct)) ? Math.round(Number(pct)) : pct}% of your sales`,
     recipeCoverageBody: 'See the top dishes that still need a recipe.',
   },
   buy: {
@@ -1916,7 +1917,7 @@ export const strings = {
         volume: 'Volume',
         count: 'Count',
       } as Record<string, string>,
-      packSizeLabel: (baseUnit: string) => `1 pack = how many ${baseUnit}`,
+      packSizeLabel: (unit: string) => `1 pack = how many ${unit}`,
       packSizePlaceholder: 'e.g. 500',
       unitLockedMessage: "This item has history, so its unit can't be changed.",
       priceLabel: 'Usual price per unit (optional)',
@@ -2079,8 +2080,8 @@ export const strings = {
     rawEquivalentNote: (lines: string) =>
       `This dish also uses about ${lines} through its batch recipes.`,
     activeToggle: 'Active',
-    addDish: (label: string) => `Add ${label}`,
-    addSheetTitle: 'Add a dish',
+    addDish: (_label: string) => 'Add item',
+    addSheetTitle: 'Add item',
     editSheetTitle: 'Edit dish',
     save: 'Save dish',
     savedToast: 'Dish saved',
@@ -2103,6 +2104,38 @@ export const strings = {
       network: "Can't reach EasyKharcha. Check your internet and try again.",
       generic: 'Something went wrong. Please try again.',
     },
+  },
+  /** Setup UX step 1: the one "Add item" sheet — sold as bought, or made from ingredients. */
+  addItem: {
+    sheetTitle: 'Add item',
+    howTitle: 'How do you sell it?',
+    boughtTitle: 'Sell as bought',
+    boughtHint: 'Coke, water, chips. You buy it and sell it as it is.',
+    madeTitle: 'We make it',
+    madeHint: 'A dish made from ingredients.',
+    changeKind: 'Change',
+    boughtBanner: 'No ingredients needed. One sold uses one in stock.',
+    unitHeading: 'What do you count it in?',
+    packsToggle: 'Bought in packs?',
+    packSizeLabel: (unit: string) => `1 pack = how many ${unit}`,
+    packSizePlaceholder: 'e.g. 24',
+    buyingPriceLabel: (unit: string) => `Buying price per ${unit} (optional)`,
+    linkTitle: (name: string) => `You already have ${name} in stock.`,
+    linkUse: 'Use that stock item',
+    linkUsed: 'Linked to your existing stock item.',
+    linkUnlink: 'Make a new one instead',
+    recipeOptionalHint:
+      'You can add ingredients now or later. Without them the item shows Recipe needed.',
+    errors: {
+      unitRequired: 'Choose how you count it.',
+      packSizeInvalid: 'Enter how many are in one pack, like 24.',
+      buyingPriceInvalid: 'Enter a valid price, like 32.50.',
+      nameTaken: 'A stock item with this name already exists. Use it, or change the name.',
+    },
+    plural: (unit: string) =>
+      ({ piece: 'pieces', box: 'boxes', can: 'cans', bottle: 'bottles', packet: 'packets' })[
+        unit
+      ] ?? unit,
   },
   /** Step C2a: the menu-scan flow (source photo/PDF upload, analyzing, review, done) — reached from
    * onboarding's "What you sell" step and Settings' "What you sell" screen. `noun` throughout is the
@@ -2162,7 +2195,7 @@ export const strings = {
       selectAll: 'Select all',
       renameSection: 'Rename section',
       sectionNameLabel: 'Section name',
-      addDish: (label: string) => `Add a ${label}`,
+      addDish: (_label: string) => 'Add item',
       remove: 'Remove',
       untitledSection: 'Menu',
       untitledDish: 'Untitled item',
@@ -2420,9 +2453,9 @@ export const strings = {
       addItem: (label: string) => `Add ${label}`,
       addedToast: 'Added',
       empty: 'No items sold yet',
-      needsIngredientsBadge: 'Needs ingredients',
+      needsIngredientsBadge: 'Recipe needed',
       estimateConfirmBadge: 'Estimate - confirm',
-      needsIngredientsFilter: 'Needs ingredients',
+      needsIngredientsFilter: 'Recipe needed',
       clearFilter: 'Clear',
       errors: {
         nameRequired: 'Enter a name.',

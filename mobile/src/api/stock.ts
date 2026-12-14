@@ -86,6 +86,8 @@ export type SellItem = {
    * creates this yet) or `confirmed` (the manual dish form saved it with >=1 ingredient or base).
    * Gap maths, Count review, Alerts and Reports only trust `confirmed` dishes. */
   recipe_status: RecipeStatus;
+  /** `made` is a dish with ingredients; `bought` is sold as bought, 1:1 with a stock item. */
+  item_kind: 'made' | 'bought';
   ingredients: SellItemIngredient[];
   /** Step 42b1c1: batch recipes ("bases") this dish uses, alongside its raw ingredients. */
   bases: SellItemBaseLink[];
