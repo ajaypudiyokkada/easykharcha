@@ -17,6 +17,7 @@ from ai import limits
 from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
+from businesses.plans import consume_ai_photos
 from counts.serializers import StockCountSerializer
 from invoices.images import ImageTooLarge, InvalidImage, absolute_path, delete_file, store_image
 from invoices.models import StoredImageKind
@@ -156,6 +157,8 @@ class StockCountImportCreateView(APIView):
                 finished_at=timezone.now(),
             )
             return Response(_payload(imp, request.user), status=202)
+        # Pricing step 1: one sheet read is one photo against the plan's monthly allowance.
+        consume_ai_photos(business, 1)
         try:
             stored = store_image(
                 business=business,

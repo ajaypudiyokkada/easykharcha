@@ -642,3 +642,4 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
 - A/B: `landing/b/` (variant B, `index.html` + `img/`), `landing/index.html` (`SIGNUP_URL` ?v=a), `landing/Dockerfile` (copies b/), `scripts/lib/landing_server.mjs` (/b/).
 - A/B step 2: `landing/default.conf.template` (split, log, noindex), `docker-compose.prod.yml` (`AB_SPLIT`), `accounts/` + `businesses/` (`signup_variant`), `businesses/management/commands/signup_variants.py`, `deploy/ab_report.sh`.
 - Add item: mobile/src/screens/SellItemSheet.tsx (choice + save), forms/DishRecipeForm.tsx (mode made|bought), forms/UnitPicker.tsx, forms/unitGuess.ts (unit/group guesses, shared stock groups); backend stock/views.py `_stock_item_for_bought`, tests stock/test_sell_as_bought.py.
+- Pricing 1: `backend/businesses/plans.py` (plans, limits, trial), `BusinessUsage`, `expire_trials` + `ai_cost_report` commands, `mobile/app/settings/plan.tsx`.

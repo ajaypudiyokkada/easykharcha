@@ -1235,3 +1235,6 @@ New landing page in `landing/b/` (served at /b/, review only, nobody sent there)
 ## A/B step 2: split and signup variant
 Landing nginx splits "/" 50/50 (A=landing/index.html, B=landing/b) behind `AB_SPLIT` (ships `off`); signup stores `Business.signup_variant`; `deploy/ab_report.sh` reports. See `docs/ops/ab-test.md`. Not run against real nginx here.
 - Setup UX 1: one Add item sheet (sell as bought / we make it), Count/Weight/Volume unit picker, optional recipes ("Recipe needed"), can/packet units, form error scroll. Backend: SellItem.item_kind (migration stock 0014). No browser pass.
+
+## Pricing step 1: plans and limits
+FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields + monthly usage; new signups get a 3-month GROWTH trial that drops to FREE. Gates: AI photos, team, recipes, alerts, reports range, Kitchen. Settings > Your plan. No payment.

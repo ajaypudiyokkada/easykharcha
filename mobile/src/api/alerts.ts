@@ -29,4 +29,6 @@ export type AlertCounts = Record<AlertType, number> & { total: number };
 export type AlertListResponse = {
   results: Alert[];
   counts: AlertCounts;
+  /** Pricing step 1: true on a plan without alerts (the list is then empty). */
+  locked?: boolean;
 };
