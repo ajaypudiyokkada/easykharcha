@@ -76,6 +76,9 @@ class StockItem(models.Model):
     # history (Decision 3, U1b-1 report): every past row is already stored in the base unit, never
     # in packs, so correcting a pack's real-world size can't rescale anything already recorded.
     pack_size_base_qty = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True)
+    # Setup UX step 2: what a pack of this item is called (crate, box, case, carton, pack). Only the
+    # name the app shows and defaults to; the size is `pack_size_base_qty`.
+    pack_name = models.CharField(max_length=10, default="pack")
     # Step U1b-1: widened 2dp->4dp, max_digits 10->12 (Decision 1) — this is a price *per base
     # unit* (g/ml/piece) now, not per kg/L/piece, so 2dp alone would floor a cheap-per-kg item
     # (e.g. ₹0.05/kg flour) straight to ₹0.00/g. Still displayed to the owner per kg/L (x1000),

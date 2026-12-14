@@ -7,6 +7,8 @@ export type StockItem = {
   unit_family: string;
   /** "1 packet = N base units" — null until the owner sets it once. Never locked by history. */
   pack_size_base_qty: string | null;
+  /** What a pack of this item is called: crate, box, case, carton or pack. */
+  pack_name: string;
   /** True once this item has any purchase/count/wastage/sale history — `unit`/`unit_family` can't
    * be changed to a different family any more (the server rejects it regardless). */
   unit_locked: boolean;

@@ -515,6 +515,7 @@ def _stock_item_for_bought(business, user, data: dict, bought: dict) -> StockIte
         unit=bought["unit"],
         unit_family=bought["unit_family"],
         pack_size_base_qty=bought.get("pack_size_base_qty"),
+        pack_name=bought.get("pack_name", "pack"),
         usual_price=bought.get("usual_price"),
         group=_canonical_group(seen, data.get("group", "")),
         low_stock_category=default_category_for(False),

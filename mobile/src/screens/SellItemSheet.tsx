@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { Base } from '../api/bases';
@@ -15,6 +15,7 @@ import {
   type DishDraft,
 } from '../forms/DishRecipeForm';
 import type { StockItemDraft } from '../forms/StockItemForm';
+import { guessUnit } from '../forms/unitGuess';
 import { validateBoughtDraft, validateDishDraft } from '../forms/validateDish';
 import { strings } from '../strings';
 import { spacing } from '../theme/tokens';
@@ -73,6 +74,8 @@ export function SellItemSheet({
   const [saving, setSaving] = useState(false);
   // Creating starts with "How do you sell it?"; editing keeps the item's own kind.
   const [kind, setKind] = useState<'made' | 'bought' | null>(null);
+  // The unit is guessed from the name until the owner picks one themselves.
+  const unitTouched = useRef(false);
 
   const existingGroups = [...new Set(existingItems.map((item) => item.group).filter(Boolean))];
   const stockItemsById = useMemo(() => {
@@ -92,6 +95,7 @@ export function SellItemSheet({
     setShortCodeError(undefined);
     setDraft(editingItem ? dishToDraft(editingItem) : EMPTY_DISH_DRAFT);
     setKind(editingItem ? (editingItem.item_kind ?? 'made') : null);
+    unitTouched.current = false;
     setErrors({});
     setFormError(null);
   }, [visible, editingItem]);
@@ -196,7 +200,10 @@ export function SellItemSheet({
                 : {
                     unit: draft.unit,
                     ...(draft.packSize.trim()
-                      ? { pack_size_base_qty: draft.packSize.trim().replace(',', '.') }
+                      ? {
+                          pack_size_base_qty: draft.packSize.trim().replace(',', '.'),
+                          pack_name: draft.packName,
+                        }
                       : {}),
                     ...(draft.buyingPrice.trim()
                       ? { usual_price: draft.buyingPrice.trim().replace(',', '.') }
@@ -282,7 +289,15 @@ export function SellItemSheet({
             value={draft}
             onChange={(patch) => {
               if ('shortCode' in patch) setShortCodeError(undefined);
-              setDraft((current) => ({ ...current, ...patch }));
+              if ('unit' in patch) unitTouched.current = true;
+              setDraft((current) => {
+                const next = { ...current, ...patch };
+                if (kind === 'bought' && !editingItem && !unitTouched.current && 'name' in patch) {
+                  const guess = guessUnit(next.name, next.group);
+                  if (guess) next.unit = guess;
+                }
+                return next;
+              });
             }}
             errors={{ ...errors, shortCode: shortCodeError }}
             businessType={business?.business_type ?? ''}

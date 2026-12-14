@@ -15,6 +15,7 @@ import { FoodMark } from '../orders/FoodMark';
 import type { FoodType } from '../api/stock';
 import { defaultEntryUnit, QuantityInput } from './QuantityInput';
 import { emptyStockItemDraft, StockItemForm, type StockItemDraft } from './StockItemForm';
+import { PackSizeField } from './PackSizeField';
 import { UnitPicker } from './UnitPicker';
 
 const sd = strings.dishForm;
@@ -59,6 +60,8 @@ export type DishDraft = {
   unit: UnitValue | '';
   /** Pieces in one pack ("1 pack = 24 pieces"); blank when not bought in packs. */
   packSize: string;
+  /** crate, box, case, carton or pack. */
+  packName: string;
   buyingPrice: string;
   /** An existing stock item to link to instead of creating a new one. */
   linkStockItemId: number | null;
@@ -77,6 +80,7 @@ export const EMPTY_DISH_DRAFT: DishDraft = {
   itemKind: 'made',
   unit: 'piece',
   packSize: '',
+  packName: 'crate',
   buyingPrice: '',
   linkStockItemId: null,
 };
@@ -110,6 +114,7 @@ export function dishToDraft(item: SellItem): DishDraft {
     itemKind: item.item_kind ?? 'made',
     unit: 'piece',
     packSize: '',
+    packName: 'crate',
     buyingPrice: '',
     linkStockItemId: null,
     // Every saved ingredient — whether typed by hand, imported from a menu, or AI-estimated — is
@@ -248,7 +253,7 @@ export function DishRecipeForm({
 }: Props) {
   const cfg = sectorCopyFor(businessType);
   const bought = mode === 'bought';
-  const isCountUnit = !!value.unit && unitFamily(value.unit) === 'count' && value.unit !== 'bottle';
+  const isCountUnit = !!value.unit && unitFamily(value.unit) === 'count';
   const [packsOn, setPacksOn] = useState(() => value.packSize.trim() !== '');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -373,7 +378,7 @@ export function DishRecipeForm({
         label={sd.nameLabel}
         value={value.name}
         onChangeText={(name) => onChange({ name })}
-        placeholder={cfg.sellNamePlaceholder}
+        placeholder={bought ? ai.boughtNamePlaceholder : cfg.sellNamePlaceholder}
         maxLength={120}
         error={errors?.name}
       />
@@ -430,12 +435,12 @@ export function DishRecipeForm({
                         }}
                       />
                       {packsOn ? (
-                        <TextField
-                          label={ai.packSizeLabel(ai.plural(value.unit))}
-                          value={value.packSize}
-                          onChangeText={(packSize) => onChange({ packSize })}
-                          placeholder={ai.packSizePlaceholder}
-                          keyboardType="decimal-pad"
+                        <PackSizeField
+                          packName={value.packName}
+                          onPackName={(packName) => onChange({ packName })}
+                          size={value.packSize}
+                          onSize={(packSize) => onChange({ packSize })}
+                          unitPlural={ai.plural(value.unit)}
                           error={errors?.packSize}
                         />
                       ) : null}
