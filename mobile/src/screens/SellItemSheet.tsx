@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { Base } from '../api/bases';
 import { ApiError } from '../api/client';
@@ -15,12 +15,15 @@ import {
   type DishDraft,
 } from '../forms/DishRecipeForm';
 import type { StockItemDraft } from '../forms/StockItemForm';
-import { validateDishDraft } from '../forms/validateDish';
+import { validateBoughtDraft, validateDishDraft } from '../forms/validateDish';
 import { strings } from '../strings';
 import { spacing } from '../theme/tokens';
-import { Sheet } from '../ui';
+import { Body, Sheet, Small } from '../ui';
+import { scrollToFirstError } from '../ui/scrollToError';
+import { colours, fonts, radii } from '../theme/tokens';
 
 const sd = strings.dishForm;
+const ai = strings.addItem;
 
 type Props = {
   visible: boolean;
@@ -68,6 +71,8 @@ export function SellItemSheet({
   const [formError, setFormError] = useState<string | null>(null);
   const [shortCodeError, setShortCodeError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
+  // Creating starts with "How do you sell it?"; editing keeps the item's own kind.
+  const [kind, setKind] = useState<'made' | 'bought' | null>(null);
 
   const existingGroups = [...new Set(existingItems.map((item) => item.group).filter(Boolean))];
   const stockItemsById = useMemo(() => {
@@ -76,10 +81,17 @@ export function SellItemSheet({
     return map;
   }, [stockItems]);
 
+  const typedName = draft.name.trim().toLowerCase();
+  const linkCandidate =
+    !editingItem && kind === 'bought' && typedName
+      ? ((stockItems ?? []).find((item) => item.name.trim().toLowerCase() === typedName) ?? null)
+      : null;
+
   useEffect(() => {
     if (!visible) return;
     setShortCodeError(undefined);
     setDraft(editingItem ? dishToDraft(editingItem) : EMPTY_DISH_DRAFT);
+    setKind(editingItem ? (editingItem.item_kind ?? 'made') : null);
     setErrors({});
     setFormError(null);
   }, [visible, editingItem]);
@@ -142,33 +154,56 @@ export function SellItemSheet({
   async function handleSave() {
     setFormError(null);
     setShortCodeError(undefined);
-    // An existing item with no recipe yet can be saved without one (the recipe is left as it is).
-    const recipeOptional =
-      !!editingItem && editingItem.ingredients.length === 0 && editingItem.bases.length === 0;
-    const nextErrors = validateDishDraft(
-      draft,
-      existingItems.filter((item) => item.id !== editingItem?.id),
-      recipeOptional,
-    );
+    const others = existingItems.filter((item) => item.id !== editingItem?.id);
+    const isBought = kind === 'bought';
+    // A dish can be saved with no ingredients now; it shows "Recipe needed" until it has some.
+    const nextErrors = isBought
+      ? validateBoughtDraft(draft, others)
+      : validateDishDraft(draft, others, true);
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) setFormError(sd.errors.fixAbove);
+    if (Object.keys(nextErrors).length > 0) {
+      setFormError(sd.errors.fixAbove);
+      scrollToFirstError();
+    }
     if (Object.keys(nextErrors).length > 0 || !business) return;
+    // An existing item with no recipe yet is left as it is when still saved without one.
     const leaveRecipe =
-      recipeOptional && draft.ingredients.length === 0 && draft.bases.length === 0;
+      !!editingItem &&
+      editingItem.ingredients.length === 0 &&
+      editingItem.bases.length === 0 &&
+      draft.ingredients.length === 0 &&
+      draft.bases.length === 0;
 
     const body = {
       name: draft.name.trim(),
       selling_price: draft.sellingPrice.trim(),
-      portion_label: draft.portionLabel.trim(),
+      portion_label: isBought ? '' : draft.portionLabel.trim(),
       group: draft.group.trim(),
       short_code: draft.shortCode.trim().toLowerCase(),
       food_type: draft.foodType,
-      ...(leaveRecipe
+      ...(isBought || leaveRecipe
         ? {}
         : {
             ingredients: ingredientsPayload(draft, stockItemsById),
             bases: basesPayload(draft),
           }),
+      ...(isBought && !editingItem
+        ? {
+            item_kind: 'bought',
+            bought:
+              draft.linkStockItemId !== null
+                ? { stock_item: draft.linkStockItemId }
+                : {
+                    unit: draft.unit,
+                    ...(draft.packSize.trim()
+                      ? { pack_size_base_qty: draft.packSize.trim().replace(',', '.') }
+                      : {}),
+                    ...(draft.buyingPrice.trim()
+                      ? { usual_price: draft.buyingPrice.trim().replace(',', '.') }
+                      : {}),
+                  },
+          }
+        : {}),
       ...(editingItem ? { active: draft.active } : {}),
     };
 
@@ -180,7 +215,19 @@ export function SellItemSheet({
           body,
         });
       } else {
-        await authedFetch(`/businesses/${business.id}/sell-items/`, { method: 'POST', body });
+        const created = await authedFetch<SellItem>(`/businesses/${business.id}/sell-items/`, {
+          method: 'POST',
+          body,
+        });
+        if (isBought && draft.linkStockItemId === null) {
+          // The linked stock item was created on the server: hand it to the caller's lists too.
+          const stockId = created.ingredients[0]?.stock_item;
+          if (stockId) {
+            authedFetch<StockItem>(`/businesses/${business.id}/stock-items/${stockId}/`)
+              .then(onStockItemAdded)
+              .catch(() => {});
+          }
+        }
       }
       onSaved(editingItem ? sd.savedToast : sd.addedToast);
     } catch (err) {
@@ -194,27 +241,62 @@ export function SellItemSheet({
     <Sheet
       visible={visible}
       onClose={onClose}
-      title={editingItem ? sd.editSheetTitle : sd.addSheetTitle}
+      title={editingItem ? sd.editSheetTitle : ai.sheetTitle}
     >
       <View style={styles.formWrap}>
-        <DishRecipeForm
-          value={draft}
-          onChange={(patch) => {
-            if ('shortCode' in patch) setShortCodeError(undefined);
-            setDraft((current) => ({ ...current, ...patch }));
-          }}
-          errors={{ ...errors, shortCode: shortCodeError }}
-          businessType={business?.business_type ?? ''}
-          stockItems={stockItems}
-          bases={bases}
-          onAddStockItem={handleAddStockItem}
-          existingGroups={existingGroups}
-          showActive={Boolean(editingItem)}
-          formError={formError}
-          onSave={handleSave}
-          saving={saving}
-          saveLabel={sd.save}
-        />
+        {kind === null ? (
+          <View style={styles.choice}>
+            <Body style={styles.choiceTitle}>{ai.howTitle}</Body>
+            {(
+              [
+                ['bought', ai.boughtTitle, ai.boughtHint],
+                ['made', ai.madeTitle, ai.madeHint],
+              ] as const
+            ).map(([key, title, hint]) => (
+              <Pressable
+                key={key}
+                accessibilityRole="button"
+                onPress={() => {
+                  setKind(key);
+                  setDraft((current) => ({ ...current, itemKind: key }));
+                }}
+                style={styles.choiceCard}
+              >
+                <Body style={styles.choiceCardTitle}>{title}</Body>
+                <Small style={styles.choiceCardHint}>{hint}</Small>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {kind !== null && !editingItem ? (
+          <Pressable accessibilityRole="button" onPress={() => setKind(null)}>
+            <Small style={styles.changeKind}>
+              {kind === 'bought' ? ai.boughtTitle : ai.madeTitle} · {ai.changeKind}
+            </Small>
+          </Pressable>
+        ) : null}
+        {kind !== null ? (
+          <DishRecipeForm
+            mode={kind}
+            linkCandidate={linkCandidate}
+            value={draft}
+            onChange={(patch) => {
+              if ('shortCode' in patch) setShortCodeError(undefined);
+              setDraft((current) => ({ ...current, ...patch }));
+            }}
+            errors={{ ...errors, shortCode: shortCodeError }}
+            businessType={business?.business_type ?? ''}
+            stockItems={stockItems}
+            bases={bases}
+            onAddStockItem={handleAddStockItem}
+            existingGroups={existingGroups}
+            showActive={Boolean(editingItem)}
+            formError={formError}
+            onSave={handleSave}
+            saving={saving}
+            saveLabel={sd.save}
+          />
+        ) : null}
       </View>
     </Sheet>
   );
@@ -223,5 +305,22 @@ export function SellItemSheet({
 const styles = StyleSheet.create({
   formWrap: {
     marginBottom: spacing.lg,
+    gap: spacing.md,
+    minWidth: 0,
   },
+  choice: { gap: spacing.md },
+  choiceTitle: { fontFamily: fonts.bodyExtraBold },
+  choiceCard: {
+    minHeight: 88,
+    padding: spacing.lg,
+    gap: spacing.xs,
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.lg,
+    backgroundColor: colours.card,
+  },
+  choiceCardTitle: { fontFamily: fonts.bodyExtraBold },
+  choiceCardHint: { color: colours.muted },
+  changeKind: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
 });

@@ -40,6 +40,8 @@ class Unit(models.TextChoices):
     BAG = "bag", "bag"
     TRAY = "tray", "tray"
     BOTTLE = "bottle", "bottle"
+    CAN = "can", "can"
+    PACKET = "packet", "packet"
 
 
 class LowStockCategory(models.TextChoices):
@@ -144,6 +146,15 @@ class RecipeStatus(models.TextChoices):
     CONFIRMED = "confirmed", "confirmed"
 
 
+class ItemKind(models.TextChoices):
+    """Setup UX step 1: how an item is sold. `MADE` is a dish built from ingredients (every item that
+    existed before this step); `BOUGHT` is sold exactly as bought (a can of Coke), linked 1:1 to a
+    stock item of the same name."""
+
+    MADE = "made", "made"
+    BOUGHT = "bought", "bought"
+
+
 class SellItem(models.Model):
     """Something a business sells — a "dish" in food wording, see sectorCopy. Its ingredients (what
     stock items, and how much of each per portion) live in SellItemIngredient, not here."""
@@ -157,6 +168,7 @@ class SellItem(models.Model):
     recipe_status = models.CharField(
         max_length=12, choices=RecipeStatus.choices, default=RecipeStatus.NONE
     )
+    item_kind = models.CharField(max_length=6, choices=ItemKind.choices, default=ItemKind.MADE)
     # Step 19: same as StockItem.group — its own namespace, not shared with stock-item groups.
     group = models.CharField(max_length=40, blank=True, default="")
     # Step F2: an optional short code for fast order punching (lowercase letters and digits, up to 6,

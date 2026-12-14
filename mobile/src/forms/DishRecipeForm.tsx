@@ -3,19 +3,23 @@ import { ActivityIndicator, Pressable, StyleSheet, View, type TextInput } from '
 
 import type { Base } from '../api/bases';
 import type { SellItem, StockItem } from '../api/stock';
+import type { UnitValue } from '../constants/units';
 import { sectorCopyFor } from '../sectorCopy';
 import { strings } from '../strings';
 import { Banner, Body, Button, Icon, Small, TextField, Toggle } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
-import { displayQuantity, parseDecimalInput } from '../units';
+import { displayQuantity, parseDecimalInput, unitFamily } from '../units';
 import { groupItems } from './groupItems';
 import { FoodMark } from '../orders/FoodMark';
 import type { FoodType } from '../api/stock';
 import { defaultEntryUnit, QuantityInput } from './QuantityInput';
 import { emptyStockItemDraft, StockItemForm, type StockItemDraft } from './StockItemForm';
+import { stockGroupChoices } from './unitGuess';
+import { UnitPicker } from './UnitPicker';
 
 const sd = strings.dishForm;
+const ai = strings.addItem;
 const s3 = strings.setup.step3;
 const bs = strings.settings.bases;
 
@@ -50,6 +54,15 @@ export type DishDraft = {
   ingredients: DishIngredientDraft[];
   bases: DishBaseDraft[];
   active: boolean;
+  /** Setup UX step 1: "made" is a dish with ingredients; "bought" is sold as bought (a can of
+   * Coke), kept 1:1 with a stock item. The next fields only matter for "bought". */
+  itemKind: 'made' | 'bought';
+  unit: UnitValue | '';
+  /** Pieces in one pack ("1 pack = 24 pieces"); blank when not bought in packs. */
+  packSize: string;
+  buyingPrice: string;
+  /** An existing stock item to link to instead of creating a new one. */
+  linkStockItemId: number | null;
 };
 
 export const EMPTY_DISH_DRAFT: DishDraft = {
@@ -62,6 +75,11 @@ export const EMPTY_DISH_DRAFT: DishDraft = {
   ingredients: [],
   bases: [],
   active: true,
+  itemKind: 'made',
+  unit: 'piece',
+  packSize: '',
+  buyingPrice: '',
+  linkStockItemId: null,
 };
 
 /** Builds the `ingredients` the server expects — each row's amount sent as typed, plus its entry
@@ -90,6 +108,11 @@ export function dishToDraft(item: SellItem): DishDraft {
     shortCode: item.short_code ?? '',
     foodType: item.food_type ?? '',
     active: item.active,
+    itemKind: item.item_kind ?? 'made',
+    unit: 'piece',
+    packSize: '',
+    buyingPrice: '',
+    linkStockItemId: null,
     // Every saved ingredient — whether typed by hand, imported from a menu, or AI-estimated — is
     // already stored in the stock item's base unit, so it's shown rolled up for display, same as
     // every other screen; the owner can still retype it in a different entry unit from here.
@@ -145,6 +168,9 @@ export type DishRowErrors = { stockItem?: string; amount?: string };
 export type DishFieldErrors = {
   name?: string;
   price?: string;
+  unit?: string;
+  packSize?: string;
+  buyingPrice?: string;
   /** Shown under the Short code field (for example a code another item already uses). */
   shortCode?: string;
   /** A general message shown under the ingredient list — "add at least one" or "fix the rows
@@ -161,6 +187,11 @@ type Props = {
   businessType: string;
   /** Linkable (non-shared, active) stock items — null while still loading. */
   stockItems: StockItem[] | null;
+  /** "made" (the default, a dish with ingredients) or "bought" (sold as bought: a unit, optional
+   * pack size and buying price instead of ingredients). */
+  mode?: 'made' | 'bought';
+  /** An existing stock item with this item's name, offered as a link in "bought" mode. */
+  linkCandidate?: StockItem | null;
   /** Saves one new stock item (the picker's "+ Add a new item") and returns it — the caller owns
    * the actual request, since this form has no fetch access of its own. */
   onAddStockItem: (draft: StockItemDraft) => Promise<StockItem>;
@@ -202,6 +233,8 @@ export function DishRecipeForm({
   businessType,
   stockItems,
   onAddStockItem,
+  mode = 'made',
+  linkCandidate,
   bases,
   existingGroups,
   showActive,
@@ -215,6 +248,9 @@ export function DishRecipeForm({
   skipLabel,
 }: Props) {
   const cfg = sectorCopyFor(businessType);
+  const bought = mode === 'bought';
+  const isCountUnit = !!value.unit && unitFamily(value.unit) === 'count' && value.unit !== 'bottle';
+  const [packsOn, setPacksOn] = useState(() => value.packSize.trim() !== '');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [addingStockItem, setAddingStockItem] = useState(false);
@@ -255,7 +291,7 @@ export function DishRecipeForm({
         // Recipe amounts are small (grams/ml per portion) — defaults to the item's own base unit,
         // not its kg/L major unit (see QuantityInput.defaultEntryUnit).
         entryUnit: defaultEntryUnit(stockItem, 'base'),
-        amount: '',
+        amount: stockItem.unit_family === 'count' ? '1' : '',
       },
     ]);
     setPickerOpen(false);
@@ -352,206 +388,289 @@ export function DishRecipeForm({
         error={errors?.price}
       />
 
-      <TextField
-        label={sd.portionLabel}
-        value={value.portionLabel}
-        onChangeText={(portionLabel) => onChange({ portionLabel })}
-        placeholder={cfg.sellPortionPlaceholder}
-        maxLength={40}
-      />
-
-      <View style={styles.field}>
-        <Small style={styles.sectionLabel}>{cfg.usesLabel}</Small>
-        <Small style={styles.introText}>{cfg.usesHelp}</Small>
-
-        {stockItems !== null && stockItems.length === 0 ? (
-          <Small style={styles.introText}>{sd.noStockItemsYet}</Small>
-        ) : null}
-
-        {value.ingredients.map((row) => {
-          const stockItem = row.stockItemId !== null ? stockItemsById.get(row.stockItemId) : null;
-          const rowError = errors?.rows?.[row.key];
-          return (
-            <View key={row.key} style={styles.ingredientRow}>
-              <View style={styles.ingredientHead}>
-                <Body style={styles.ingredientName}>{stockItem?.name ?? '—'}</Body>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${sd.removeIngredient} ${stockItem?.name ?? ''}`}
-                  onPress={() => removeRow(row.key)}
-                  style={styles.removeButton}
-                >
-                  <Icon name="delete" size={18} colour={colours.danger} />
-                </Pressable>
-              </View>
-              {rowError?.stockItem ? (
-                <Small style={styles.errorText}>{rowError.stockItem}</Small>
+      {bought ? (
+        <View style={styles.field}>
+          <Banner kind="info">{ai.boughtBanner}</Banner>
+          {showActive ? null : (
+            <>
+              {linkCandidate && value.linkStockItemId === null ? (
+                <View style={styles.field}>
+                  <Small style={styles.introText}>{ai.linkTitle(linkCandidate.name)}</Small>
+                  <Button
+                    label={ai.linkUse}
+                    variant="secondary"
+                    onPress={() => onChange({ linkStockItemId: linkCandidate.id })}
+                  />
+                </View>
               ) : null}
-
-              {stockItem ? (
-                <QuantityInput
-                  label={sd.amountLabel}
-                  quantity={row.amount}
-                  onQuantityChange={(amount) => updateRow(row.key, { amount })}
-                  entryUnit={row.entryUnit}
-                  onEntryUnitChange={(unit) => updateRow(row.key, { entryUnit: unit })}
-                  stockItem={stockItem}
-                  error={rowError?.amount}
-                  missingPackSizeHint={sd.missingPackSizeHint}
-                />
+              {value.linkStockItemId !== null ? (
+                <View style={styles.field}>
+                  <Small style={styles.introText}>{ai.linkUsed}</Small>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => onChange({ linkStockItemId: null })}
+                  >
+                    <Small style={styles.addNewButtonText}>{ai.linkUnlink}</Small>
+                  </Pressable>
+                </View>
               ) : (
-                <TextField
-                  label={sd.amountLabel}
-                  value={row.amount}
-                  onChangeText={(amount) => updateRow(row.key, { amount })}
-                  placeholder={sd.amountPlaceholder}
-                  keyboardType="decimal-pad"
-                  error={rowError?.amount}
-                />
+                <>
+                  <UnitPicker
+                    value={value.unit}
+                    onChange={(unit: UnitValue) => onChange({ unit })}
+                    error={errors?.unit}
+                  />
+                  {isCountUnit ? (
+                    <>
+                      <Toggle
+                        title={ai.packsToggle}
+                        value={packsOn}
+                        onChange={(on) => {
+                          setPacksOn(on);
+                          if (!on) onChange({ packSize: '' });
+                        }}
+                      />
+                      {packsOn ? (
+                        <TextField
+                          label={ai.packSizeLabel(ai.plural(value.unit))}
+                          value={value.packSize}
+                          onChangeText={(packSize) => onChange({ packSize })}
+                          placeholder={ai.packSizePlaceholder}
+                          keyboardType="decimal-pad"
+                          error={errors?.packSize}
+                        />
+                      ) : null}
+                    </>
+                  ) : null}
+                  <TextField
+                    label={ai.buyingPriceLabel(value.unit || 'unit')}
+                    value={value.buyingPrice}
+                    onChangeText={(buyingPrice) => onChange({ buyingPrice })}
+                    placeholder={sd.pricePlaceholder}
+                    keyboardType="decimal-pad"
+                    error={errors?.buyingPrice}
+                  />
+                </>
               )}
-            </View>
-          );
-        })}
+            </>
+          )}
+        </View>
+      ) : (
+        <>
+          <TextField
+            label={sd.portionLabel}
+            value={value.portionLabel}
+            onChangeText={(portionLabel) => onChange({ portionLabel })}
+            placeholder={cfg.sellPortionPlaceholder}
+            maxLength={40}
+          />
 
-        {errors?.ingredients ? <Small style={styles.errorText}>{errors.ingredients}</Small> : null}
+          <View style={styles.field}>
+            <Small style={styles.sectionLabel}>{cfg.usesLabel}</Small>
+            <Small style={styles.introText}>{cfg.usesHelp}</Small>
+            <Small style={styles.introText}>{ai.recipeOptionalHint}</Small>
 
-        {pickerOpen ? (
-          stockItems === null ? (
-            <ActivityIndicator color={colours.primary} />
-          ) : (
-            <View style={styles.pickerPanel}>
-              <Body style={styles.pickerTitle}>{sd.pickIngredientTitle}</Body>
-              {pickable.length > SEARCH_ABOVE_ITEMS ? (
-                <TextField
-                  label={sd.searchStockItems}
-                  value={search}
-                  onChangeText={setSearch}
-                  clearable
-                  placeholder={sd.searchStockItems}
-                  left={<Icon name="search" size={16} colour={colours.muted} />}
-                />
-              ) : null}
+            {stockItems !== null && stockItems.length === 0 ? (
+              <Small style={styles.introText}>{sd.noStockItemsYet}</Small>
+            ) : null}
 
-              {grouped.map(({ group, items }) => (
-                <View key={group} style={styles.groupBlock}>
-                  {grouped.length > 1 ? <Small style={styles.groupLabel}>{group}</Small> : null}
-                  <View style={styles.unitRow}>
-                    {items.map((item) => (
+            {value.ingredients.map((row) => {
+              const stockItem =
+                row.stockItemId !== null ? stockItemsById.get(row.stockItemId) : null;
+              const rowError = errors?.rows?.[row.key];
+              return (
+                <View key={row.key} style={styles.ingredientRow}>
+                  <View style={styles.ingredientHead}>
+                    <Body style={styles.ingredientName}>{stockItem?.name ?? '—'}</Body>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`${sd.removeIngredient} ${stockItem?.name ?? ''}`}
+                      onPress={() => removeRow(row.key)}
+                      style={styles.removeButton}
+                    >
+                      <Icon name="delete" size={18} colour={colours.danger} />
+                    </Pressable>
+                  </View>
+                  {rowError?.stockItem ? (
+                    <Small style={styles.errorText}>{rowError.stockItem}</Small>
+                  ) : null}
+
+                  {stockItem ? (
+                    <QuantityInput
+                      label={sd.amountLabel}
+                      quantity={row.amount}
+                      onQuantityChange={(amount) => updateRow(row.key, { amount })}
+                      entryUnit={row.entryUnit}
+                      onEntryUnitChange={(unit) => updateRow(row.key, { entryUnit: unit })}
+                      stockItem={stockItem}
+                      error={rowError?.amount}
+                      missingPackSizeHint={sd.missingPackSizeHint}
+                      showUnitInLabel
+                    />
+                  ) : (
+                    <TextField
+                      label={sd.amountLabel}
+                      value={row.amount}
+                      onChangeText={(amount) => updateRow(row.key, { amount })}
+                      placeholder={sd.amountPlaceholder}
+                      keyboardType="decimal-pad"
+                      error={rowError?.amount}
+                    />
+                  )}
+                </View>
+              );
+            })}
+
+            {errors?.ingredients ? (
+              <Small style={styles.errorText}>{errors.ingredients}</Small>
+            ) : null}
+
+            {pickerOpen ? (
+              stockItems === null ? (
+                <ActivityIndicator color={colours.primary} />
+              ) : (
+                <View style={styles.pickerPanel}>
+                  <Body style={styles.pickerTitle}>{sd.pickIngredientTitle}</Body>
+                  {pickable.length > SEARCH_ABOVE_ITEMS ? (
+                    <TextField
+                      label={sd.searchStockItems}
+                      value={search}
+                      onChangeText={setSearch}
+                      clearable
+                      placeholder={sd.searchStockItems}
+                      left={<Icon name="search" size={16} colour={colours.muted} />}
+                    />
+                  ) : null}
+
+                  {grouped.map(({ group, items }) => (
+                    <View key={group} style={styles.groupBlock}>
+                      {grouped.length > 1 ? <Small style={styles.groupLabel}>{group}</Small> : null}
+                      <View style={styles.unitRow}>
+                        {items.map((item) => (
+                          <Pressable
+                            key={item.id}
+                            accessibilityRole="button"
+                            onPress={() => addIngredientRow(item)}
+                            style={styles.unitChip}
+                          >
+                            <Small style={styles.unitChipText}>{item.name}</Small>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </View>
+                  ))}
+
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      if (!addingStockItem && search.trim() && !newItemDraft.name.trim()) {
+                        setNewItemDraft((current) => ({ ...current, name: search.trim() }));
+                      }
+                      setAddingStockItem((current) => !current);
+                    }}
+                    style={styles.addNewButton}
+                  >
+                    <Small style={styles.addNewButtonText}>{sd.addNewStockItem}</Small>
+                  </Pressable>
+
+                  {addingStockItem ? (
+                    <View style={styles.addNewPanel}>
+                      <Body style={styles.addNewTitle}>{sd.addNewStockItemTitle}</Body>
+                      {newItemError ? <Banner kind="error">{newItemError}</Banner> : null}
+                      <StockItemForm
+                        value={newItemDraft}
+                        onChange={(patch) =>
+                          setNewItemDraft((current) => ({ ...current, ...patch }))
+                        }
+                        errors={newItemFieldErrors}
+                        businessType={businessType}
+                      />
+                      <Button
+                        label={s3.addItem}
+                        variant="primary"
+                        onPress={handleAddStockItem}
+                        loading={savingNewItem}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              )
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setPickerOpen(true)}
+                style={styles.addNewButton}
+              >
+                <Small style={styles.addNewButtonText}>{sd.addIngredient}</Small>
+              </Pressable>
+            )}
+          </View>
+
+          {bases ? (
+            <View style={styles.field}>
+              <Small style={styles.sectionLabel}>{sd.basesLabel}</Small>
+              <Small style={styles.introText}>{sd.basesHelp}</Small>
+
+              {bases.length === 0 ? <Small style={styles.introText}>{sd.noBasesYet}</Small> : null}
+
+              {value.bases.map((row) => {
+                const base = row.baseId !== null ? basesById.get(row.baseId) : null;
+                const unitLabel = base?.unit ?? 'g';
+                const rawNote = baseRawEquivalentNote(base ?? null, row.amount);
+                return (
+                  <View key={row.key} style={styles.ingredientRow}>
+                    <View style={styles.ingredientHead}>
+                      <Body style={styles.ingredientName}>{base?.name ?? '—'}</Body>
                       <Pressable
-                        key={item.id}
                         accessibilityRole="button"
-                        onPress={() => addIngredientRow(item)}
+                        accessibilityLabel={`${sd.removeBase} ${base?.name ?? ''}`}
+                        onPress={() => removeBaseRow(row.key)}
+                        style={styles.removeButton}
+                      >
+                        <Icon name="delete" size={18} colour={colours.danger} />
+                      </Pressable>
+                    </View>
+                    <TextField
+                      label={`${sd.baseAmountLabel} (${unitLabel})`}
+                      value={row.amount}
+                      onChangeText={(amount) => updateBaseRow(row.key, { amount })}
+                      placeholder={sd.amountPlaceholder}
+                      keyboardType="decimal-pad"
+                    />
+                    {rawNote ? <Small style={styles.introText}>{rawNote}</Small> : null}
+                  </View>
+                );
+              })}
+
+              {basePickerOpen ? (
+                <View style={styles.pickerPanel}>
+                  <Body style={styles.pickerTitle}>{sd.pickBaseTitle}</Body>
+                  <View style={styles.unitRow}>
+                    {pickableBases.map((base) => (
+                      <Pressable
+                        key={base.id}
+                        accessibilityRole="button"
+                        onPress={() => addBaseRow(base)}
                         style={styles.unitChip}
                       >
-                        <Small style={styles.unitChipText}>{item.name}</Small>
+                        <Small style={styles.unitChipText}>{base.name}</Small>
                       </Pressable>
                     ))}
                   </View>
                 </View>
-              ))}
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setAddingStockItem((current) => !current)}
-                style={styles.addNewButton}
-              >
-                <Small style={styles.addNewButtonText}>{sd.addNewStockItem}</Small>
-              </Pressable>
-
-              {addingStockItem ? (
-                <View style={styles.addNewPanel}>
-                  <Body style={styles.addNewTitle}>{sd.addNewStockItemTitle}</Body>
-                  {newItemError ? <Banner kind="error">{newItemError}</Banner> : null}
-                  <StockItemForm
-                    value={newItemDraft}
-                    onChange={(patch) => setNewItemDraft((current) => ({ ...current, ...patch }))}
-                    errors={newItemFieldErrors}
-                    businessType={businessType}
-                  />
-                  <Button
-                    label={s3.addItem}
-                    variant="primary"
-                    onPress={handleAddStockItem}
-                    loading={savingNewItem}
-                  />
-                </View>
+              ) : pickableBases.length > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setBasePickerOpen(true)}
+                  style={styles.addNewButton}
+                >
+                  <Small style={styles.addNewButtonText}>{sd.addBase}</Small>
+                </Pressable>
               ) : null}
             </View>
-          )
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setPickerOpen(true)}
-            style={styles.addNewButton}
-          >
-            <Small style={styles.addNewButtonText}>{sd.addIngredient}</Small>
-          </Pressable>
-        )}
-      </View>
-
-      {bases ? (
-        <View style={styles.field}>
-          <Small style={styles.sectionLabel}>{sd.basesLabel}</Small>
-          <Small style={styles.introText}>{sd.basesHelp}</Small>
-
-          {bases.length === 0 ? <Small style={styles.introText}>{sd.noBasesYet}</Small> : null}
-
-          {value.bases.map((row) => {
-            const base = row.baseId !== null ? basesById.get(row.baseId) : null;
-            const unitLabel = base?.unit ?? 'g';
-            const rawNote = baseRawEquivalentNote(base ?? null, row.amount);
-            return (
-              <View key={row.key} style={styles.ingredientRow}>
-                <View style={styles.ingredientHead}>
-                  <Body style={styles.ingredientName}>{base?.name ?? '—'}</Body>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${sd.removeBase} ${base?.name ?? ''}`}
-                    onPress={() => removeBaseRow(row.key)}
-                    style={styles.removeButton}
-                  >
-                    <Icon name="delete" size={18} colour={colours.danger} />
-                  </Pressable>
-                </View>
-                <TextField
-                  label={`${sd.baseAmountLabel} (${unitLabel})`}
-                  value={row.amount}
-                  onChangeText={(amount) => updateBaseRow(row.key, { amount })}
-                  placeholder={sd.amountPlaceholder}
-                  keyboardType="decimal-pad"
-                />
-                {rawNote ? <Small style={styles.introText}>{rawNote}</Small> : null}
-              </View>
-            );
-          })}
-
-          {basePickerOpen ? (
-            <View style={styles.pickerPanel}>
-              <Body style={styles.pickerTitle}>{sd.pickBaseTitle}</Body>
-              <View style={styles.unitRow}>
-                {pickableBases.map((base) => (
-                  <Pressable
-                    key={base.id}
-                    accessibilityRole="button"
-                    onPress={() => addBaseRow(base)}
-                    style={styles.unitChip}
-                  >
-                    <Small style={styles.unitChipText}>{base.name}</Small>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          ) : pickableBases.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setBasePickerOpen(true)}
-              style={styles.addNewButton}
-            >
-              <Small style={styles.addNewButtonText}>{sd.addBase}</Small>
-            </Pressable>
           ) : null}
-        </View>
-      ) : null}
+        </>
+      )}
 
       <View style={styles.field}>
         <TextField
@@ -631,6 +750,8 @@ export function DishRecipeForm({
 const styles = StyleSheet.create({
   field: {
     gap: spacing.sm,
+    minWidth: 0,
+    maxWidth: '100%',
   },
   stepRow: {
     flexDirection: 'row',

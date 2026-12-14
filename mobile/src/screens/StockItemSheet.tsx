@@ -14,6 +14,7 @@ import {
 import { validateStockItemDraft } from '../forms/validateStockItem';
 import { strings } from '../strings';
 import { Banner, Button, ConfirmDialog, Sheet } from '../ui';
+import { scrollToFirstError } from '../ui/scrollToError';
 import { spacing } from '../theme/tokens';
 
 const ss = strings.settings.stock;
@@ -124,6 +125,7 @@ export function StockItemSheet({
         }
       : allErrors;
     setErrors(nextErrors);
+    if (Object.values(nextErrors).some((message) => message)) scrollToFirstError();
     if (Object.values(nextErrors).some((message) => message) || !business) return;
 
     const thresholdFields = {

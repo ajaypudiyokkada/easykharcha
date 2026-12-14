@@ -169,6 +169,8 @@ const styles = StyleSheet.create({
   },
   field: {
     gap: spacing.sm,
+    minWidth: 0,
+    maxWidth: '100%',
   },
   label: {
     fontFamily: fonts.bodyExtraBold,

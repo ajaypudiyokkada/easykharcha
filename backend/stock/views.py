@@ -32,6 +32,7 @@ from .low_stock import default_category_for, low_stock_rows
 from .models import (
     Base,
     BaseIngredient,
+    ItemKind,
     RecipeStatus,
     SellItem,
     SellItemBase,
@@ -493,6 +494,32 @@ class SellItemGroupOrderView(APIView):
         return Response({"order": ordered_groups(business)})
 
 
+def _stock_item_for_bought(business, user, data: dict, bought: dict) -> StockItem:
+    """The stock item a "sell as bought" item is 1:1 with: an existing one the owner chose to link
+    to, or a new one with the same name, the chosen unit and the item's group (one sold = one unit
+    used, so the recipe line is always quantity 1)."""
+    if bought.get("stock_item"):
+        existing = business.stock_items.filter(id=bought["stock_item"], active=True).first()
+        if existing is None:
+            raise ValidationError({"bought": "Choose a stock item from this business."})
+        return existing
+    clash = business.stock_items.filter(name__iexact=data["name"]).exists()
+    if clash:
+        raise ValidationError({"name": "A stock item with this name already exists."})
+    seen = _group_resolver(business.stock_items)
+    return StockItem.objects.create(
+        business=business,
+        created_by=user,
+        name=data["name"],
+        unit=bought["unit"],
+        unit_family=bought["unit_family"],
+        pack_size_base_qty=bought.get("pack_size_base_qty"),
+        usual_price=bought.get("usual_price"),
+        group=_canonical_group(seen, data.get("group", "")),
+        low_stock_category=default_category_for(False),
+    )
+
+
 class SellItemListView(APIView):
     """Settings' "What you sell" (Owner, `sellitems.manage`, can ask for inactive items too) and the
     Record sales sheet (Owner/Manager, `sales.view`/`sales.create`, active items only) both read
@@ -532,15 +559,23 @@ class SellItemListView(APIView):
             raise ValidationError({"name": "An item with this name already exists."})
         check_short_code_free(business, data["short_code"])
 
+        bought = data.pop("bought", None)
         ingredient_rows = _resolve_ingredient_rows(
             data.pop("ingredients"), _linkable_stock_items(business)
         )
         base_rows = _resolve_base_rows(data.pop("bases"), _linkable_bases(business))
         data["group"] = _canonical_group(_group_resolver(business.sell_items), data["group"])
-        data["recipe_status"] = RecipeStatus.CONFIRMED
+        # A dish saved with no ingredients is allowed: it shows "Recipe needed" until one is added.
+        data["recipe_status"] = (
+            RecipeStatus.CONFIRMED if ingredient_rows or base_rows else RecipeStatus.NONE
+        )
 
         try:
             with transaction.atomic():
+                if bought is not None:
+                    stock_item = _stock_item_for_bought(business, request.user, data, bought)
+                    ingredient_rows = [(stock_item, Decimal("1"))]
+                    data["recipe_status"] = RecipeStatus.CONFIRMED
                 item = SellItem.objects.create(business=business, created_by=request.user, **data)
                 SellItemIngredient.objects.bulk_create(
                     SellItemIngredient(sell_item=item, stock_item=stock_item, quantity=quantity)
@@ -657,16 +692,18 @@ class SellItemDetailView(APIView):
 
         # Editing a dish goes through the same form as creating one — present at all means "save
         # this recipe", so it fully replaces that kind's rows and re-confirms, same as create.
+        if item.item_kind == ItemKind.BOUGHT:
+            # A sold-as-bought item's one recipe line is fixed (1 sold = 1 unit used).
+            data.pop("ingredients", None)
+            data.pop("bases", None)
         ingredient_rows = None
         if "ingredients" in data:
             ingredient_rows = _resolve_ingredient_rows(
                 data.pop("ingredients"), _linkable_stock_items(business)
             )
-            data["recipe_status"] = RecipeStatus.CONFIRMED
         base_rows = None
         if "bases" in data:
             base_rows = _resolve_base_rows(data.pop("bases"), _linkable_bases(business))
-            data["recipe_status"] = RecipeStatus.CONFIRMED
 
         # Step 42b1c1: a dish needs at least one real line (ingredient or base) total — checked
         # here, once both replacements (if any) are resolved, against whichever side wasn't sent
@@ -675,10 +712,13 @@ class SellItemDetailView(APIView):
             len(ingredient_rows) if ingredient_rows is not None else item.ingredients.count()
         )
         final_base_count = len(base_rows) if base_rows is not None else item.bases.count()
-        if (ingredient_rows is not None or base_rows is not None) and (
-            final_ingredient_count + final_base_count == 0
-        ):
-            raise ValidationError({"ingredients": "Add at least one ingredient or a base."})
+        if ingredient_rows is not None or base_rows is not None:
+            # Saving a dish with no lines is allowed: it goes back to "Recipe needed".
+            data["recipe_status"] = (
+                RecipeStatus.CONFIRMED
+                if final_ingredient_count + final_base_count > 0
+                else RecipeStatus.NONE
+            )
 
         changed = sorted(data.keys())
         before = {f: jsonable(getattr(item, f)) for f in changed}
