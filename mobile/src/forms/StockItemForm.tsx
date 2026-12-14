@@ -13,6 +13,7 @@ import { strings } from '../strings';
 import { baseUnitFor, convertEntryQuantity, displayQuantity, unitFamily } from '../units';
 import { QuantityInput } from './QuantityInput';
 import { guessStockGroup, guessUnit, stockGroupChoices } from './unitGuess';
+import { PackSizeField } from './PackSizeField';
 import { UnitPicker } from './UnitPicker';
 import { Banner, Small, TextField, Toggle } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
@@ -27,6 +28,8 @@ export type StockItemDraft = {
   unit: UnitValue | '';
   /** "1 pack = N base units" (e.g. 500 for "1 packet = 500 g") — set once, never locked. */
   packSizeBaseQty: string;
+  /** crate, box, case, carton or pack — what one pack is called. */
+  packName: string;
   usualPrice: string;
   supplier: string;
   shared: boolean;
@@ -45,6 +48,7 @@ export const EMPTY_STOCK_ITEM_DRAFT: StockItemDraft = {
   name: '',
   unit: '',
   packSizeBaseQty: '',
+  packName: 'pack',
   usualPrice: '',
   supplier: '',
   shared: false,
@@ -67,6 +71,7 @@ export function stockItemToDraft(item: StockItem): StockItemDraft {
     name: item.name,
     unit: item.unit as UnitValue,
     packSizeBaseQty: item.pack_size_base_qty ?? '',
+    packName: item.pack_name || 'pack',
     usualPrice: item.usual_price ?? '',
     supplier: item.supplier,
     shared: item.shared,
@@ -186,9 +191,9 @@ export function StockItemForm({
   }
 
   // Setup UX step 1: "1 pack = how many ..." is asked for count units only, in the item's own unit
-  // (a bottle's pack size is display-only, so it isn't asked either). A weight/volume item that
+  // (bottles included now). A weight/volume item that
   // already has a pack size keeps its field, in its stored base unit, so nothing is lost on edit.
-  const isCount = !!value.unit && unitFamily(value.unit) === 'count' && value.unit !== 'bottle';
+  const isCount = !!value.unit && unitFamily(value.unit) === 'count';
   const hasLegacyPack =
     !!value.unit && unitFamily(value.unit) !== 'count' && !!value.packSizeBaseQty.trim();
   const canSetPackSize = isCount || hasLegacyPack;
@@ -286,12 +291,12 @@ export function StockItemForm({
       </View>
 
       {!minimal && canSetPackSize ? (
-        <TextField
-          label={s3.packSizeLabel(isCount ? strings.addItem.plural(packSizeUnit) : packSizeUnit)}
-          value={value.packSizeBaseQty}
-          onChangeText={(packSizeBaseQty) => onChange({ packSizeBaseQty })}
-          placeholder={s3.packSizePlaceholder}
-          keyboardType="decimal-pad"
+        <PackSizeField
+          packName={value.packName}
+          onPackName={(packName) => onChange({ packName })}
+          size={value.packSizeBaseQty}
+          onSize={(packSizeBaseQty) => onChange({ packSizeBaseQty })}
+          unitPlural={isCount ? strings.addItem.plural(packSizeUnit) : packSizeUnit}
           error={errors?.packSizeBaseQty}
         />
       ) : null}

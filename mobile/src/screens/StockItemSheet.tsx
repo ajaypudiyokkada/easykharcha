@@ -146,6 +146,7 @@ export function StockItemSheet({
               name: draft.name.trim(),
               unit: draft.unit,
               pack_size_base_qty: draft.packSizeBaseQty.trim() || null,
+              pack_name: draft.packName || 'pack',
               usual_price: draft.usualPrice.trim() || null,
               supplier: draft.supplier.trim(),
               shared: draft.shared,

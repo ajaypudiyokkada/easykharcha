@@ -1238,3 +1238,4 @@ Landing nginx splits "/" 50/50 (A=landing/index.html, B=landing/b) behind `AB_SP
 
 ## Pricing step 1: plans and limits
 FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields + monthly usage; new signups get a 3-month GROWTH trial that drops to FREE. Gates: AI photos, team, recipes, alerts, reports range, Kitchen. Settings > Your plan. No payment.
+- Setup UX 2: pack name on stock items (crate/box/case/carton/pack), bottles take packs (old display-only bottle pack sizes cleared, migration 0016), Buy screen: item search + 8 recent, crates/cans toggle, unit in Quantity label, date picker. No browser pass.

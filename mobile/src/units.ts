@@ -30,6 +30,26 @@ export const BASE_UNIT_FOR_FAMILY: Record<string, string> = {
   [UnitFamily.VOLUME]: 'ml',
 };
 
+const UNIT_PLURALS: Record<string, string> = {
+  piece: 'pieces',
+  box: 'boxes',
+  can: 'cans',
+  bottle: 'bottles',
+  packet: 'packets',
+  crate: 'crates',
+  case: 'cases',
+  carton: 'cartons',
+  pack: 'packs',
+  tray: 'trays',
+  bag: 'bags',
+  tin: 'tins',
+};
+
+/** "can" -> "cans", "box" -> "boxes"; weight/volume labels (kg, g, L, ml) stay as they are. */
+export function pluralUnit(unit: string): string {
+  return UNIT_PLURALS[unit] ?? unit;
+}
+
 export function unitFamily(unit: string): UnitFamilyValue {
   return UNIT_FAMILY[unit] ?? UnitFamily.COUNT;
 }
@@ -42,8 +62,23 @@ export function baseUnitFor(unit: string): string {
 // Step U1b-2 (backend): generic "packaged" entry-unit labels, only meaningful for a weight/volume
 // item that has set `pack_size_base_qty` — never applied to a count-family item.
 // Step 77: `tray` joins, and a COUNT item with a pack size takes them too (30 eggs per tray) — except
-// a count item whose own unit is `bottle` (its pack size is display-only).
-export const PACK_ENTRY_UNITS = new Set(['packet', 'bag', 'tin', 'bottle', 'box', 'tray']);
+// Setup UX step 2: a bottle item takes packs too (1 crate = 24 bottles), and crate/case/carton/pack join.
+export const PACK_ENTRY_UNITS = new Set([
+  'packet',
+  'bag',
+  'tin',
+  'bottle',
+  'box',
+  'tray',
+  'crate',
+  'case',
+  'carton',
+  'pack',
+]);
+
+/** The names an owner can give an item's pack. */
+export const PACK_NAMES = ['crate', 'box', 'case', 'carton', 'pack'] as const;
+export type PackName = (typeof PACK_NAMES)[number];
 
 // Step 77: fixed upper limits per unit family, in base units (g, ml, pieces) — mirrors the backend's
 // counts/config.py ABSOLUTE_LIMIT_BASE_QTY. Constants only; the server does the confirming.
@@ -76,6 +111,8 @@ export type UnitStockItem = {
   unit: string;
   unit_family: string;
   pack_size_base_qty: string | number | null;
+  /** What a pack is called (crate, box, ...); optional so older callers still type-check. */
+  pack_name?: string;
 };
 
 /** Every entry unit this stock item accepts, mapped to its "how many base units is one of these"
@@ -86,7 +123,7 @@ export function entryUnitsFor(stockItem: UnitStockItem): Record<string, number> 
   const packSize = Number(stockItem.pack_size_base_qty);
   if (Object.keys(factors).length === 0) {
     const own: Record<string, number> = { [stockItem.unit]: 1 };
-    if (stockItem.pack_size_base_qty && Number.isFinite(packSize) && stockItem.unit !== 'bottle') {
+    if (stockItem.pack_size_base_qty && Number.isFinite(packSize)) {
       for (const packUnit of PACK_ENTRY_UNITS) {
         if (packUnit !== stockItem.unit) own[packUnit] = packSize;
       }
@@ -100,8 +137,8 @@ export function entryUnitsFor(stockItem: UnitStockItem): Record<string, number> 
 }
 
 function unitErrorMessage(unit: string, stockItem: UnitStockItem): string {
-  if (PACK_ENTRY_UNITS.has(unit) && !stockItem.pack_size_base_qty && stockItem.unit !== 'bottle') {
-    return 'Set this item’s pack size before entering trays/packets/bags/tins/bottles.';
+  if (PACK_ENTRY_UNITS.has(unit) && !stockItem.pack_size_base_qty) {
+    return 'Set this item’s pack size before entering crates/packs/trays/packets/bags/tins.';
   }
   const allowed = Object.keys(entryUnitsFor(stockItem)).sort().join(', ');
   return `Enter this item's quantity in one of: ${allowed}.`;

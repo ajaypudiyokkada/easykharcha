@@ -4,7 +4,13 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Small, TextField } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
-import { MAJOR_UNIT_FOR_FAMILY, type UnitStockItem, entryUnitsFor } from '../units';
+import {
+  MAJOR_UNIT_FOR_FAMILY,
+  PACK_ENTRY_UNITS,
+  type UnitStockItem,
+  entryUnitsFor,
+  pluralUnit,
+} from '../units';
 
 /** The item's sensibly-chosen default entry unit: kg/L for a weight/volume item (most purchase,
  * count and wastage amounts are bulk, bought/measured by the kg or L), its own unit otherwise
@@ -54,7 +60,12 @@ export function QuantityInput({
   missingPackSizeHint,
   showUnitInLabel,
 }: Props) {
-  const units = Object.keys(entryUnitsFor(stockItem)).sort();
+  const allUnits = Object.keys(entryUnitsFor(stockItem)).sort();
+  // An item with a named pack offers that pack ("crates") and its own unit ("cans") only.
+  const packName = stockItem.pack_size_base_qty ? stockItem.pack_name : undefined;
+  const units = packName
+    ? allUnits.filter((unit) => !PACK_ENTRY_UNITS.has(unit) || unit === packName)
+    : allUnits;
   const selected = entryUnit || stockItem.unit;
   const showPackSizePrompt =
     missingPackSizeHint &&
@@ -64,7 +75,7 @@ export function QuantityInput({
   return (
     <View style={styles.wrap}>
       <TextField
-        label={showUnitInLabel && units.length <= 1 ? `${label} (${selected})` : label}
+        label={showUnitInLabel ? `${label} (${pluralUnit(selected)})` : label}
         value={quantity}
         onChangeText={onQuantityChange}
         keyboardType="decimal-pad"
@@ -82,7 +93,9 @@ export function QuantityInput({
                 onPress={() => onEntryUnitChange(unit)}
                 style={[styles.chip, isSelected ? styles.chipSelected : null]}
               >
-                <Small style={isSelected ? styles.chipTextSelected : styles.chipText}>{unit}</Small>
+                <Small style={isSelected ? styles.chipTextSelected : styles.chipText}>
+                  {pluralUnit(unit)}
+                </Small>
               </Pressable>
             );
           })}

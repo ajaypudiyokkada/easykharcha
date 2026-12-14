@@ -18,6 +18,7 @@ from .models import (
 )
 from .units import (
     BASE_UNIT_FOR_FAMILY,
+    PACK_NAMES,
     base_unit_for,
     display_price_per_major_unit,
     display_quantity,
@@ -73,6 +74,9 @@ class StockItemRowSerializer(serializers.Serializer):
         allow_null=True,
         min_value=MIN_POSITIVE_PACK_SIZE,
     )
+    pack_name = serializers.ChoiceField(
+        choices=[(name, name) for name in PACK_NAMES], required=False
+    )
     usual_price = serializers.DecimalField(
         max_digits=12, decimal_places=4, required=False, allow_null=True, min_value=ZERO
     )
@@ -119,6 +123,9 @@ class StockItemUpdateSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
         min_value=MIN_POSITIVE_PACK_SIZE,
+    )
+    pack_name = serializers.ChoiceField(
+        choices=[(name, name) for name in PACK_NAMES], required=False
     )
     usual_price = serializers.DecimalField(
         max_digits=12, decimal_places=4, required=False, allow_null=True, min_value=ZERO
@@ -199,6 +206,7 @@ class StockItemSerializer(serializers.ModelSerializer):
             "unit",
             "unit_family",
             "pack_size_base_qty",
+            "pack_name",
             "unit_locked",
             "history_reasons",
             "used_in_dishes_count",
@@ -346,6 +354,9 @@ class BoughtStockSerializer(serializers.Serializer):
         required=False,
         allow_null=True,
         min_value=MIN_POSITIVE_PACK_SIZE,
+    )
+    pack_name = serializers.ChoiceField(
+        choices=[(name, name) for name in PACK_NAMES], required=False
     )
     usual_price = serializers.DecimalField(
         max_digits=12, decimal_places=4, required=False, allow_null=True, min_value=ZERO

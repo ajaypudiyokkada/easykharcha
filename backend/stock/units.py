@@ -75,7 +75,12 @@ def base_unit_for(unit: str) -> str:
 # of weight or volume (15 L). The one exception: a count item whose own unit is `bottle` keeps its
 # pack size as display-only (Decision 5 — it records the liquid size, not a count), so it takes no
 # pack entry units.
-PACK_ENTRY_UNITS = frozenset({"packet", "bag", "tin", "bottle", "box", "tray"})
+PACK_ENTRY_UNITS = frozenset(
+    {"packet", "bag", "tin", "bottle", "box", "tray", "crate", "case", "carton", "pack"}
+)
+
+# Setup UX step 2: the names an owner can give an item's pack.
+PACK_NAMES = ("crate", "box", "case", "carton", "pack")
 
 # A weight/volume item's own base unit plus every entry-only alias that converts cleanly to it —
 # the one table `entry_units_for` draws from before layering on pack units. Count-family items have
@@ -106,9 +111,11 @@ def entry_units_for(stock_item) -> dict[str, Decimal]:
     accepts its own unit, factor 1."""
     factors = dict(_FAMILY_ENTRY_FACTORS.get(stock_item.unit_family, {}))
     if not factors:
-        # Count family: its own unit, plus pack units when a pack size is set (not for a bottle item).
+        # Count family: its own unit, plus pack units when a pack size is set. Setup UX step 2: a
+        # bottle item takes them too (1 crate = 24 bottles); its old display-only pack sizes were
+        # cleared by stock migration 0016 so they can never multiply stock.
         factors = {stock_item.unit: Decimal("1")}
-        if stock_item.pack_size_base_qty and stock_item.unit != "bottle":
+        if stock_item.pack_size_base_qty:
             for pack_unit in PACK_ENTRY_UNITS - {stock_item.unit}:
                 factors[pack_unit] = stock_item.pack_size_base_qty
         return factors
@@ -119,12 +126,8 @@ def entry_units_for(stock_item) -> dict[str, Decimal]:
 
 
 def _unit_error_message(unit: str, stock_item) -> str:
-    if (
-        unit in PACK_ENTRY_UNITS
-        and not stock_item.pack_size_base_qty
-        and stock_item.unit != "bottle"
-    ):
-        return "Set this item's pack size before entering trays/packets/bags/tins/bottles."
+    if unit in PACK_ENTRY_UNITS and not stock_item.pack_size_base_qty:
+        return "Set this item's pack size before entering crates/packs/trays/packets/bags/tins."
     allowed = ", ".join(sorted(entry_units_for(stock_item)))
     return f"Enter this item's quantity in one of: {allowed}."
 
