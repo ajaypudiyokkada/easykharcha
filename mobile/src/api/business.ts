@@ -33,7 +33,36 @@ export type Business = {
    * and `backend/businesses/permissions.py`, the one place these strings are defined. */
   permissions: string[];
   checklist_dismissed_at: string | null;
+  /** Pricing step 1: the plan, its limits and this month's usage (backend/businesses/plans.py). */
+  plan: PlanSummary;
   created_at: string;
+};
+
+export type PlanKey = 'free' | 'growth' | 'pro';
+
+export type PlanSummary = {
+  plan: PlanKey;
+  label: string;
+  price_tier: 'launch' | 'regular';
+  monthly_price: number;
+  yearly_price: number;
+  is_trial: boolean;
+  started_at: string | null;
+  /** When a trial (or any dated plan) ends and the business drops to Free; null = no end. */
+  ends_at: string | null;
+  limits: {
+    /** Days of reports shown; null = full reports. */
+    report_days: number | null;
+    /** People besides the Owner; null = unlimited. */
+    team_members: number | null;
+    ai_photos: number;
+    alerts: boolean;
+    recipe_dishes: number | null;
+    whatsapp_bills: number;
+    kitchen: boolean;
+  };
+  usage: { ai_photos_used: number; whatsapp_bills_sent: number; resets_on: string };
+  contact_whatsapp: string;
 };
 
 export type BusinessSettings = {

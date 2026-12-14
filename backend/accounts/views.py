@@ -13,6 +13,7 @@ from accounts.ratelimit import get_client_ip, hit
 from accounts.serializers import LoginSerializer, LogoutSerializer, SignupSerializer, UserSerializer
 from businesses.creation import create_business
 from businesses.models import Business
+from businesses.plans import start_trial
 from businesses.serializers import BusinessSerializer
 
 
@@ -72,6 +73,8 @@ class SignupView(APIView):
                 name=data["business_name"],
                 business_type=data.get("business_type", ""),
             )
+            # The launch offer: GROWTH free for three months (businesses/plans.py).
+            start_trial(business)
             if data.get("signup_variant"):
                 business.signup_variant = data["signup_variant"]
                 business.save(update_fields=["signup_variant"])
