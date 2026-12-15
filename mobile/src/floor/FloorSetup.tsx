@@ -37,6 +37,8 @@ export function FloorSetup({ businessId, enabled }: { businessId: number; enable
   const [newArea, setNewArea] = useState('');
   const [removing, setRemoving] = useState<{ table: DiningTable } | null>(null);
   const [deleting, setDeleting] = useState<FloorArea | null>(null);
+  const [several, setSeveral] = useState<FloorArea | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (!enabled) return;
@@ -79,6 +81,7 @@ export function FloorSetup({ businessId, enabled }: { businessId: number; enable
       <Heading level={3}>{s.heading}</Heading>
       <Small style={styles.muted}>{s.intro}</Small>
       {error ? <Banner kind="error">{error}</Banner> : null}
+      {info ? <Banner kind="success">{info}</Banner> : null}
 
       {(areas ?? []).map((area, index) => (
         <AreaGrid
@@ -89,6 +92,7 @@ export function FloorSetup({ businessId, enabled }: { businessId: number; enable
           onCell={(row, col) => setEditing({ kind: 'add', area, row, col })}
           onTable={(table) => setEditing({ kind: 'edit', area, table })}
           onRename={() => setRenaming(area)}
+          onSeveral={() => setSeveral(area)}
           onMove={(move) =>
             void run(() =>
               authedFetch(`${base}/areas/${area.id}/`, { method: 'PATCH', body: { move } }),
@@ -125,6 +129,26 @@ export function FloorSetup({ businessId, enabled }: { businessId: number; enable
         onRemove={(table) => {
           setEditing(null);
           setRemoving({ table });
+        }}
+      />
+
+      <SeveralSheet
+        area={several}
+        onClose={() => setSeveral(null)}
+        onSave={async (body) => {
+          setInfo(null);
+          try {
+            const res = await authedFetch<{ added: number; skipped: number }>(`${base}/tables/`, {
+              method: 'POST',
+              body: { ...body, area: several!.id },
+            });
+            setInfo(strings.ordersKitchen.tables.addedSummary(res.added, res.skipped));
+            setSeveral(null);
+            load();
+            return null;
+          } catch (err) {
+            return reason(err, s.saveFailed);
+          }
         }}
       />
 
@@ -189,6 +213,7 @@ function AreaGrid({
   onCell,
   onTable,
   onRename,
+  onSeveral,
   onMove,
   onDelete,
 }: {
@@ -198,6 +223,7 @@ function AreaGrid({
   onCell: (row: number, col: number) => void;
   onTable: (table: DiningTable) => void;
   onRename: () => void;
+  onSeveral: () => void;
   onMove: (move: 'up' | 'down') => void;
   onDelete: () => void;
 }) {
@@ -211,6 +237,7 @@ function AreaGrid({
       <View style={styles.areaHead}>
         <Body style={styles.areaName}>{area.name}</Body>
         <Link label={s.rename} onPress={onRename} />
+        <Link label={s.addSeveral} onPress={onSeveral} />
         {first ? null : <Link label={s.moveUp} onPress={() => onMove('up')} />}
         {last ? null : <Link label={s.moveDown} onPress={() => onMove('down')} />}
         {area.tables.length === 0 ? <Link label={s.deleteArea} onPress={onDelete} /> : null}
@@ -265,6 +292,83 @@ function Link({ label, onPress }: { label: string; onPress: () => void }) {
     <Pressable accessibilityRole="button" onPress={onPress} style={styles.link}>
       <Small style={styles.linkText}>{label}</Small>
     </Pressable>
+  );
+}
+
+/** "Add several tables" for one area: a name pattern, a from-to range and seats. They fill the next
+ * free cells of that area. */
+function SeveralSheet({
+  area,
+  onClose,
+  onSave,
+}: {
+  area: FloorArea | null;
+  onClose: () => void;
+  onSave: (body: Record<string, unknown>) => Promise<string | null>;
+}) {
+  const [prefix, setPrefix] = useState('T');
+  const [first, setFirst] = useState('1');
+  const [last, setLast] = useState('6');
+  const [seats, setSeats] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!area) return;
+    setPrefix('T');
+    setFirst('1');
+    setLast('6');
+    setSeats('');
+    setError(null);
+  }, [area]);
+  const from = Number(first);
+  const to = Number(last);
+  const valid = first !== '' && last !== '' && to >= from;
+  async function save() {
+    if (!valid) {
+      setError(s.rangeInvalid);
+      return;
+    }
+    setError(
+      await onSave({
+        prefix,
+        start: from,
+        end: to,
+        ...(seats.trim() === '' ? {} : { seats: Number(seats) }),
+      }),
+    );
+  }
+  return (
+    <Sheet visible={area !== null} onClose={onClose} title={s.addSeveral}>
+      <View style={styles.gap}>
+        <TextField
+          label={s.prefix}
+          value={prefix}
+          onChangeText={(t) => setPrefix(t.slice(0, 24))}
+        />
+        <TextField
+          label={s.from}
+          value={first}
+          onChangeText={(t) => setFirst(t.replace(/[^0-9]/g, '').slice(0, 3))}
+          keyboardType="number-pad"
+        />
+        <TextField
+          label={s.to}
+          value={last}
+          onChangeText={(t) => setLast(t.replace(/[^0-9]/g, '').slice(0, 3))}
+          keyboardType="number-pad"
+        />
+        <TextField
+          label={s.seats}
+          value={seats}
+          onChangeText={(t) => setSeats(t.replace(/[^0-9]/g, '').slice(0, 2))}
+          keyboardType="number-pad"
+        />
+        {valid ? (
+          <Small style={styles.muted}>{s.preview(`${prefix}${from}`, `${prefix}${to}`)}</Small>
+        ) : null}
+        {error ? <Banner kind="error">{error}</Banner> : null}
+        <Button label={s.addTablesAction} variant="primary" onPress={save} />
+      </View>
+    </Sheet>
   );
 }
 

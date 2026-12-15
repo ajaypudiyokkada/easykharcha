@@ -225,6 +225,13 @@ def _drop_empty_token(token: Token) -> None:
             token.save(update_fields=["status"])
 
 
+def locked_item_query(order: Order, item_id: int):
+    """The row-locked lookup of one item. It must not select_related the (nullable) token: PostgreSQL
+    refuses FOR UPDATE on the nullable side of an outer join, which made "Cancel or reduce" fail with
+    a server error on a real database while SQLite let it through. The token is read afterwards."""
+    return OrderItem.objects.select_for_update().filter(id=item_id, order=order)
+
+
 def cancel_item(*, business: Business, user, order: Order, item_id: int, data) -> OrderItem:
     """Cancels a sent item, or reduces its quantity. The removed part is kept as a cancelled line with
     its reason, who and when."""
@@ -233,12 +240,7 @@ def cancel_item(*, business: Business, user, order: Order, item_id: int, data) -
         locked = Order.objects.select_for_update().get(id=order.id)
         if locked.status != OrderStatus.OPEN:
             raise OrderRuleError("This order is already billed or cancelled.")
-        item = (
-            OrderItem.objects.select_for_update()
-            .select_related("token")
-            .filter(id=item_id, order=locked)
-            .first()
-        )
+        item = locked_item_query(locked, item_id).first()
         if item is None:
             raise OrderRuleError("That item is not on this order.")
         if item.status != OrderItemStatus.ACTIVE:

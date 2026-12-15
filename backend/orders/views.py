@@ -59,6 +59,7 @@ def _token_row(token: Token, now) -> dict:
         "order_label": token.order.label,
         "order_type": token.order.order_type,
         "is_addon": token.is_addon,
+        "business_day": token.business_day.isoformat(),
         "status": token.status,
         "items": [
             {"name": item.name, "quantity": str(item.quantity), "note": item.note}
@@ -118,12 +119,18 @@ class KitchenTokenListView(APIView):
             .order_by("created_at", "id")
         )
         settings_row = business.settings
+        # Tokens still open from an earlier business day (a bill that was never closed out) do not sit
+        # on today's board: they come back separately, with their day, so the cook can clear them.
+        today = business_date_for(business)
+        todays = [t for t in tokens if t.business_day == today]
+        earlier = [t for t in tokens if t.business_day != today]
         return Response(
             {
                 "server_time": now.isoformat(),
                 "amber_minutes": settings_row.wait_amber_minutes,
                 "red_minutes": settings_row.wait_red_minutes,
-                "tokens": [_token_row(token, now) for token in tokens],
+                "tokens": [_token_row(token, now) for token in todays],
+                "earlier": [_token_row(token, now) for token in earlier],
                 "notices": [
                     {"id": n.id, "text": n.text, "created_at": n.created_at.isoformat()}
                     for n in KitchenNotice.objects.filter(
@@ -141,7 +148,9 @@ class KitchenCountView(APIView):
 
     def get(self, request, business_id):
         business = _gate(request, business_id, "kitchen.use")
-        count = Token.objects.filter(business=business, status=TokenStatus.OPEN).count()
+        count = Token.objects.filter(
+            business=business, status=TokenStatus.OPEN, business_day=business_date_for(business)
+        ).count()
         return Response({"open": count})
 
 

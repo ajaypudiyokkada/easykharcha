@@ -5,6 +5,7 @@ export type TableState = 'free' | 'ordering' | 'preparing' | 'ready' | 'served' 
 export type DashToken = { id: number; display: string; state: 'preparing' | 'ready' | 'delivered' };
 
 export type DashItem = {
+  id: number;
   name: string;
   quantity: string;
   amount: string;

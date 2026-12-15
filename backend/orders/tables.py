@@ -74,6 +74,24 @@ class DiningTableListView(APIView):
             if data.get("name") not in (None, ""):
                 names = [_clean_name(data.get("name"))]
                 many = False
+            elif data.get("start") not in (None, ""):
+                # "Add several": a pattern and a from-to range, e.g. "T" with 1 to 8 = T1 ... T8.
+                try:
+                    first, last = int(data.get("start")), int(data.get("end"))
+                except (TypeError, ValueError):
+                    raise OrderRuleError("Enter the first and last number.") from None
+                if first < 0 or last < first or last - first + 1 > MAX_GENERATE:
+                    raise OrderRuleError(
+                        f"Use a range of 1 to {MAX_GENERATE} tables, with the last number at "
+                        "least the first."
+                    )
+                prefix = str(data.get("prefix") or "Table ").lstrip()
+                if len(prefix.rstrip()) > PREFIX_MAX:
+                    raise OrderRuleError("Keep the prefix shorter.")
+                names = [" ".join(f"{prefix}{n}".split()) for n in range(first, last + 1)]
+                if any(len(name) > NAME_MAX for name in names):
+                    raise OrderRuleError("Keep the prefix shorter.")
+                many = True
             else:
                 try:
                     count = int(data.get("count"))
@@ -212,8 +230,22 @@ class DiningTableDetailView(APIView):
                 raise OrderRuleError("Choose active or removed.")
             if data["is_active"] and not table.is_active and _active_count(business) >= MAX_TABLES:
                 raise OrderRuleError(f"You can have up to {MAX_TABLES} tables.")
+            reactivating = data["is_active"] and not table.is_active
             table.is_active = data["is_active"]
             fields.append("is_active")
+            if reactivating and not layout_touched:
+                # Its old cell may have been taken meanwhile: it goes to the next free cell instead.
+                area = table.area or ensure_default_area(business)
+                if (
+                    DiningTable.objects.filter(
+                        area=area, is_active=True, row=table.row, col=table.col
+                    )
+                    .exclude(id=table.id)
+                    .exists()
+                ):
+                    table.area = area
+                    table.row, table.col = next_free_cell(area)
+                    fields += ["area", "row", "col"]
         if fields:
             table.save(update_fields=fields)
             log_action(

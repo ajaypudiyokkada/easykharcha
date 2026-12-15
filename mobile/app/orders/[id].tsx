@@ -87,7 +87,7 @@ export default function OrderScreen() {
       load();
       return null;
     } catch (err) {
-      return refusalMessage(err, '') ?? s.loadFailed;
+      return refusalMessage(err, '') ?? s.actionFailed;
     }
   }
 

@@ -7,6 +7,8 @@ export type KitchenToken = {
   order_label: string;
   order_type: KitchenOrderType;
   is_addon: boolean;
+  /** The business day the token was made on (YYYY-MM-DD). */
+  business_day?: string;
   status: string;
   items: { name: string; quantity: string; note: string }[];
   created_at: string;
@@ -21,6 +23,8 @@ export type KitchenBoard = {
   red_minutes: number;
   tokens: KitchenToken[];
   /** Cancelled items the cook has not dismissed yet. */
+  /** Still open from an earlier business day: kept off today's board. */
+  earlier?: KitchenToken[];
   notices?: { id: number; text: string; created_at: string }[];
 };
 
