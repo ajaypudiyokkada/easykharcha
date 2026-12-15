@@ -1611,6 +1611,8 @@ export const strings = {
     freeHint: 'Tap to start an order',
     freeHintHeader: 'Tap a free table to start an order.',
     minutes: (n: number) => (n < 1 ? 'Just opened' : `${n} min`),
+    durationMin: (n: number) => `${n}m`,
+    durationHour: (h: number, m: number) => `${h}h ${m}m`,
     items: (n: string) => (n === '1' ? '1 item' : `${n} items`),
     orderN: (n: number) => `Order ${n}`,
     sheetOrders: (n: number) => (n === 1 ? '1 running order' : `${n} running orders`),
