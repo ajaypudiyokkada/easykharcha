@@ -10,7 +10,7 @@ Read-only, from the code (each screen's page wrapper, widths, sticky bar and bre
 | Invoice detail (`invoices/[id]`) | pass (fixed in L1) | Two panels on desktop, sticky actions on phone, status chip once |
 | Recent invoices (`invoices/index`) | fixed (L2) | Desktop: filters in one row, the list fills the height and scrolls in its panel, rows in a multi-column grid; phone is unchanged. Opening a row in a side panel is not done |
 | Sales (`sales`) | fix needed | 720px column, whole page scrolls (desktop 1, 2, 3). Card layout inside not checked |
-| Floor (`floor`) | fix needed | Page width capped at 900px, under the 1100px target (desktop 1). Card columns not checked |
+| Floor (`floor`) | fixed (Floor step) | Work width, area tabs, tables in their grid cells (2-3 per row on a phone, a list when wider) |
 | Kitchen (`kitchen`) | pass | 1600px board, column grid; check that only the board scrolls |
 | Stock count (`count`) | fix needed | 720px single column of long item rows; Save not pinned (desktop 1, 2, 5, 6) |
 | Home (`home`) | fixed (L2) | Owner / Manager Today (UX 1): four blocks Sales / Stock / Wastage / Reports in a 2x2 grid from content 760, alerts strip below; one column on a phone. Staff Home not changed |

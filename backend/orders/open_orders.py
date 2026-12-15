@@ -186,6 +186,9 @@ def add_items(*, business: Business, user, order: Order, data) -> dict:
             raise OrderRuleError("This order is already closed, so items can't be added.")
         items = _new_items(locked, lines, notes)
         token = create_token_for_order(locked, items, user, is_addon=True, idempotency_key=key)
+        if locked.bill_printed_at is not None:
+            locked.bill_printed_at = None  # more was ordered: the printed bill is out of date
+            locked.save(update_fields=["bill_printed_at"])
         log_action(
             user=user,
             action="order.add_items",

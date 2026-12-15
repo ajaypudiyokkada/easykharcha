@@ -26,6 +26,30 @@ class OrderStatus(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
 
 
+class Area(models.Model):
+    """A part of the floor ("Main", "1st floor", "Roof top", "Garden"). Tables belong to one. Deleted
+    only while it has no tables."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="areas")
+    name = models.CharField(max_length=30)
+    sort_order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("sort_order", "id")
+        constraints = [
+            models.UniqueConstraint(Lower("name"), "business", name="unique_area_name_per_business")
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class TableShape(models.TextChoices):
+    SQUARE = "square", "Square"
+    ROUND = "round", "Round"
+
+
 class DiningTable(models.Model):
     """A table (or any named spot: "Bar 1", "Patio") the Owner set up once. New order's dine-in picker
     lists the active ones. Never deleted, only deactivated, so nothing that points at it breaks."""
@@ -35,6 +59,15 @@ class DiningTable(models.Model):
     sort_order = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Floor layout: the area it sits in and its cell in that area's grid (row, column from 0). The
+    # shape is for display only.
+    area = models.ForeignKey(
+        Area, on_delete=models.SET_NULL, null=True, blank=True, related_name="tables"
+    )
+    row = models.PositiveSmallIntegerField(default=0)
+    col = models.PositiveSmallIntegerField(default=0)
+    seats = models.PositiveSmallIntegerField(null=True, blank=True)
+    shape = models.CharField(max_length=6, choices=TableShape.choices, default=TableShape.SQUARE)
 
     class Meta:
         ordering = ("sort_order", "id")
@@ -80,6 +113,8 @@ class Order(models.Model):
     cancel_reason = models.CharField(max_length=200, blank=True, default="")
     # Open orders: a retry of the same "Send to kitchen" tap never makes a second order.
     idempotency_key = models.CharField(max_length=64, null=True, blank=True)
+    # Floor: set when the running bill was printed; cleared when items are added afterwards.
+    bill_printed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ("-opened_at", "-id")
