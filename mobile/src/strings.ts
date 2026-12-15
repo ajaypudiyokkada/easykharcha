@@ -443,6 +443,8 @@ export const strings = {
   count: {
     title: 'Count stock',
     startingStockTitle: 'Starting stock',
+    openingTitle: 'Opening count',
+    closingTitle: 'Closing count',
     startingStockIntro:
       'This is your starting point. Count what you can and skip the rest. You can count the ' +
       'others any time.',
@@ -463,8 +465,9 @@ export const strings = {
     guardQuestion: (value: string, unit: string) => `Is ${value} ${unit} right?`,
     guardYes: (value: string, unit: string) => `Yes, ${value} ${unit} is right`,
     guardFix: 'Let me fix it',
-    savedTitle: 'Count saved. Thank you.',
+    savedTitle: (kind: string) => `${kind} saved. Thank you.`,
     savedBody: "You can't change this after saving. Tell the owner if something is wrong.",
+    savedBodyReviewer: "You can't change this after saving.",
     backToToday: 'Back to Today',
     draftResumed: 'Picked up where you left off.',
     bothDoneTitle: "Today's counts are done",
