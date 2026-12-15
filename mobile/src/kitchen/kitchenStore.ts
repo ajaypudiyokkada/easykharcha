@@ -20,6 +20,7 @@ type State = {
 const NOTICE_MS = 6000;
 let state: State = { enabled: null, count: 0, noticeAt: null };
 let boardOpen = false;
+let quietUntil = 0;
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 let baseTitle: string | null = null;
@@ -60,6 +61,12 @@ export function dismissNotice() {
   set({ noticeAt: null });
 }
 
+/** The person who just sent an order does not need "New kitchen order" about it: no notice for a
+ * little while (a bit longer than one poll). */
+export function quietKitchenNotice(ms = 20000) {
+  quietUntil = Date.now() + ms;
+}
+
 /** Called by the board with its own fresh count so the badge agrees at once. */
 export function setCountFromBoard(count: number) {
   set({ enabled: true, count });
@@ -79,7 +86,8 @@ type Fetcher = <T>(path: string) => Promise<T>;
 export async function refreshKitchenCount(businessId: number, fetcher: Fetcher): Promise<void> {
   try {
     const row = await fetcher<{ open: number }>(`/businesses/${businessId}/kitchen/count/`);
-    const rose = state.enabled === true && row.open > state.count && !boardOpen;
+    const rose =
+      state.enabled === true && row.open > state.count && !boardOpen && Date.now() >= quietUntil;
     set({ enabled: true, count: row.open });
     if (rose) {
       if (noticeTimer) clearTimeout(noticeTimer);

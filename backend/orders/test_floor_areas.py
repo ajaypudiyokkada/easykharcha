@@ -182,6 +182,24 @@ class FloorDashboardTests(OpenOrderBase):
         summary = self.dash()["summary"]
         self.assertEqual(summary["running_orders"], 1)
 
+    def test_ready_count_ignores_tokens_of_billed_orders_and_billing_delivers_them(self):
+        self.api.get(self.biz + "areas/")
+        first = self.open_order().json()
+        self.make_ready_and_deliver(first["token_id"])
+        self.assertEqual(self.api.get(self.biz + "floor/count/").json()["ready"], 1)
+        res = self.api.post(
+            self.biz + f"orders/{first['order_id']}/settle/",
+            {
+                "payment": {"lines": [{"mode": "cash", "amount": "250"}]},
+                "idempotency_key": "ready-count-settle-0001",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(self.api.get(self.biz + "floor/count/").json()["ready"], 0)
+        token = Token.objects.get(id=first["token_id"])
+        self.assertIsNotNone(token.delivered_at)
+
     def test_two_orders_on_one_table_and_the_counter_strip(self):
         self.api.get(self.biz + "areas/")  # makes "Main" and places Table 4 in it
         self.open_order()

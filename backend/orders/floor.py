@@ -14,7 +14,7 @@ from businesses.models import Business
 from businesses.permissions import require_permission
 
 from .exceptions import OrderRuleError
-from .models import Order, OrderItemStatus, OrderStatus, Token, TokenStatus
+from .models import Order, OrderItemStatus, OrderMode, OrderStatus, Token, TokenStatus
 from .service import mark_token_delivered, undeliver_token
 from .views import _require_kitchen_on
 
@@ -132,9 +132,15 @@ class FloorCountView(APIView):
 
     def get(self, request, business_id):
         business = _gate(request, business_id, "floor.view")
-        ready = Token.objects.filter(
-            business=business, status=TokenStatus.CLOSED, delivered_at__isnull=True
-        ).count()
+        # Ready to serve: a Done token not yet delivered, on an order that is still open or was paid
+        # up front. A token left on an order that was billed later or cancelled is not waiting.
+        ready = (
+            Token.objects.filter(
+                business=business, status=TokenStatus.CLOSED, delivered_at__isnull=True
+            )
+            .filter(Q(order__status=OrderStatus.OPEN) | Q(order__mode=OrderMode.PREPAID))
+            .count()
+        )
         running = Order.objects.filter(business=business, status=OrderStatus.OPEN).count()
         return Response({"ready": ready, "running": running})
 

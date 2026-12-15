@@ -441,6 +441,10 @@ def settle_order(*, business: Business, user, order: Order, data) -> dict:
         locked.closed_at = timezone.now()
         locked.closed_by = user
         locked.save(update_fields=["invoice", "status", "closed_at", "closed_by"])
+        # The customer is paying, so any Done token has reached them: stop it showing as Ready.
+        locked.tokens.filter(status=TokenStatus.CLOSED, delivered_at__isnull=True).update(
+            delivered_at=timezone.now(), delivered_by=user
+        )
         log_action(
             user=user,
             action="order.settle",
