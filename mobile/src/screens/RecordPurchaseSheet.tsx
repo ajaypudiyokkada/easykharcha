@@ -7,6 +7,7 @@ import type { StockItem } from '../api/stock';
 import { useAuth } from '../auth/AuthContext';
 import { DateTimeField } from '../forms/DateTimeField';
 import { defaultEntryUnit, QuantityInput } from '../forms/QuantityInput';
+import { StockItemPicker as ItemPicker } from '../forms/StockItemPicker';
 import { formatRupees } from '../format';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
@@ -22,79 +23,6 @@ function pad(n: number): string {
 
 function toLocalInput(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-const RECENT_COUNT = 8;
-
-type ItemPickerProps = {
-  items: StockItem[];
-  selectedId: number | null;
-  onPick: (item: StockItem) => void;
-};
-
-/** The stock item chips for one line: a search box above them, the 8 most recently bought items
- * first, and "Show all" for the rest. Typing filters every item. */
-function ItemPicker({ items, selectedId, onPick }: ItemPickerProps) {
-  const [search, setSearch] = useState('');
-  const [showAll, setShowAll] = useState(false);
-  const key = search.trim().toLowerCase();
-  const recentFirst = [...items].sort((a, b) => {
-    if (a.last_purchased_at && b.last_purchased_at) {
-      return b.last_purchased_at.localeCompare(a.last_purchased_at);
-    }
-    if (a.last_purchased_at) return -1;
-    if (b.last_purchased_at) return 1;
-    return a.name.localeCompare(b.name);
-  });
-  let shown: StockItem[];
-  if (key) shown = recentFirst.filter((item) => item.name.toLowerCase().includes(key));
-  else if (showAll) shown = recentFirst;
-  else {
-    shown = recentFirst.slice(0, RECENT_COUNT);
-    const picked = recentFirst.find((item) => item.id === selectedId);
-    if (picked && !shown.includes(picked)) shown = [picked, ...shown];
-  }
-  const hiddenCount = items.length - shown.length;
-  return (
-    <View style={styles.pickerWrap}>
-      {items.length > RECENT_COUNT ? (
-        <TextField
-          label={s.searchItems}
-          value={search}
-          onChangeText={setSearch}
-          clearable
-          placeholder={s.searchItems}
-          left={<Icon name="search" size={16} colour={colours.muted} />}
-        />
-      ) : null}
-      <View style={styles.itemChips}>
-        {shown.map((item) => {
-          const selected = selectedId === item.id;
-          return (
-            <Pressable
-              key={item.id}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
-              onPress={() => onPick(item)}
-              style={[styles.itemChip, selected ? styles.itemChipSelected : null]}
-            >
-              <Small style={selected ? styles.itemChipTextSelected : styles.itemChipText}>
-                {item.name}
-              </Small>
-            </Pressable>
-          );
-        })}
-      </View>
-      {key && shown.length === 0 ? <Small style={styles.errorText}>{s.noItemsMatch}</Small> : null}
-      {!key && (hiddenCount > 0 || showAll) && items.length > RECENT_COUNT ? (
-        <Pressable accessibilityRole="button" onPress={() => setShowAll((current) => !current)}>
-          <Small style={styles.showAll}>
-            {showAll ? s.showFewerItems : s.showAllItems(items.length)}
-          </Small>
-        </Pressable>
-      ) : null}
-    </View>
-  );
 }
 
 function emptyLine(stockItemId: number | null = null): LineDraft {

@@ -261,6 +261,8 @@ class KitchenNotice(models.Model):
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="kitchen_notices")
     token = models.ForeignKey(Token, on_delete=models.CASCADE, related_name="notices")
     text = models.CharField(max_length=200)
+    # The small second line: "T-004 · Table 1 · Customer changed mind".
+    detail = models.CharField(max_length=300, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     dismissed_at = models.DateTimeField(null=True, blank=True)
     dismissed_by = models.ForeignKey(

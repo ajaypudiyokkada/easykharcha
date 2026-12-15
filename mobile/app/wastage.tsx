@@ -1,6 +1,6 @@
 import { Redirect } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { WastageEntry, WastageListResponse } from '../src/api/wastage';
 import { useAuth } from '../src/auth/AuthContext';
@@ -15,7 +15,6 @@ import {
   Button,
   Card,
   ConfirmDialog,
-  EmptyState,
   Heading,
   Icon,
   NoAccess,
@@ -25,11 +24,15 @@ import {
   Small,
   Toast,
 } from '../src/ui';
-import { HOME_CONTENT_WIDTH } from '../src/ui/constants';
+import { contentWidthFor } from '../src/orders/orderLayout';
+import { HOME_CONTENT_WIDTH, WORK_MAX_WIDTH } from '../src/ui/constants';
 
 const s = strings.wastage;
 
 export default function Wastage() {
+  const { width: windowWidth } = useWindowDimensions();
+  // A laptop (content from 1000px): a wider page, with the entries in two columns.
+  const wide = contentWidthFor(windowWidth) >= 1000;
   const { status, user, businesses, authedFetch } = useAuth();
   const business = businesses[0];
   const permissions = business?.permissions ?? [];
@@ -98,7 +101,7 @@ export default function Wastage() {
 
   return (
     <AppShell active="wastage">
-      <Screen maxWidth={HOME_CONTENT_WIDTH}>
+      <Screen maxWidth={wide ? WORK_MAX_WIDTH : HOME_CONTENT_WIDTH}>
         <View>
           <Heading level={1}>{s.title}</Heading>
           <Body style={styles.subtitle}>{s.subtitle}</Body>
@@ -130,26 +133,23 @@ export default function Wastage() {
         ) : loading ? (
           <SkeletonList count={3} height={72} />
         ) : data && data.results.length > 0 ? (
-          <View style={styles.list}>
-            <Small style={styles.sectionLabel}>{s.recentWastage}</Small>
+          <View style={wide ? styles.listGrid : styles.list}>
+            <Small style={wide ? styles.listLabelWide : styles.sectionLabel}>
+              {s.recentWastage}
+            </Small>
             {data.results.map((entry) => (
-              <WastageRow
-                key={entry.id}
-                entry={entry}
-                timezone={timezone}
-                canDelete={canDelete}
-                onDelete={() => setDeleteTarget(entry)}
-              />
+              <View key={entry.id} style={wide ? styles.cellHalf : undefined}>
+                <WastageRow
+                  entry={entry}
+                  timezone={timezone}
+                  canDelete={canDelete}
+                  onDelete={() => setDeleteTarget(entry)}
+                />
+              </View>
             ))}
           </View>
-        ) : canCreate ? (
-          <EmptyState
-            icon="wastage"
-            title={s.empty.message}
-            buttonLabel={s.empty.button}
-            onPress={() => setSheetVisible(true)}
-          />
         ) : (
+          // One "Record wastage" button is already above, so no second one here.
           <Body style={styles.emptyMessage}>{s.empty.message}</Body>
         )}
       </Screen>
@@ -223,6 +223,9 @@ function WastageRow({
 }
 
 const styles = StyleSheet.create({
+  cellHalf: { width: '49%' },
+  listGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  listLabelWide: { width: '100%', color: colours.muted, fontFamily: fonts.bodyExtraBold },
   loading: {
     flex: 1,
     alignItems: 'center',

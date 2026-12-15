@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+/**
+ * Display check: opens the main screens at phone (375px) and laptop (1366px) widths in a real browser
+ * and reports horizontal overflow, text that is cut off and unexpected redirects (a deep link or a
+ * reload must open the screen, not bounce to Home). It starts its OWN backend on a temporary database
+ * (seeded by scripts/display_seed.py, never the real one) and the Expo web dev server, and stops what
+ * it started. Screenshots go to a temporary folder (printed at the end), not into the repo.
+ *
+ * Run with:  node scripts/display_check.mjs            (set CHROME_PATH for a non-standard Chrome)
+ */
+
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer-core';
+
+const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
+const BACKEND_DIR = join(ROOT, 'backend');
+const MOBILE_DIR = join(ROOT, 'mobile');
+const PYTHON = join(ROOT, '.venv', 'Scripts', 'python.exe');
+const APP = 'http://localhost:8081';
+const API = 'http://127.0.0.1:8000/api/v1';
+const WORK = mkdtempSync(join(tmpdir(), 'display_check-'));
+const SHOTS = join(WORK, 'shots');
+mkdirSync(SHOTS);
+const DB_URL = `sqlite:///${join(WORK, 'check.sqlite3').replaceAll('\\', '/')}`;
+const ENV = { ...process.env, DATABASE_URL: DB_URL, DJANGO_SETTINGS_MODULE: 'config.settings' };
+const SIZES = [
+  { name: '375', width: 375, height: 800 },
+  { name: '1366', width: 1366, height: 768 },
+];
+
+const children = [];
+function start(cmd, args, opts) {
+  const child = spawn(cmd, args, { ...opts, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stdout.on('data', () => {});
+  child.stderr.on('data', () => {});
+  children.push(child);
+  return child;
+}
+function stopAll() {
+  for (const child of children) {
+    if (child.pid) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  }
+}
+process.on('exit', stopAll);
+
+function py(args) {
+  const res = spawnSync(PYTHON, args, { cwd: BACKEND_DIR, env: ENV, encoding: 'utf-8' });
+  if (res.status !== 0) throw new Error(`python ${args.join(' ')} failed:\n${res.stdout}\n${res.stderr}`);
+  return res.stdout;
+}
+
+async function waitFor(url, label, ms = 240_000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    try {
+      const res = await fetch(url);
+      if (res.status < 500) return;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new Error(`${label} did not start`);
+}
+
+function chromePath() {
+  const found = [
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  ].find((p) => existsSync(p));
+  const path = process.env.CHROME_PATH ?? found;
+  if (!path) throw new Error('No Chrome or Edge found: set CHROME_PATH.');
+  return path;
+}
+
+/** What is wrong on the page right now: sideways overflow, elements past the right edge, cut text. */
+async function inspect(page) {
+  return page.evaluate(() => {
+    const vw = window.innerWidth;
+    const doc = document.documentElement;
+    const out = { scrollW: doc.scrollWidth, vw, past: [], clipped: [] };
+    for (const el of document.querySelectorAll('body *')) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      const style = getComputedStyle(el);
+      if (style.visibility === 'hidden' || style.display === 'none') continue;
+      const text = (el.innerText || '').trim().slice(0, 40);
+      if (r.right > vw + 1 && out.past.length < 6) out.past.push(`${text || el.tagName} (right ${Math.round(r.right)})`);
+      const scrollable = ['hidden', 'clip'].includes(style.overflowX);
+      if (scrollable && el.scrollWidth > el.clientWidth + 1 && text && out.clipped.length < 6) {
+        out.clipped.push(`${text} (${el.scrollWidth}>${el.clientWidth})`);
+      }
+    }
+    return out;
+  });
+}
+
+async function main() {
+  if (!existsSync(PYTHON)) throw new Error('no .venv');
+  console.log(`work folder: ${WORK}`);
+  py(['manage.py', 'migrate', '--noinput']);
+  const seedOut = py(['manage.py', 'shell', '-c', `exec(open(r'${join(ROOT, 'scripts', 'display_seed.py')}', encoding='utf-8').read())`]);
+  const seeded = seedOut.match(/SEED OK (\d+) (\d+)/);
+  if (!seeded) throw new Error(`seed failed:\n${seedOut}`);
+  const orderId = seeded[2];
+
+  start(PYTHON, ['manage.py', 'runserver', '127.0.0.1:8000', '--noreload'], { cwd: BACKEND_DIR, env: ENV });
+  await waitFor(`${API}/health/`, 'backend');
+  start('npx.cmd', ['expo', 'start', '--web', '--port', '8081'], { cwd: MOBILE_DIR, shell: true, env: { ...process.env, CI: '1' } });
+  await waitFor(APP, 'Expo web');
+
+  const login = await (await fetch(`${API}/auth/login/`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ mobile: '9100009999', secret: 'Disp-Check-1' }),
+  })).json();
+  const access = login.access ?? login.tokens?.access;
+  const refresh = login.refresh ?? login.tokens?.refresh;
+  if (!access) throw new Error(`login failed: ${JSON.stringify(login).slice(0, 200)}`);
+  const me = await (await fetch(`${API}/me/`, { headers: { authorization: `Bearer ${access}` } })).json();
+  const bid = me.businesses[0].id;
+  const invoices = await (await fetch(`${API}/businesses/${bid}/invoices/`, { headers: { authorization: `Bearer ${access}` } })).json();
+  const invoiceId = (invoices.results ?? invoices)[0]?.id;
+
+  const routes = [
+    ['home', '/home'],
+    ['sales', '/sales'],
+    ['stock', '/stock'],
+    ['stock-purchases', '/stock?filter=purchases'],
+    ['wastage', '/wastage'],
+    ['reports', '/reports'],
+    ['floor', '/floor'],
+    ['kitchen', '/kitchen'],
+    ['order', `/orders/${orderId}`],
+    ['order-new', '/orders/new'],
+    ['count', '/count'],
+    ['settings', '/settings'],
+    ['settings-floor', '/settings/floor'],
+    ['orders-kitchen', '/settings/orders-kitchen'],
+    ...(invoiceId ? [['invoice', `/invoices/${invoiceId}`]] : []),
+  ];
+
+  const browser = await puppeteer.launch({ executablePath: chromePath(), headless: 'new', args: ['--no-sandbox'] });
+  const problems = [];
+  try {
+    for (const size of SIZES) {
+      for (const [name, path] of routes) {
+        const page = await browser.newPage();
+        await page.setViewport({ width: size.width, height: size.height });
+        await page.evaluateOnNewDocument((a, r) => {
+          localStorage.setItem('easykharcha.access', a);
+          localStorage.setItem('easykharcha.refresh', r);
+        }, access, refresh);
+        // A fresh load of the URL is the deep link / reload test.
+        await page.goto(`${APP}${path}`, { waitUntil: 'networkidle2', timeout: 120_000 }).catch(() => {});
+        await new Promise((r) => setTimeout(r, 2500));
+        const landed = await page.evaluate(() => location.pathname + location.search);
+        const info = await inspect(page);
+        await page.screenshot({ path: join(SHOTS, `${name}-${size.name}.png`), fullPage: false });
+        const issues = [];
+        if (landed.split('?')[0] !== path.split('?')[0]) issues.push(`redirected to ${landed}`);
+        if (info.scrollW > info.vw + 1) issues.push(`sideways scroll (${info.scrollW} > ${info.vw})`);
+        if (info.past.length) issues.push(`past the edge: ${info.past.join('; ')}`);
+        if (info.clipped.length) issues.push(`cut text: ${info.clipped.join('; ')}`);
+        console.log(`${issues.length ? 'ISSUE' : 'ok   '} ${size.name}px ${path}${issues.length ? ' :: ' + issues.join(' | ') : ''}`);
+        if (issues.length) problems.push(`${size.name}px ${path}: ${issues.join(' | ')}`);
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  console.log(`\nscreenshots: ${SHOTS}`);
+  console.log(problems.length ? `\n${problems.length} screen(s) with issues` : '\nno issues found');
+}
+
+main()
+  .catch((err) => {
+    console.error(err.message ?? err);
+    process.exitCode = 1;
+  })
+  .finally(() => {
+    stopAll();
+  });

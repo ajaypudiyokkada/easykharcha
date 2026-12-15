@@ -1,11 +1,19 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import type { LowStockListResponse, LowStockRow, StockItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
-import { formatDate, formatRupees } from '../../src/format';
+import { formatDate, formatQty, formatRupees } from '../../src/format';
+import { contentWidthFor } from '../../src/orders/orderLayout';
 import { RecordPurchaseSheet } from '../../src/screens/RecordPurchaseSheet';
 import { PurchasesPane } from '../../src/stock/PurchasesPane';
 import { onHandLabel } from '../../src/stock/onHand';
@@ -25,7 +33,7 @@ import {
   TextField,
   Toast,
 } from '../../src/ui';
-import { HOME_CONTENT_WIDTH } from '../../src/ui/constants';
+import { HOME_CONTENT_WIDTH, WORK_MAX_WIDTH } from '../../src/ui/constants';
 
 const s = strings.stock;
 
@@ -37,6 +45,10 @@ function filterFromParam(value: string | undefined): Filter {
 
 export default function Stock() {
   const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
+  // A laptop (content from 1000px) shows the items as a 2 or 3 column grid instead of one narrow list.
+  const contentWidth = contentWidthFor(windowWidth);
+  const columns = contentWidth >= 1250 ? 3 : contentWidth >= 1000 ? 2 : 1;
   const params = useLocalSearchParams<{ filter?: string }>();
   const { status, user, businesses, authedFetch } = useAuth();
   const business = businesses[0];
@@ -116,27 +128,31 @@ export default function Stock() {
 
   return (
     <AppShell active="stock">
-      <Screen maxWidth={HOME_CONTENT_WIDTH}>
+      <Screen maxWidth={columns > 1 ? WORK_MAX_WIDTH : HOME_CONTENT_WIDTH}>
         <View>
           <Heading level={1}>{s.title}</Heading>
           <Body style={styles.subtitle}>{s.subtitle}</Body>
         </View>
 
         {canCount || canRecord ? (
-          <View style={styles.topActions}>
+          <View style={[styles.topActions, columns > 1 ? styles.topActionsRow : null]}>
             {canCount ? (
-              <Button
-                label={s.countStock}
-                variant="primary"
-                onPress={() => router.push('/count')}
-              />
+              <View style={columns > 1 ? styles.topAction : undefined}>
+                <Button
+                  label={s.countStock}
+                  variant="primary"
+                  onPress={() => router.push('/count')}
+                />
+              </View>
             ) : null}
             {canRecord ? (
-              <Button
-                label={s.recordPurchase}
-                variant={canCount ? 'secondary' : 'primary'}
-                onPress={() => setSheetVisible(true)}
-              />
+              <View style={columns > 1 ? styles.topAction : undefined}>
+                <Button
+                  label={s.recordPurchase}
+                  variant={canCount ? 'secondary' : 'primary'}
+                  onPress={() => setSheetVisible(true)}
+                />
+              </View>
             ) : null}
           </View>
         ) : null}
@@ -182,9 +198,9 @@ export default function Stock() {
           <SkeletonList count={3} height={72} />
         ) : filter === 'shopping' ? (
           shopping.length > 0 ? (
-            <View style={styles.list}>
+            <View style={columns > 1 ? styles.grid : styles.list}>
               {shopping.map((row) => (
-                <View key={row.stock_item} style={styles.row}>
+                <View key={row.stock_item} style={[styles.row, cellStyle(columns)]}>
                   <View style={styles.rowMain}>
                     <Body style={styles.rowName}>{row.name}</Body>
                     <Small style={styles.rowMeta}>
@@ -201,19 +217,24 @@ export default function Stock() {
             <Body style={styles.subtitle}>{s.nothingLow}</Body>
           )
         ) : filtered.length > 0 ? (
-          <View style={styles.list}>
-            <Small style={styles.sectionLabel}>{s.stockItems}</Small>
+          <View style={columns > 1 ? styles.grid : styles.list}>
+            {columns > 1 ? null : <Small style={styles.sectionLabel}>{s.stockItems}</Small>}
             {filtered.map((item) => (
               <Pressable
                 key={item.id}
                 accessibilityRole="button"
                 accessibilityLabel={item.name}
                 onPress={() => router.push(`/stock/${item.id}`)}
-                style={styles.row}
+                style={[styles.row, cellStyle(columns)]}
               >
                 <View style={styles.rowMain}>
                   <Body style={styles.rowName}>{item.name}</Body>
                   <Small style={styles.rowQty}>{onHandLabel(item, timezone)}</Small>
+                  {item.last_counted_qty ? (
+                    <Small style={styles.rowMeta}>
+                      {s.lastCounted(formatQty(item.last_counted_qty, item.unit))}
+                    </Small>
+                  ) : null}
                   {item.usual_price_per_major_unit ? (
                     <Small style={styles.rowMeta}>
                       {s.usualPrice(formatRupees(item.usual_price_per_major_unit))}
@@ -260,7 +281,13 @@ export default function Stock() {
   );
 }
 
+/** A grid cell: its share of the row, with the gap built into its margin. */
+function cellStyle(columns: number) {
+  return columns > 1 ? { width: `${100 / columns - 1.5}%` as const } : null;
+}
+
 const styles = StyleSheet.create({
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   loading: {
     flex: 1,
     alignItems: 'center',
@@ -271,6 +298,9 @@ const styles = StyleSheet.create({
     color: colours.muted,
   },
   topActions: { gap: spacing.sm },
+  // On a laptop the two buttons sit side by side.
+  topActionsRow: { flexDirection: 'row' },
+  topAction: { flex: 1 },
   chips: { flexDirection: 'row', gap: spacing.sm, paddingVertical: spacing.xs },
   chip: {
     minHeight: 40,

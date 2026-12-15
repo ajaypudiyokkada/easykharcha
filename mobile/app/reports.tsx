@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type {
   BiggestGaps,
@@ -15,7 +15,7 @@ import type {
 } from '../src/api/reports';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
-import { formatDate, formatRupees, formatSoldQty } from '../src/format';
+import { formatBusinessDay, formatDate, formatRupees, formatSoldQty } from '../src/format';
 import { strings } from '../src/strings';
 import { colours, fonts, radii, spacing } from '../src/theme/tokens';
 import {
@@ -34,7 +34,8 @@ import {
   Small,
   SkeletonList,
 } from '../src/ui';
-import { HOME_CONTENT_WIDTH, MIN_TOUCH_TARGET } from '../src/ui/constants';
+import { contentWidthFor } from '../src/orders/orderLayout';
+import { HOME_CONTENT_WIDTH, MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../src/ui/constants';
 
 const s = strings.reports;
 const PERIODS: ReportPeriod[] = ['today', '7d', '30d', '90d'];
@@ -46,6 +47,8 @@ function pushRoute(router: ReturnType<typeof useRouter>, route: string) {
 const PERIOD_DAYS: Record<ReportPeriod, number> = { today: 1, '7d': 7, '30d': 30, '90d': 90 };
 
 export default function Reports() {
+  const { width: windowWidth } = useWindowDimensions();
+  const wide = contentWidthFor(windowWidth) >= 1000;
   const router = useRouter();
   const params = useLocalSearchParams<{ period?: string }>();
   const { status, user, businesses, authedFetch } = useAuth();
@@ -119,7 +122,7 @@ export default function Reports() {
 
   return (
     <AppShell active="reports">
-      <Screen maxWidth={HOME_CONTENT_WIDTH}>
+      <Screen maxWidth={wide ? WORK_MAX_WIDTH : HOME_CONTENT_WIDTH}>
         <Heading level={1}>{s.title}</Heading>
 
         <View style={styles.chipRow}>
@@ -172,7 +175,7 @@ export default function Reports() {
             onPress={() => pushRoute(router, '/buy')}
           />
         ) : (
-          <>
+          <ReportCards wide={wide}>
             <MoneyWentCard
               data={data.money_went}
               timezone={timezone}
@@ -204,10 +207,24 @@ export default function Reports() {
               onReviewCounts={() => pushRoute(router, '/counts')}
               onOpenItem={(id) => pushRoute(router, `/stock/${id}`)}
             />
-          </>
+          </ReportCards>
         )}
       </Screen>
     </AppShell>
+  );
+}
+
+/** The report cards: one column, or two side by side on a laptop (content from 1000px). */
+function ReportCards({ wide, children }: { wide: boolean; children: React.ReactNode }) {
+  if (!wide) return <>{children}</>;
+  return (
+    <View style={styles.cardGrid}>
+      {React.Children.toArray(children).map((child, index) => (
+        <View key={index} style={styles.cardCell}>
+          {child}
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -221,7 +238,7 @@ function MoneyWentCard({
   onViewPurchases: () => void;
 }) {
   const t = s.moneyWent;
-  const xLabels = data.buckets.map((b) => formatDate(b.start, timezone));
+  const xLabels = data.buckets.map((b) => formatBusinessDay(b.start));
   const series: ChartSeries[] = [
     {
       key: 'bought',
@@ -352,7 +369,7 @@ function WastageTrendCard({
   onViewWastage: () => void;
 }) {
   const t = s.wastageTrend;
-  const xLabels = data.buckets.map((b) => formatDate(b.start, timezone));
+  const xLabels = data.buckets.map((b) => formatBusinessDay(b.start));
   const series: ChartSeries[] = [
     {
       key: 'value',
@@ -401,7 +418,7 @@ function PriceTrendCard({
   onOpenItem: (id: number) => void;
 }) {
   const t = s.priceTrend;
-  const xLabels = data.points.map((point) => formatDate(point.date, timezone));
+  const xLabels = data.points.map((point) => formatBusinessDay(point.date));
   const series: ChartSeries[] = data.item
     ? [
         {
@@ -474,7 +491,7 @@ function SalesVsCostCard({
   onViewSales: () => void;
 }) {
   const t = s.salesVsCost;
-  const xLabels = data.buckets.map((b) => formatDate(b.start, timezone));
+  const xLabels = data.buckets.map((b) => formatBusinessDay(b.start));
   const targetPct = Number(data.target_cost_pct);
   const series: ChartSeries[] = [
     {
@@ -563,6 +580,8 @@ function BiggestGapsCard({
 }
 
 const styles = StyleSheet.create({
+  cardGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, alignItems: 'flex-start' },
+  cardCell: { width: '49%', minWidth: 0 },
   loading: {
     flex: 1,
     alignItems: 'center',

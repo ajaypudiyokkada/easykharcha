@@ -1,17 +1,24 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { SaleDay, SaleDayItem, SaleOrder } from '../src/api/sales';
 import { useKitchenOn } from '../src/invoices/useKitchenOn';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
-import { formatDate, formatDateTime, formatRupees, formatSoldQty } from '../src/format';
+import {
+  formatDate,
+  formatDateTime,
+  formatRupees,
+  formatShortDateTime,
+  formatSoldQty,
+} from '../src/format';
+import { contentWidthFor } from '../src/orders/orderLayout';
 import { RunningOrdersList } from '../src/orders/RunningOrdersList';
 import { useRunningOrders } from '../src/orders/useRunningOrders';
 import { OrderCard } from '../src/sales/OrderCard';
 import { strings } from '../src/strings';
-import { colours, fonts, radii, spacing } from '../src/theme/tokens';
+import { colours, fonts, radii, spacing, type } from '../src/theme/tokens';
 import {
   AppShell,
   Body,
@@ -28,12 +35,13 @@ import {
   Small,
   Toast,
 } from '../src/ui';
-import { HOME_CONTENT_WIDTH } from '../src/ui/constants';
+import { HOME_CONTENT_WIDTH, WORK_MAX_WIDTH } from '../src/ui/constants';
 
 const s = strings.sales;
 
 // Step 93: a centred column on a tablet.
 const SALES_CONTENT_WIDTH = HOME_CONTENT_WIDTH;
+const WIDE_PAGE_MIN = 1000;
 
 function businessToday(timeZone: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date());
@@ -55,6 +63,9 @@ export default function Sales() {
   const business = businesses[0];
   const permissions = business?.permissions ?? [];
   const timezone = business?.timezone ?? 'Asia/Kolkata';
+  const { width: windowWidth } = useWindowDimensions();
+  // A laptop (content from 1000px): the list on the left, Running orders always on the right.
+  const wide = contentWidthFor(windowWidth) >= WIDE_PAGE_MIN;
   const today = businessToday(timezone);
 
   const [date, setDate] = useState(today);
@@ -137,187 +148,390 @@ export default function Sales() {
 
   const openInvoice = (id: number | string) => router.push(`/invoices/${id}`);
 
+  const lastUpdateCard = data?.summary ? (
+    <Card style={styles.statCard}>
+      <Small style={styles.statLabel}>{s.lastUpdateLabel}</Small>
+      <Heading level={3} style={styles.statSmall} numberOfLines={1}>
+        {data.summary.last_update
+          ? formatShortDateTime(data.summary.last_update, timezone)
+          : s.noUpdatesYet}
+      </Heading>
+    </Card>
+  ) : null;
+
+  const runningBlock = (showEmpty: boolean) =>
+    kitchenOn ? (
+      <RunningOrdersList
+        data={running ?? { orders: [], total: '0' }}
+        showEmpty={showEmpty}
+        canAdd={can(permissions, 'orders.open')}
+        canBill={can(permissions, 'orders.settle')}
+      />
+    ) : null;
+
   return (
     <AppShell active="sales">
-      <Screen maxWidth={SALES_CONTENT_WIDTH}>
-        <View>
-          <Heading level={1}>{s.title}</Heading>
-          <Body style={styles.subtitle}>{s.subtitle}</Body>
-        </View>
+      <Screen maxWidth={wide ? WORK_MAX_WIDTH : SALES_CONTENT_WIDTH}>
+        {wide ? (
+          <View style={styles.cols}>
+            <View style={styles.colMain}>
+              <View>
+                <Heading level={1}>{s.title}</Heading>
+                <Body style={styles.subtitle}>{s.subtitle}</Body>
+              </View>
 
-        {canRecord ? (
-          <View style={styles.newBill}>
-            <Button
-              label={strings.todayHome.newBill}
-              variant="primary"
-              onPress={() =>
-                router.push(
-                  kitchenOn ? '/orders/new?returnTo=sales' : '/invoices/new?returnTo=sales',
+              {canRecord ? (
+                <View style={styles.newBill}>
+                  <Button
+                    label={strings.todayHome.newBill}
+                    variant="primary"
+                    onPress={() =>
+                      router.push(
+                        kitchenOn ? '/orders/new?returnTo=sales' : '/invoices/new?returnTo=sales',
+                      )
+                    }
+                  />
+                  <View style={styles.newBillLinks}>
+                    <Pressable
+                      accessibilityRole="link"
+                      onPress={() => router.push(`/record-sale?returnTo=sales&date=${date}`)}
+                    >
+                      <Small style={styles.newBillLink}>{strings.todayHome.recordManually}</Small>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="link"
+                      onPress={() => router.push('/import-invoice?returnTo=sales')}
+                    >
+                      <Small style={styles.newBillLink}>{s.importInvoice}</Small>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+
+              {data?.summary ? (
+                <>
+                  <View style={styles.statRow}>
+                    <Card style={styles.statCard}>
+                      <Small style={styles.statLabel}>{s.today}</Small>
+                      <Heading level={3}>{formatRupees(data.summary.sales_total)}</Heading>
+                      <Small style={styles.statLabel}>{s.beforeTax}</Small>
+                    </Card>
+                    <Card style={styles.statCard}>
+                      <Small style={styles.statLabel}>{s.itemsSold}</Small>
+                      <Heading level={3}>{formatSoldQty(data.summary.items_sold)}</Heading>
+                    </Card>
+                    {wide ? lastUpdateCard : null}
+                  </View>
+                  {/* On a phone the date box has its own full-width row, so the date and time fit
+                      on one line. */}
+                  {wide ? null : lastUpdateCard}
+                </>
+              ) : null}
+
+              {data && Number(data.summary.dues_outstanding ?? 0) > 0 ? (
+                <View style={styles.statRow}>
+                  <Card style={styles.statCard}>
+                    <Small style={styles.statLabel}>
+                      {strings.invoice.payment.split.duesOutstanding}
+                    </Small>
+                    <Heading level={3}>
+                      {formatRupees(data.summary.dues_outstanding ?? '0')}
+                    </Heading>
+                  </Card>
+                </View>
+              ) : null}
+
+              {data &&
+              Number(data.summary.cash_kept ?? 0) + Number(data.summary.tips_total ?? 0) > 0 ? (
+                <View style={styles.statRow}>
+                  <Card style={styles.statCard}>
+                    <Small style={styles.statLabel}>{s.cashKept}</Small>
+                    <Heading level={3}>{formatRupees(data.summary.cash_kept ?? '0')}</Heading>
+                  </Card>
+                  <Card style={styles.statCard}>
+                    <Small style={styles.statLabel}>{s.tipsNotRevenue}</Small>
+                    <Heading level={3}>{formatRupees(data.summary.tips_total ?? '0')}</Heading>
+                  </Card>
+                </View>
+              ) : null}
+
+              <View style={styles.dateSwitcher}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={s.changeDate}
+                  style={styles.dateArrow}
+                  onPress={() => setDate((d) => addDays(d, -1))}
+                >
+                  <Icon name="back" size={18} colour={colours.text} />
+                </Pressable>
+                <Small style={styles.dateLabel}>
+                  {isToday ? s.todaysSales : formatDate(date, timezone)}
+                </Small>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={s.changeDate}
+                  style={[styles.dateArrow, isToday ? styles.dateArrowDisabled : null]}
+                  disabled={isToday}
+                  onPress={() => setDate((d) => addDays(d, 1))}
+                >
+                  <Icon
+                    name="chevronRight"
+                    size={18}
+                    colour={isToday ? colours.muted : colours.text}
+                  />
+                </Pressable>
+              </View>
+
+              <View style={styles.toggle}>
+                {(['summary', 'invoice'] as const).map((key) => (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: view === key }}
+                    style={[styles.toggleBtn, view === key ? styles.toggleBtnActive : null]}
+                    onPress={() => setView(key)}
+                  >
+                    <Small style={view === key ? styles.toggleTextActive : styles.toggleText}>
+                      {key === 'summary' ? s.dailySummary : s.byInvoice}
+                    </Small>
+                  </Pressable>
+                ))}
+              </View>
+
+              {failed ? (
+                <ReadError onRetry={load} loading={loading} />
+              ) : loading ? (
+                <SkeletonList count={3} height={60} />
+              ) : data && data.orders.length === 0 ? (
+                canRecord ? (
+                  <EmptyState
+                    icon="sales"
+                    title={s.noSalesYet}
+                    buttonLabel={s.empty.button}
+                    onPress={() => router.push(`/record-sale?returnTo=sales&date=${date}`)}
+                  />
+                ) : (
+                  <Body style={styles.subtitle}>{s.noSalesYet}</Body>
                 )
-              }
-            />
-            <View style={styles.newBillLinks}>
-              <Pressable
-                accessibilityRole="link"
-                onPress={() => router.push(`/record-sale?returnTo=sales&date=${date}`)}
-              >
-                <Small style={styles.newBillLink}>{strings.todayHome.recordManually}</Small>
-              </Pressable>
-              <Pressable
-                accessibilityRole="link"
-                onPress={() => router.push('/import-invoice?returnTo=sales')}
-              >
-                <Small style={styles.newBillLink}>{s.importInvoice}</Small>
-              </Pressable>
+              ) : view === 'summary' ? (
+                <View style={styles.list}>
+                  {(data?.items ?? []).map((item) => (
+                    <DishRow
+                      key={item.sell_item_id}
+                      item={item}
+                      timezone={timezone}
+                      onOpenInvoice={openInvoice}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.list}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: duesOnly }}
+                    onPress={() => setDuesOnly((on) => !on)}
+                    style={[styles.toggleBtn, duesOnly ? styles.toggleBtnActive : null]}
+                  >
+                    <Small style={duesOnly ? styles.toggleTextActive : styles.toggleText}>
+                      {strings.invoice.payment.split.duesFilter}
+                    </Small>
+                  </Pressable>
+                  {(data?.orders ?? [])
+                    .filter((order) => !duesOnly || Number(order.balance_due ?? 0) > 0)
+                    .map((order) => (
+                      <OrderCard
+                        key={`${order.kind}-${order.id}`}
+                        order={order}
+                        timezone={timezone}
+                        canDelete={canDelete}
+                        showTokens={kitchenOn}
+                        onOpenInvoice={openInvoice}
+                        onDelete={setOrderDelete}
+                      />
+                    ))}
+                </View>
+              )}
             </View>
-          </View>
-        ) : null}
-
-        {data?.summary ? (
-          <View style={styles.statRow}>
-            <Card style={styles.statCard}>
-              <Small style={styles.statLabel}>{s.today}</Small>
-              <Heading level={3}>{formatRupees(data.summary.sales_total)}</Heading>
-              <Small style={styles.statLabel}>{s.beforeTax}</Small>
-            </Card>
-            <Card style={styles.statCard}>
-              <Small style={styles.statLabel}>{s.itemsSold}</Small>
-              <Heading level={3}>{formatSoldQty(data.summary.items_sold)}</Heading>
-            </Card>
-            <Card style={styles.statCard}>
-              <Small style={styles.statLabel}>{s.lastUpdateLabel}</Small>
-              <Heading level={3}>
-                {data.summary.last_update
-                  ? formatDateTime(data.summary.last_update, timezone)
-                  : s.noUpdatesYet}
-              </Heading>
-            </Card>
-          </View>
-        ) : null}
-
-        {data && Number(data.summary.dues_outstanding ?? 0) > 0 ? (
-          <View style={styles.statRow}>
-            <Card style={styles.statCard}>
-              <Small style={styles.statLabel}>
-                {strings.invoice.payment.split.duesOutstanding}
-              </Small>
-              <Heading level={3}>{formatRupees(data.summary.dues_outstanding ?? '0')}</Heading>
-            </Card>
-          </View>
-        ) : null}
-
-        {data && Number(data.summary.cash_kept ?? 0) + Number(data.summary.tips_total ?? 0) > 0 ? (
-          <View style={styles.statRow}>
-            <Card style={styles.statCard}>
-              <Small style={styles.statLabel}>{s.cashKept}</Small>
-              <Heading level={3}>{formatRupees(data.summary.cash_kept ?? '0')}</Heading>
-            </Card>
-            <Card style={styles.statCard}>
-              <Small style={styles.statLabel}>{s.tipsNotRevenue}</Small>
-              <Heading level={3}>{formatRupees(data.summary.tips_total ?? '0')}</Heading>
-            </Card>
-          </View>
-        ) : null}
-
-        {running ? (
-          <RunningOrdersList
-            data={running}
-            canAdd={can(permissions, 'orders.open')}
-            canBill={can(permissions, 'orders.settle')}
-          />
-        ) : null}
-
-        <View style={styles.dateSwitcher}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={s.changeDate}
-            style={styles.dateArrow}
-            onPress={() => setDate((d) => addDays(d, -1))}
-          >
-            <Icon name="back" size={18} colour={colours.text} />
-          </Pressable>
-          <Small style={styles.dateLabel}>
-            {isToday ? s.todaysSales : formatDate(date, timezone)}
-          </Small>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={s.changeDate}
-            style={[styles.dateArrow, isToday ? styles.dateArrowDisabled : null]}
-            disabled={isToday}
-            onPress={() => setDate((d) => addDays(d, 1))}
-          >
-            <Icon name="chevronRight" size={18} colour={isToday ? colours.muted : colours.text} />
-          </Pressable>
-        </View>
-
-        <View style={styles.toggle}>
-          {(['summary', 'invoice'] as const).map((key) => (
-            <Pressable
-              key={key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: view === key }}
-              style={[styles.toggleBtn, view === key ? styles.toggleBtnActive : null]}
-              onPress={() => setView(key)}
-            >
-              <Small style={view === key ? styles.toggleTextActive : styles.toggleText}>
-                {key === 'summary' ? s.dailySummary : s.byInvoice}
-              </Small>
-            </Pressable>
-          ))}
-        </View>
-
-        {failed ? (
-          <ReadError onRetry={load} loading={loading} />
-        ) : loading ? (
-          <SkeletonList count={3} height={60} />
-        ) : data && data.orders.length === 0 ? (
-          canRecord ? (
-            <EmptyState
-              icon="sales"
-              title={s.noSalesYet}
-              buttonLabel={s.empty.button}
-              onPress={() => router.push(`/record-sale?returnTo=sales&date=${date}`)}
-            />
-          ) : (
-            <Body style={styles.subtitle}>{s.noSalesYet}</Body>
-          )
-        ) : view === 'summary' ? (
-          <View style={styles.list}>
-            {(data?.items ?? []).map((item) => (
-              <DishRow
-                key={item.sell_item_id}
-                item={item}
-                timezone={timezone}
-                onOpenInvoice={openInvoice}
-              />
-            ))}
+            <View style={styles.colSide}>{runningBlock(true)}</View>
           </View>
         ) : (
-          <View style={styles.list}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: duesOnly }}
-              onPress={() => setDuesOnly((on) => !on)}
-              style={[styles.toggleBtn, duesOnly ? styles.toggleBtnActive : null]}
-            >
-              <Small style={duesOnly ? styles.toggleTextActive : styles.toggleText}>
-                {strings.invoice.payment.split.duesFilter}
-              </Small>
-            </Pressable>
-            {(data?.orders ?? [])
-              .filter((order) => !duesOnly || Number(order.balance_due ?? 0) > 0)
-              .map((order) => (
-                <OrderCard
-                  key={`${order.kind}-${order.id}`}
-                  order={order}
-                  timezone={timezone}
-                  canDelete={canDelete}
-                  showTokens={kitchenOn}
-                  onOpenInvoice={openInvoice}
-                  onDelete={setOrderDelete}
+          <>
+            <View>
+              <Heading level={1}>{s.title}</Heading>
+              <Body style={styles.subtitle}>{s.subtitle}</Body>
+            </View>
+
+            {canRecord ? (
+              <View style={styles.newBill}>
+                <Button
+                  label={strings.todayHome.newBill}
+                  variant="primary"
+                  onPress={() =>
+                    router.push(
+                      kitchenOn ? '/orders/new?returnTo=sales' : '/invoices/new?returnTo=sales',
+                    )
+                  }
                 />
+                <View style={styles.newBillLinks}>
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => router.push(`/record-sale?returnTo=sales&date=${date}`)}
+                  >
+                    <Small style={styles.newBillLink}>{strings.todayHome.recordManually}</Small>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => router.push('/import-invoice?returnTo=sales')}
+                  >
+                    <Small style={styles.newBillLink}>{s.importInvoice}</Small>
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
+
+            {data?.summary ? (
+              <>
+                <View style={styles.statRow}>
+                  <Card style={styles.statCard}>
+                    <Small style={styles.statLabel}>{s.today}</Small>
+                    <Heading level={3}>{formatRupees(data.summary.sales_total)}</Heading>
+                    <Small style={styles.statLabel}>{s.beforeTax}</Small>
+                  </Card>
+                  <Card style={styles.statCard}>
+                    <Small style={styles.statLabel}>{s.itemsSold}</Small>
+                    <Heading level={3}>{formatSoldQty(data.summary.items_sold)}</Heading>
+                  </Card>
+                </View>
+                {/* On a phone the date box has its own full-width row, so the date and time stay
+                    on one line. */}
+                {lastUpdateCard}
+              </>
+            ) : null}
+
+            {data && Number(data.summary.dues_outstanding ?? 0) > 0 ? (
+              <View style={styles.statRow}>
+                <Card style={styles.statCard}>
+                  <Small style={styles.statLabel}>
+                    {strings.invoice.payment.split.duesOutstanding}
+                  </Small>
+                  <Heading level={3}>{formatRupees(data.summary.dues_outstanding ?? '0')}</Heading>
+                </Card>
+              </View>
+            ) : null}
+
+            {data &&
+            Number(data.summary.cash_kept ?? 0) + Number(data.summary.tips_total ?? 0) > 0 ? (
+              <View style={styles.statRow}>
+                <Card style={styles.statCard}>
+                  <Small style={styles.statLabel}>{s.cashKept}</Small>
+                  <Heading level={3}>{formatRupees(data.summary.cash_kept ?? '0')}</Heading>
+                </Card>
+                <Card style={styles.statCard}>
+                  <Small style={styles.statLabel}>{s.tipsNotRevenue}</Small>
+                  <Heading level={3}>{formatRupees(data.summary.tips_total ?? '0')}</Heading>
+                </Card>
+              </View>
+            ) : null}
+
+            {runningBlock(false)}
+
+            <View style={styles.dateSwitcher}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={s.changeDate}
+                style={styles.dateArrow}
+                onPress={() => setDate((d) => addDays(d, -1))}
+              >
+                <Icon name="back" size={18} colour={colours.text} />
+              </Pressable>
+              <Small style={styles.dateLabel}>
+                {isToday ? s.todaysSales : formatDate(date, timezone)}
+              </Small>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={s.changeDate}
+                style={[styles.dateArrow, isToday ? styles.dateArrowDisabled : null]}
+                disabled={isToday}
+                onPress={() => setDate((d) => addDays(d, 1))}
+              >
+                <Icon
+                  name="chevronRight"
+                  size={18}
+                  colour={isToday ? colours.muted : colours.text}
+                />
+              </Pressable>
+            </View>
+
+            <View style={styles.toggle}>
+              {(['summary', 'invoice'] as const).map((key) => (
+                <Pressable
+                  key={key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: view === key }}
+                  style={[styles.toggleBtn, view === key ? styles.toggleBtnActive : null]}
+                  onPress={() => setView(key)}
+                >
+                  <Small style={view === key ? styles.toggleTextActive : styles.toggleText}>
+                    {key === 'summary' ? s.dailySummary : s.byInvoice}
+                  </Small>
+                </Pressable>
               ))}
-          </View>
+            </View>
+
+            {failed ? (
+              <ReadError onRetry={load} loading={loading} />
+            ) : loading ? (
+              <SkeletonList count={3} height={60} />
+            ) : data && data.orders.length === 0 ? (
+              canRecord ? (
+                <EmptyState
+                  icon="sales"
+                  title={s.noSalesYet}
+                  buttonLabel={s.empty.button}
+                  onPress={() => router.push(`/record-sale?returnTo=sales&date=${date}`)}
+                />
+              ) : (
+                <Body style={styles.subtitle}>{s.noSalesYet}</Body>
+              )
+            ) : view === 'summary' ? (
+              <View style={styles.list}>
+                {(data?.items ?? []).map((item) => (
+                  <DishRow
+                    key={item.sell_item_id}
+                    item={item}
+                    timezone={timezone}
+                    onOpenInvoice={openInvoice}
+                  />
+                ))}
+              </View>
+            ) : (
+              <View style={styles.list}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: duesOnly }}
+                  onPress={() => setDuesOnly((on) => !on)}
+                  style={[styles.toggleBtn, duesOnly ? styles.toggleBtnActive : null]}
+                >
+                  <Small style={duesOnly ? styles.toggleTextActive : styles.toggleText}>
+                    {strings.invoice.payment.split.duesFilter}
+                  </Small>
+                </Pressable>
+                {(data?.orders ?? [])
+                  .filter((order) => !duesOnly || Number(order.balance_due ?? 0) > 0)
+                  .map((order) => (
+                    <OrderCard
+                      key={`${order.kind}-${order.id}`}
+                      order={order}
+                      timezone={timezone}
+                      canDelete={canDelete}
+                      showTokens={kitchenOn}
+                      onOpenInvoice={openInvoice}
+                      onDelete={setOrderDelete}
+                    />
+                  ))}
+              </View>
+            )}
+          </>
         )}
       </Screen>
 
@@ -409,6 +623,11 @@ function DishRow({
 }
 
 const styles = StyleSheet.create({
+  cols: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl },
+  colMain: { flex: 1, minWidth: 0, gap: spacing.lg },
+  colSide: { width: 380 },
+  statSmall: { fontSize: type.md },
+  // On a phone the date box gets its own row, so the date and time stay on one line.
   newBill: { gap: spacing.xs },
   newBillLinks: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, minHeight: 32 },
   newBillLink: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
@@ -423,6 +642,7 @@ const styles = StyleSheet.create({
   },
   statRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.md,
   },
   statCard: {

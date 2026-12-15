@@ -20,7 +20,7 @@ import {
   formatTodayLong,
 } from '../src/format';
 import { greetingPeriod } from '../src/greeting';
-import { TodayBlock, type BlockLine } from '../src/home/TodayBlock';
+import { TodayBlock, TodayBlockSkeleton, type BlockLine } from '../src/home/TodayBlock';
 import { useKitchenOn } from '../src/invoices/useKitchenOn';
 import { useRunningOrders } from '../src/orders/useRunningOrders';
 import { ekAppliedCoverageStorage } from '../src/screens/ekSetupStore';
@@ -608,32 +608,33 @@ function OwnerHome() {
     </>
   );
 
-  const salesBlock =
-    canSeeSales && summary ? (
-      <TodayBlock
-        title={th.sales}
-        icon="sales"
-        headline={formatRupees(summary.sales_total)}
-        lines={salesLines}
-      >
+  const salesBlock = !canSeeSales ? null : !summary ? (
+    <TodayBlockSkeleton />
+  ) : (
+    <TodayBlock
+      title={th.sales}
+      icon="sales"
+      headline={formatRupees(summary.sales_total)}
+      lines={salesLines}
+    >
+      {canRecordSales ? (
+        <Button label={th.newBill} variant="primary" onPress={() => router.push(newBillRoute)} />
+      ) : null}
+      <View style={styles.blockLinks}>
+        <Pressable accessibilityRole="link" onPress={() => router.push('/sales')}>
+          <Small style={styles.continueLink}>{th.todaysBills}</Small>
+        </Pressable>
         {canRecordSales ? (
-          <Button label={th.newBill} variant="primary" onPress={() => router.push(newBillRoute)} />
-        ) : null}
-        <View style={styles.blockLinks}>
-          <Pressable accessibilityRole="link" onPress={() => router.push('/sales')}>
-            <Small style={styles.continueLink}>{th.todaysBills}</Small>
+          <Pressable
+            accessibilityRole="link"
+            onPress={() => router.push('/record-sale?returnTo=home')}
+          >
+            <Small style={styles.continueLink}>{th.recordManually}</Small>
           </Pressable>
-          {canRecordSales ? (
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => router.push('/record-sale?returnTo=home')}
-            >
-              <Small style={styles.continueLink}>{th.recordManually}</Small>
-            </Pressable>
-          ) : null}
-        </View>
-      </TodayBlock>
-    ) : null;
+        ) : null}
+      </View>
+    </TodayBlock>
+  );
 
   const stockBlock = today ? (
     <TodayBlock
@@ -641,6 +642,7 @@ function OwnerHome() {
       icon="stock"
       headline={stockHeadline}
       headlineColour={stockHeadlineColour}
+      headlineSmall
       lines={stockLines}
       row={homeWide}
     >
@@ -659,7 +661,9 @@ function OwnerHome() {
         />
       ) : null}
     </TodayBlock>
-  ) : null;
+  ) : (
+    <TodayBlockSkeleton />
+  );
 
   const wastageBlock = today ? (
     <TodayBlock
@@ -680,9 +684,13 @@ function OwnerHome() {
         />
       ) : null}
     </TodayBlock>
-  ) : null;
+  ) : (
+    <TodayBlockSkeleton />
+  );
 
-  const reportsBlock = canSeeReports ? (
+  const reportsBlock = !canSeeReports ? null : !weekCost ? (
+    <TodayBlockSkeleton />
+  ) : (
     <TodayBlock title={th.reports} icon="reports" headline={reportsHeadline} lines={reportsLines}>
       <Button
         label={th.seeReports}
@@ -690,7 +698,7 @@ function OwnerHome() {
         onPress={() => router.push('/reports?period=7d' as Parameters<typeof router.push>[0])}
       />
     </TodayBlock>
-  ) : null;
+  );
 
   const alertsStrip = canSeeAlerts ? (
     alertsOnPlan ? (
@@ -726,7 +734,9 @@ function OwnerHome() {
     <AppShell active="home">
       <Screen maxWidth={homeWide ? WORK_MAX_WIDTH : HOME_CONTENT_WIDTH}>
         <View>
-          <Heading level={1}>{s.greeting(user!.name, greetingPeriod(timezone))}</Heading>
+          <Heading level={1} style={homeWide ? undefined : styles.greetingPhone}>
+            {s.greeting(user!.name, greetingPeriod(timezone))}
+          </Heading>
           <Muted>{`${business.name} · ${formatTodayLong(timezone)}`}</Muted>
         </View>
 
@@ -784,6 +794,8 @@ function OwnerHome() {
 }
 
 const styles = StyleSheet.create({
+  // One line, about 22px, on a phone.
+  greetingPhone: { fontSize: 20, lineHeight: 26 },
   loading: {
     flex: 1,
     alignItems: 'center',

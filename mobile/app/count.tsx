@@ -164,7 +164,7 @@ export default function Count() {
   const canImport = can(permissions, 'counts.import');
   if (!canCreate && !canImport) {
     return (
-      <AppShell active="home">
+      <AppShell active="stock">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>
           <NoAccess />
         </Screen>
@@ -174,7 +174,7 @@ export default function Count() {
   if (!canCreate) {
     // A Manager: the import is the only way in.
     return (
-      <AppShell active="home">
+      <AppShell active="stock">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>
           <Heading level={1}>{s.title}</Heading>
           <EntryCard
@@ -268,7 +268,7 @@ export default function Count() {
 
   if (saved) {
     return (
-      <AppShell active="home">
+      <AppShell active="stock">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>
           <View style={styles.savedWrap}>
             <View style={styles.savedIcon}>
@@ -293,7 +293,7 @@ export default function Count() {
   const guardUnit = guardLine?.entryUnit || guardItem?.unit || '';
 
   return (
-    <AppShell active="home">
+    <AppShell active="stock">
       <Screen maxWidth={HOME_CONTENT_WIDTH}>
         <Heading level={1}>{isFirstCount ? s.startingStockTitle : s.title}</Heading>
         <Body style={styles.subtitle}>

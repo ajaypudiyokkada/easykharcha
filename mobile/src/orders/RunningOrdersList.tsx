@@ -12,15 +12,25 @@ const s = strings.openOrder;
 
 type Props = {
   data: RunningOrders;
+  /** Show the section even with nothing running (the laptop's side column is always there). */
+  showEmpty?: boolean;
   canAdd: boolean;
   canBill: boolean;
 };
 
 /** The Sales screen's "Running orders": every open order with how long it has been open, how many
  * items and the running total, and its two quick buttons. Tapping a row opens the order. */
-export function RunningOrdersList({ data, canAdd, canBill }: Props) {
+export function RunningOrdersList({ data, canAdd, canBill, showEmpty }: Props) {
   const router = useRouter();
-  if (data.orders.length === 0) return null;
+  if (data.orders.length === 0) {
+    if (!showEmpty) return null;
+    return (
+      <View style={styles.wrap}>
+        <Small style={styles.heading}>{s.runningOrders}</Small>
+        <Small style={styles.meta}>{s.noRunning}</Small>
+      </View>
+    );
+  }
   return (
     <View style={styles.wrap}>
       <Small style={styles.heading}>{s.runningOrders}</Small>

@@ -212,10 +212,12 @@ def _reason(data) -> str:
     return f"{text}: {note}" if note else text
 
 
-def _notice(business: Business, token: Token, text: str) -> None:
+def _notice(business: Business, token: Token, text: str, detail: str = "") -> None:
     """A dismissible line on the Kitchen board, only while the token is still being cooked."""
     if token.status == TokenStatus.OPEN:
-        KitchenNotice.objects.create(business=business, token=token, text=text[:200])
+        KitchenNotice.objects.create(
+            business=business, token=token, text=text[:200], detail=detail[:300]
+        )
 
 
 def _drop_empty_token(token: Token) -> None:
@@ -284,7 +286,8 @@ def cancel_item(*, business: Business, user, order: Order, item_id: int, data) -
             _notice(
                 business,
                 token,
-                f"Cancelled: {_qty_text(quantity)} × {item.name} ({token.display})",
+                f"Cancelled: {_qty_text(quantity)} × {item.name}",
+                f"{token.display} · {locked.label} · {reason}",
             )
             _drop_empty_token(token)
         log_action(
@@ -314,7 +317,12 @@ def cancel_order(*, business: Business, user, order: Order, data) -> Order:
             cancelled_by=user,
         )
         for token in Token.objects.select_for_update().filter(order=locked):
-            _notice(business, token, f"Cancelled: whole order {token.display} ({locked.label})")
+            _notice(
+                business,
+                token,
+                "Cancelled: whole order",
+                f"{token.display} · {locked.label} · {reason}",
+            )
             if token.status != TokenStatus.CANCELLED:
                 token.status = TokenStatus.CANCELLED
                 token.save(update_fields=["status"])

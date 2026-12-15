@@ -286,14 +286,25 @@ export default function KitchenBoardScreen() {
           ) : null}
 
           {(board?.notices ?? []).map((notice) => (
-            <View key={notice.id} style={styles.noticeRow} accessibilityLiveRegion="polite">
-              <Icon name="warning" size={20} colour={colours.danger} />
-              <Body style={styles.noticeText}>{notice.text}</Body>
-              <Button
-                label={strings.openOrder.dismissNotice}
-                variant="secondary"
-                onPress={() => void dismissCancelled(notice.id)}
-              />
+            <View
+              key={notice.id}
+              style={[styles.noticeCard, isWide ? styles.noticeCardWide : null]}
+              accessibilityLiveRegion="polite"
+            >
+              <View style={styles.noticeMain}>
+                <Icon name="warning" size={22} colour={colours.danger} />
+                <View style={styles.noticeTextWrap}>
+                  <Body style={styles.noticeText}>{notice.text}</Body>
+                  {notice.detail ? <Small style={styles.muted}>{notice.detail}</Small> : null}
+                </View>
+              </View>
+              <View style={isWide ? styles.noticeButtonWide : null}>
+                <Button
+                  label={strings.openOrder.dismissNotice}
+                  variant="outline"
+                  onPress={() => void dismissCancelled(notice.id)}
+                />
+              </View>
             </View>
           ))}
 
@@ -399,7 +410,7 @@ function TokenCard({
     >
       <View style={styles.cardTop}>
         <Body style={styles.tokenNumber} numberOfLines={1}>
-          {dayLabel ? `${token.display} · ${dayLabel}` : token.display}
+          {token.display}
         </Body>
         <View style={[styles.timer, { borderColor: colour }]}>
           <Icon name="clock" size={16} colour={colour} />
@@ -408,6 +419,7 @@ function TokenCard({
           </Small>
         </View>
       </View>
+      {dayLabel ? <Small style={styles.dayLabel}>{dayLabel}</Small> : null}
       <Body style={styles.label} numberOfLines={2}>
         {token.order_label}
       </Body>
@@ -450,17 +462,30 @@ function TokenCard({
 }
 
 const styles = StyleSheet.create({
-  noticeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
+  // A full-width card (never squeezed by its button): the text above and Dismiss full width on a
+  // phone, text and Dismiss side by side on a laptop. The amber edge and warning icon mark it.
+  noticeCard: {
+    width: '100%',
+    gap: spacing.md,
     padding: spacing.md,
     borderWidth: 2,
-    borderColor: colours.danger,
+    borderLeftWidth: 6,
+    borderColor: colours.highlight,
     borderRadius: radii.md,
-    backgroundColor: colours.card,
+    backgroundColor: colours.background,
   },
-  noticeText: { flex: 1, minWidth: 0, fontFamily: fonts.bodyExtraBold },
+  noticeCardWide: { flexDirection: 'row', alignItems: 'center' },
+  noticeMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  noticeTextWrap: { flex: 1, minWidth: 0, gap: 2 },
+  noticeButtonWide: { width: 160 },
+  noticeText: { fontFamily: fonts.bodyExtraBold },
+
   loading: {
     flex: 1,
     alignItems: 'center',
@@ -472,6 +497,7 @@ const styles = StyleSheet.create({
   gap: { gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
   muted: { color: colours.muted },
+  dayLabel: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
   linkBtn: { minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET, justifyContent: 'center' },
   linkText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   empty: {

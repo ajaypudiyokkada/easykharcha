@@ -72,6 +72,15 @@ export default function OrderScreen() {
     }, [load]),
   );
 
+  // Wait for the saved session to come back before deciding: a reload or a deep link to an order
+  // must open that order, not bounce through the login page to Home.
+  if (status === 'bootstrapping') {
+    return (
+      <View style={styles.loading}>
+        <ActivityIndicator color={colours.primary} />
+      </View>
+    );
+  }
   if (status === 'signedOut' || !user) return <Redirect href="/login" />;
   if (!business) return null;
 
@@ -160,7 +169,7 @@ export default function OrderScreen() {
             />
           ) : null}
           {canCancel ? (
-            <Button label={s.cancelOrder} variant="secondary" onPress={() => setCancelAll(true)} />
+            <Button label={s.cancelOrder} variant="danger" onPress={() => setCancelAll(true)} />
           ) : null}
           {!canSettle && !canCancel ? <Small style={styles.muted}>{s.notYours}</Small> : null}
         </View>
@@ -196,7 +205,7 @@ export default function OrderScreen() {
                     onPress={() => setCancelLine(line)}
                     style={styles.lineAction}
                   >
-                    <Small style={styles.link}>{s.reduceItem}</Small>
+                    <Small style={styles.linkDanger}>{s.reduceItem}</Small>
                   </Pressable>
                 ) : null}
               </View>
@@ -298,6 +307,13 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center' },
   backBtn: { minHeight: 44, justifyContent: 'center' },
   link: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
+  linkDanger: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
+  loading: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colours.background,
+  },
   muted: { color: colours.muted },
   bold: { fontFamily: fonts.bodyExtraBold },
   cols: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl },

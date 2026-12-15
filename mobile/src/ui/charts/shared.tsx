@@ -63,7 +63,7 @@ export function ChartHeader({ title, unit }: { title: string; unit: string }) {
   return (
     <View style={styles.titleRow}>
       <Heading level={3}>{title}</Heading>
-      <Muted size="sm">{unit}</Muted>
+      {unit.trim() === '₹' ? null : <Muted size="sm">{unit}</Muted>}
     </View>
   );
 }

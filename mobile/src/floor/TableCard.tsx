@@ -12,6 +12,8 @@ import { minutesOpen, STATE_STYLE } from './stateStyle';
 const s = strings.floorBoard;
 
 type Props = {
+  /** A phone: a smaller card with just the name, state, total and time. */
+  compact?: boolean;
   table: DashTable;
   receivedAt: number | null;
   now: number;
@@ -60,7 +62,7 @@ function OrderLine({
 /** One table on the floor: its name, its state (label and icon, plus a colour edge) and, when busy,
  * how long it has been open, the running total, the item count and the token chips. Two orders on a
  * table are stacked on the same card. */
-export function TableCard({ table, receivedAt, now, onPress }: Props) {
+export function TableCard({ table, receivedAt, now, onPress, compact }: Props) {
   const look = STATE_STYLE[table.state];
   const label = `${table.name}, ${s.states[table.state]}`;
   return (
@@ -72,6 +74,8 @@ export function TableCard({ table, receivedAt, now, onPress }: Props) {
         styles.card,
         { borderColor: look.colour },
         table.state === 'free' ? styles.free : null,
+        compact ? styles.compactCard : null,
+        compact && table.state === 'free' ? styles.compactFree : null,
         table.shape === 'round' ? styles.round : null,
       ]}
     >
@@ -86,7 +90,18 @@ export function TableCard({ table, receivedAt, now, onPress }: Props) {
           />
         ) : null}
       </View>
-      {table.orders.length === 0 ? (
+      {compact ? (
+        table.orders.length > 0 ? (
+          <Small style={styles.meta}>
+            {[
+              formatRupees(table.orders.reduce((sum, o) => sum + Number(o.total), 0)),
+              s.minutes(
+                Math.max(...table.orders.map((o) => minutesOpen(o.open_seconds, receivedAt, now))),
+              ),
+            ].join(' · ')}
+          </Small>
+        ) : null
+      ) : table.orders.length === 0 ? (
         <Small style={styles.meta}>
           {table.seats ? strings.floorSetup.seatsText(table.seats) : s.freeHint}
         </Small>
@@ -97,7 +112,7 @@ export function TableCard({ table, receivedAt, now, onPress }: Props) {
             <OrderLine key={order.id} order={order} receivedAt={receivedAt} now={now} />
           ))
       )}
-      {table.orders.length > 2 ? (
+      {!compact && table.orders.length > 2 ? (
         <Small style={styles.meta}>{`+${table.orders.length - 2}`}</Small>
       ) : null}
     </Pressable>
@@ -148,6 +163,8 @@ const styles = StyleSheet.create({
   },
   free: { backgroundColor: colours.background, borderStyle: 'dashed' },
   round: { borderRadius: radii.lg },
+  compactCard: { minHeight: MIN_TOUCH_TARGET * 1.5, padding: spacing.xs },
+  compactFree: { minHeight: MIN_TOUCH_TARGET },
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   roundBadge: {
     width: 14,

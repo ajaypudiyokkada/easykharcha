@@ -82,7 +82,7 @@ export default function CountDetailScreen() {
   }
   if (!can(permissions, 'counts.review')) {
     return (
-      <AppShell active="home">
+      <AppShell active="stock">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>
           <NoAccess />
         </Screen>
@@ -93,7 +93,7 @@ export default function CountDetailScreen() {
   const timezone = business?.timezone ?? 'Asia/Kolkata';
 
   return (
-    <AppShell active="home">
+    <AppShell active="stock">
       <Screen maxWidth={HOME_CONTENT_WIDTH}>
         <Heading level={1}>{s.detailTitle}</Heading>
         <Body style={styles.subtitle}>{s.detailSubtitle}</Body>

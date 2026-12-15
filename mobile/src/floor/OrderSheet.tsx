@@ -153,7 +153,7 @@ export function OrderSheet({ title, orders, receivedAt, now, onClose, onChanged 
                         onPress={() => setCancelItem({ order, item })}
                         style={styles.itemAction}
                       >
-                        <Small style={styles.link}>{o.reduceItem}</Small>
+                        <Small style={styles.linkDanger}>{o.reduceItem}</Small>
                       </Pressable>
                     ) : null}
                   </View>
@@ -190,7 +190,7 @@ export function OrderSheet({ title, orders, receivedAt, now, onClose, onChanged 
                   {canCancel ? (
                     <Button
                       label={o.cancelOrder}
-                      variant="outline"
+                      variant="danger"
                       onPress={() => setCancelling(order)}
                     />
                   ) : null}
@@ -240,5 +240,5 @@ const styles = StyleSheet.create({
   },
   buttons: { gap: spacing.sm, marginTop: spacing.sm },
   itemAction: { minHeight: 44, justifyContent: 'center' },
-  link: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
+  linkDanger: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
 });

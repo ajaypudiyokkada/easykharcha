@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '../api/client';
 import type { DiningTable, FloorArea, TableShape } from '../api/tables';
@@ -11,6 +11,7 @@ import { MIN_TOUCH_TARGET } from '../ui/constants';
 
 const s = strings.floorSetup;
 const CELL = 76;
+const MIN_CELL = 44;
 const MAX_ROWS = 20;
 const MAX_COLS = 12;
 
@@ -229,9 +230,16 @@ function AreaGrid({
 }) {
   const maxRow = Math.max(-1, ...area.tables.map((t) => t.row ?? 0));
   const maxCol = Math.max(-1, ...area.tables.map((t) => t.col ?? 0));
+  const [width, setWidth] = useState(0);
   const rows = Math.min(MAX_ROWS, Math.max(2, maxRow + 2));
-  const cols = Math.min(MAX_COLS, Math.max(4, maxCol + 2));
+  const wantCols = Math.min(MAX_COLS, Math.max(4, maxCol + 2));
   const at = new Map(area.tables.map((t) => [`${t.row ?? 0}:${t.col ?? 0}`, t]));
+  // Cells shrink to fit the screen (never narrower than a touch target) and a row that still cannot
+  // fit wraps onto the next line, so the grid never scrolls sideways.
+  const fit = width > 0 ? Math.floor(width / (MIN_CELL + 6)) : wantCols;
+  // Spare empty columns are dropped when there is no room for them; the tables' own columns stay.
+  const cols = Math.max(maxCol + 1, Math.min(wantCols, fit));
+  const cell = width > 0 ? Math.max(MIN_CELL, Math.min(CELL, Math.floor(width / cols) - 6)) : CELL;
   return (
     <View style={styles.area}>
       <View style={styles.areaHead}>
@@ -242,47 +250,48 @@ function AreaGrid({
         {last ? null : <Link label={s.moveDown} onPress={() => onMove('down')} />}
         {area.tables.length === 0 ? <Link label={s.deleteArea} onPress={onDelete} /> : null}
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <View>
-          {Array.from({ length: rows }, (_, r) => (
-            <View key={r} style={styles.gridRow}>
-              {Array.from({ length: cols }, (_, c) => {
-                const table = at.get(`${r}:${c}`);
-                return table ? (
-                  <Pressable
-                    key={c}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${s.editTable}: ${table.name}`}
-                    onPress={() => onTable(table)}
-                    style={[
-                      styles.cell,
-                      styles.table,
-                      table.shape === 'round' ? styles.round : null,
-                    ]}
-                  >
-                    <Body style={styles.tableName} numberOfLines={1}>
-                      {table.name}
-                    </Body>
-                    {table.seats ? (
-                      <Small style={styles.muted}>{s.seatsText(table.seats)}</Small>
-                    ) : null}
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    key={c}
-                    accessibilityRole="button"
-                    accessibilityLabel={s.emptyCell(r + 1, c + 1)}
-                    onPress={() => onCell(r, c)}
-                    style={[styles.cell, styles.empty]}
-                  >
-                    <Body style={styles.plus}>+</Body>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ))}
-        </View>
-      </ScrollView>
+      <View onLayout={(e) => setWidth(Math.floor(e.nativeEvent.layout.width))}>
+        {Array.from({ length: rows }, (_, r) => (
+          <View key={r} style={styles.gridRow}>
+            {Array.from({ length: cols }, (_, c) => {
+              const table = at.get(`${r}:${c}`);
+              const size = { width: cell, height: cell };
+              return table ? (
+                <Pressable
+                  key={c}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${s.editTable}: ${table.name}`}
+                  onPress={() => onTable(table)}
+                  style={[
+                    styles.cell,
+                    size,
+                    styles.table,
+                    cell < 60 ? styles.cellSmall : null,
+                    table.shape === 'round' ? { borderRadius: cell / 2 } : null,
+                  ]}
+                >
+                  <Body style={styles.tableName} numberOfLines={2}>
+                    {table.name}
+                  </Body>
+                  {table.seats && cell >= 64 ? (
+                    <Small style={styles.muted}>{s.seatsText(table.seats)}</Small>
+                  ) : null}
+                </Pressable>
+              ) : (
+                <Pressable
+                  key={c}
+                  accessibilityRole="button"
+                  accessibilityLabel={s.emptyCell(r + 1, c + 1)}
+                  onPress={() => onCell(r, c)}
+                  style={[styles.cell, size, styles.empty]}
+                >
+                  <Body style={styles.plus}>+</Body>
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -544,7 +553,7 @@ function TableSheet({
         {error ? <Banner kind="error">{error}</Banner> : null}
         <Button label={s.save} variant="primary" onPress={save} />
         {editing?.kind === 'edit' ? (
-          <Button label={s.removeTable} variant="outline" onPress={() => onRemove(editing.table)} />
+          <Button label={s.removeTable} variant="danger" onPress={() => onRemove(editing.table)} />
         ) : null}
       </View>
     </Sheet>
@@ -561,7 +570,7 @@ const styles = StyleSheet.create({
   areaName: { fontFamily: fonts.bodyExtraBold },
   link: { minHeight: 32, justifyContent: 'center' },
   linkText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
-  gridRow: { flexDirection: 'row' },
+  gridRow: { flexDirection: 'row', flexWrap: 'wrap' },
   cell: {
     width: CELL,
     height: CELL,
@@ -577,7 +586,9 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   round: { borderRadius: CELL / 2 },
-  tableName: { fontFamily: fonts.bodyExtraBold, textAlign: 'center' },
+  tableName: { fontFamily: fonts.bodyExtraBold, fontSize: 12, lineHeight: 14, textAlign: 'center' },
+  // A small cell has less room: tighter corners so the name is never clipped by them.
+  cellSmall: { borderRadius: 10, padding: 0 },
   empty: { borderWidth: 2, borderColor: colours.mint, borderStyle: 'dashed' },
   plus: { color: colours.muted, fontSize: 22 },
   addArea: { gap: spacing.sm },
