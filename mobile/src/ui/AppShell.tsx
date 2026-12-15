@@ -200,7 +200,7 @@ export function AppShell({ active, children }: Props) {
   const more = limited ? baseMore : [...extras, buyHistory, ...baseMore];
   const moreBadge = limited
     ? 0
-    : (kitchen.show ? kitchen.count : 0) + (floor.show ? floor.ready : 0);
+    : (kitchen.show ? kitchen.count : 0) + (floor.show ? floor.running : 0);
   const visiblePrimary = primary.filter((item) => hasNavPermission(permissions, item.permission));
   const visibleMore = more.filter((item) => hasNavPermission(permissions, item.permission));
 
@@ -218,7 +218,7 @@ export function AppShell({ active, children }: Props) {
           dismissFloorNotice();
           go('/floor');
         }}
-        style={[styles.notice, { top: insets.top + spacing.sm }]}
+        style={[styles.notice, isWide ? styles.noticeWide : { top: insets.top + spacing.sm }]}
       >
         <Icon name="floor" size={20} colour={colours.card} />
         <Body style={styles.noticeText}>{strings.floor.noticeLabel}</Body>
@@ -233,7 +233,7 @@ export function AppShell({ active, children }: Props) {
           dismissNotice();
           go('/kitchen');
         }}
-        style={[styles.notice, { top: insets.top + spacing.sm }]}
+        style={[styles.notice, isWide ? styles.noticeWide : { top: insets.top + spacing.sm }]}
       >
         <Icon name="kitchen" size={20} colour={colours.card} />
         <Body style={styles.noticeText}>{strings.kitchen.noticeLabel}</Body>
@@ -491,6 +491,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: radii.md,
     backgroundColor: colours.primary,
+  },
+  // On a laptop a notice sits at the bottom of the work area, beside the side menu, clear of the page
+  // title and the actions at the top and the pinned buttons at the right.
+  noticeWide: {
+    left: NAV_SIDE_WIDTH + spacing.xl,
+    right: undefined,
+    bottom: spacing.xl,
+    width: 360,
   },
   noticeText: { color: colours.card, fontFamily: fonts.bodyExtraBold, flex: 1 },
   root: {

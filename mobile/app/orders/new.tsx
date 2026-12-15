@@ -19,6 +19,7 @@ import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { AppShell } from '../../src/ui/AppShell';
 import { useTapHint } from '../../src/orders/tapHint';
+import { quietKitchenNotice } from '../../src/kitchen/kitchenStore';
 import { ItemTiles } from '../../src/orders/ItemTiles';
 import { gstSplit } from '../../src/invoices/gstMath';
 import { AddItemSheet } from '../../src/invoices/AddItemSheet';
@@ -588,6 +589,7 @@ export default function NewOrder() {
         setPrefs(remembered);
         void saveOrderPrefs(businessId, remembered);
       }
+      quietKitchenNotice();
       setStage({ kind: 'success', placed });
       // Step F3: the print step opens by itself when the business asked for it (the browser still asks).
       if (!settleMode && settings?.auto_print_token && placed.token_id) {
@@ -672,6 +674,7 @@ export default function NewOrder() {
           void saveOrderPrefs(businessId, remembered);
         }
       }
+      quietKitchenNotice();
       setStage({ kind: 'sent', sent, addon: addonMode });
       if (settings?.auto_print_token) void slipPrinter(sent.order_id, sent.token_id);
     } catch (err) {
@@ -930,6 +933,7 @@ export default function NewOrder() {
       return inShell(
         <Screen fit maxWidth={WORK_MAX_WIDTH}>
           {payHeader}
+          {settleMode ? <Small style={styles.muted}>{s.paymentSubtitleOpen}</Small> : null}
           {payNotices}
           <View style={styles.panels}>
             <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
