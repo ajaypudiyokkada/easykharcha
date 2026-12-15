@@ -75,11 +75,16 @@ export function TableCard({ table, receivedAt, now, onPress }: Props) {
         table.shape === 'round' ? styles.round : null,
       ]}
     >
-      <View style={styles.head}>
-        <Body style={styles.name} numberOfLines={1}>
-          {table.name}
-        </Body>
+      <Body style={styles.name}>{table.name}</Body>
+      <View style={styles.chipRow}>
         <StateChip state={table.state} />
+        {table.shape === 'round' ? (
+          <View
+            accessible
+            accessibilityLabel={strings.floorSetup.shapes.round}
+            style={styles.roundBadge}
+          />
+        ) : null}
       </View>
       {table.orders.length === 0 ? (
         <Small style={styles.meta}>
@@ -119,10 +124,8 @@ export function CounterCard({
       onPress={onPress}
       style={[styles.card, styles.counter, { borderColor: look.colour }]}
     >
-      <View style={styles.head}>
-        <Body style={styles.name} numberOfLines={1}>
-          {order.label || strings.order.defaultLabel}
-        </Body>
+      <Body style={styles.name}>{order.label || strings.order.defaultLabel}</Body>
+      <View style={styles.chipRow}>
         <StateChip state={order.state} />
       </View>
       <OrderLine order={order} receivedAt={receivedAt} now={now} />
@@ -132,7 +135,9 @@ export function CounterCard({
 
 const styles = StyleSheet.create({
   card: {
-    flexGrow: 1,
+    // A fixed-size card: the grid decides its width, so a lone table never stretches.
+    flexGrow: 0,
+    alignSelf: 'stretch',
     minHeight: MIN_TOUCH_TARGET * 2,
     gap: spacing.xs,
     padding: spacing.sm,
@@ -143,9 +148,16 @@ const styles = StyleSheet.create({
   },
   free: { backgroundColor: colours.background, borderStyle: 'dashed' },
   round: { borderRadius: radii.lg },
+  chipRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  roundBadge: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 2,
+    borderColor: colours.muted,
+  },
   counter: { width: 220, flexGrow: 0 },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
-  name: { fontFamily: fonts.bodyExtraBold, flexShrink: 1 },
+  name: { fontFamily: fonts.bodyExtraBold },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   chipText: { fontFamily: fonts.bodyExtraBold },
   order: { gap: 2 },

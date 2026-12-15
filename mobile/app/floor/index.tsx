@@ -83,7 +83,17 @@ function AreaBoard({
         return (
           <View key={r} style={styles.gridRow}>
             {cells.map((table, c) => (
-              <View key={c} style={styles.gridCell}>
+              <View
+                key={c}
+                style={[
+                  styles.gridCell,
+                  wide
+                    ? styles.gridCellWide
+                    : cols >= 3
+                      ? styles.gridCellThird
+                      : styles.gridCellHalf,
+                ]}
+              >
                 {table ? card(table) : null}
               </View>
             ))}
@@ -345,5 +355,8 @@ const styles = StyleSheet.create({
   list: { gap: spacing.sm },
   grid: { gap: spacing.sm },
   gridRow: { flexDirection: 'row', gap: spacing.sm },
-  gridCell: { flex: 1, minWidth: 0 },
+  gridCell: { minWidth: 0 },
+  gridCellWide: { width: 184 },
+  gridCellThird: { width: '31.5%' },
+  gridCellHalf: { width: '48%' },
 });

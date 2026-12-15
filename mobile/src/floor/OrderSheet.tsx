@@ -1,8 +1,8 @@
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
-import type { DashOrder } from '../api/floorDashboard';
+import type { DashItem, DashOrder } from '../api/floorDashboard';
 import { useAuth } from '../auth/AuthContext';
 import { can } from '../auth/permissions';
 import { formatRupees, formatSoldQty } from '../format';
@@ -41,6 +41,7 @@ export function OrderSheet({ title, orders, receivedAt, now, onClose, onChanged 
   const printBill = usePrintRunningBill();
   const [message, setMessage] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<DashOrder | null>(null);
+  const [cancelItem, setCancelItem] = useState<{ order: DashOrder; item: DashItem } | null>(null);
 
   async function deliver(order: DashOrder) {
     setMessage(null);
@@ -90,6 +91,28 @@ export function OrderSheet({ title, orders, receivedAt, now, onClose, onChanged 
     }
   }
 
+  async function confirmCancelItem(choice: CancelChoice): Promise<string | null> {
+    if (!cancelItem) return null;
+    try {
+      await authedFetch(
+        `/businesses/${business!.id}/orders/${cancelItem.order.id}/items/${cancelItem.item.id}/cancel/`,
+        {
+          method: 'POST',
+          body: {
+            reason: choice.reason,
+            note: choice.note,
+            ...(choice.quantity !== null ? { quantity: String(choice.quantity) } : {}),
+          },
+        },
+      );
+      setCancelItem(null);
+      onChanged();
+      return null;
+    } catch (err) {
+      return refusalMessage(err, '') ?? s.cancelFailed;
+    }
+  }
+
   return (
     <>
       <Sheet visible={orders.length > 0} onClose={onClose} title={title}>
@@ -123,6 +146,16 @@ export function OrderSheet({ title, orders, receivedAt, now, onClose, onChanged 
                         ? `${item.token_display} · ${s.tokenState[item.state]}`
                         : ''}
                     </Small>
+                    {canCancel ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${o.reduceItem} ${item.name}`}
+                        onPress={() => setCancelItem({ order, item })}
+                        style={styles.itemAction}
+                      >
+                        <Small style={styles.link}>{o.reduceItem}</Small>
+                      </Pressable>
+                    ) : null}
                   </View>
                 ))}
                 <View style={styles.buttons}>
@@ -168,6 +201,14 @@ export function OrderSheet({ title, orders, receivedAt, now, onClose, onChanged 
         </View>
       </Sheet>
       <CancelSheet
+        visible={cancelItem !== null}
+        title={cancelItem ? o.cancelItemTitle(cancelItem.item.name) : ''}
+        maxQuantity={cancelItem ? Number(cancelItem.item.quantity) : null}
+        confirmLabel={o.cancelItemConfirm}
+        onClose={() => setCancelItem(null)}
+        onConfirm={confirmCancelItem}
+      />
+      <CancelSheet
         visible={cancelling !== null}
         title={o.cancelOrderTitle}
         body={o.cancelOrderBody}
@@ -198,4 +239,6 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   buttons: { gap: spacing.sm, marginTop: spacing.sm },
+  itemAction: { minHeight: 44, justifyContent: 'center' },
+  link: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
 });

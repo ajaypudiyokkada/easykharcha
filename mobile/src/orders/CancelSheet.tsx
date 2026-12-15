@@ -37,7 +37,7 @@ export function CancelSheet({
 }: Props) {
   const [reason, setReason] = useState<CancelReason | null>(null);
   const [note, setNote] = useState('');
-  const [quantity, setQuantity] = useState(maxQuantity ?? 1);
+  const [quantity, setQuantity] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -45,7 +45,8 @@ export function CancelSheet({
     if (!visible) return;
     setReason(null);
     setNote('');
-    setQuantity(maxQuantity ?? 1);
+    // Reducing starts at one unit; cancelling the whole line is a few taps on the stepper.
+    setQuantity(1);
     setError(null);
   }, [visible, maxQuantity]);
 

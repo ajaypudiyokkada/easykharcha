@@ -59,6 +59,15 @@ export function formatDateTime(iso: string, timeZone: string): string {
   }).format(new Date(iso));
 }
 
+/** A business day ("2026-12-10") as "10 Dec". */
+export function formatBusinessDay(day: string): string {
+  return new Intl.DateTimeFormat('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T00:00:00Z`));
+}
+
 export function formatDate(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat('en-IN', {
     timeZone,

@@ -746,6 +746,7 @@ export default function NewOrder() {
       <Screen>
         <SentView
           sent={stage.sent}
+          addon={stage.addon}
           onViewOrder={() => router.replace(`/orders/${stage.sent.order_id}` as never)}
           onAddItems={() => router.replace(`/orders/new?orderId=${stage.sent.order_id}` as never)}
           onNewOrder={startAnother}
@@ -821,7 +822,9 @@ export default function NewOrder() {
           </View>
         ) : null}
         <Button
-          label={saving ? s.placing : s.place}
+          label={
+            settleMode ? (saving ? o.completing : o.completeBill) : saving ? s.placing : s.place
+          }
           variant="primary"
           onPress={() => placeOrder()}
           disabled={saving || !isFullyPaid(totals.total, split)}
@@ -1195,7 +1198,7 @@ export default function NewOrder() {
     >
       <View style={styles.page}>
         <Header title={addonMode ? o.addItemsTitle(effectiveLabel) : s.title} onBack={cancel} />
-        {wide ? <Small style={styles.muted}>{s.subtitle}</Small> : null}
+        {wide ? <Small style={styles.muted}>{sendMode ? o.subtitle : s.subtitle}</Small> : null}
         {itemsFailed ? <Banner kind="error">{inv.errors.loadItems}</Banner> : null}
         {sendMode && refusal ? <Banner kind="error">{refusal}</Banner> : null}
         {sendMode && failedText ? <Banner kind="error">{failedText}</Banner> : null}
@@ -1374,12 +1377,14 @@ function Header({ title, onBack }: { title: string; onBack: () => void }) {
 
 function SentView({
   sent,
+  addon,
   onViewOrder,
   onAddItems,
   onNewOrder,
   onExit,
 }: {
   sent: SentToKitchen;
+  addon: boolean;
   onViewOrder: () => void;
   onAddItems: () => void;
   onNewOrder: () => void;
@@ -1397,7 +1402,11 @@ function SentView({
       <Body style={styles.tokenNumber} accessibilityLabel={sent.token_display}>
         {sent.token_display}
       </Body>
-      <Body style={styles.muted}>{o.sentBody(sent.token_display, sent.order_label)}</Body>
+      <Body style={styles.muted}>
+        {addon
+          ? o.addonSentBody(sent.token_display, sent.order_label)
+          : o.sentBody(sent.token_display, sent.order_label)}
+      </Body>
       {slipError ? <Banner kind="error">{slipError}</Banner> : null}
       <Button
         label={strings.orderBits.printSlip}

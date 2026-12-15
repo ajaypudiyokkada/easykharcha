@@ -6,7 +6,7 @@ import { ApiError } from '../../src/api/client';
 import type { KitchenBoard, KitchenToken, KitchenTokenState } from '../../src/api/kitchen';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
-import { formatSoldQty } from '../../src/format';
+import { formatBusinessDay, formatSoldQty } from '../../src/format';
 import {
   refreshKitchenCount,
   setBoardOpen,
@@ -249,6 +249,7 @@ export default function KitchenBoardScreen() {
 
   const isWide = width >= NAV_SIDE_BREAKPOINT;
   const tokens = (board?.tokens ?? []).filter((t) => !hidden.has(t.id));
+  const earlier = (board?.earlier ?? []).filter((t) => !hidden.has(t.id));
   const compact = tokens.length >= COMPACT_FROM;
   const columns = isWide ? (compact ? 4 : 3) : 1;
   const amber = board?.amber_minutes ?? 10;
@@ -324,6 +325,31 @@ export default function KitchenBoardScreen() {
               );
             })}
           </View>
+
+          {earlier.length > 0 ? (
+            <View style={styles.gap}>
+              <Heading level={3}>{s.earlierDays}</Heading>
+              <Small style={styles.muted}>{s.earlierDaysHelp}</Small>
+              <View style={styles.grid}>
+                {earlier.map((token) => (
+                  <View key={token.id} style={{ width: `${100 / columns}%`, padding: spacing.xs }}>
+                    <TokenCard
+                      token={token}
+                      minutes={Math.floor((token.age_seconds + elapsed) / 60)}
+                      stage="late"
+                      fresh={false}
+                      compact={compact}
+                      error={cardErrors[token.id]}
+                      onDone={() => void done(token)}
+                      dayLabel={
+                        token.business_day ? formatBusinessDay(token.business_day) : undefined
+                      }
+                    />
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
         </View>
       </Screen>
 
@@ -354,6 +380,7 @@ function TokenCard({
   compact,
   error,
   onDone,
+  dayLabel,
 }: {
   token: KitchenToken;
   minutes: number;
@@ -362,6 +389,8 @@ function TokenCard({
   compact: boolean;
   error?: string;
   onDone: () => void;
+  /** Set for a token from an earlier day, so two T-003 cards can never look the same. */
+  dayLabel?: string;
 }) {
   const colour = STAGE_COLOUR[stage];
   return (
@@ -370,7 +399,7 @@ function TokenCard({
     >
       <View style={styles.cardTop}>
         <Body style={styles.tokenNumber} numberOfLines={1}>
-          {token.display}
+          {dayLabel ? `${token.display} · ${dayLabel}` : token.display}
         </Body>
         <View style={[styles.timer, { borderColor: colour }]}>
           <Icon name="clock" size={16} colour={colour} />
