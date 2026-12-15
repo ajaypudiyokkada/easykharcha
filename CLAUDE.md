@@ -20,6 +20,11 @@ web first. Development is on Windows with PowerShell — every command and scrip
   check once then report. STATUS.md entries are 3 lines max, no screenshot folders. Every final report
   ends with a "What AP should test" list (6 to 8 one-line items). If a step runs past 45 minutes, stop
   and report. Scripts still live in files (never one-off inline commands).
+- **UI changes.** For any PR that changes what a screen looks like, run `scripts/display_check.mjs` before
+  opening the PR. Fix anything it finds (horizontal scroll, cut-off or overlapping text, wrong highlight).
+  Also open any sheet or modal the change touches (it isn't covered by the script) at 375px and 1366px.
+  In the report, list the screens and sheets checked at both widths. This is the one browser check allowed
+  by default; still no full test suites or dev-server restarts unless asked.
 - **Don't add scope.** Build exactly what the current step asks for, nothing it doesn't mention. Flag
   gaps and open questions instead of guessing past them.
 - **Git workflow.** See the "Git workflow" section below — every step goes through GitHub now, never
