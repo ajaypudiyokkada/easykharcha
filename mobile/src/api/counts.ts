@@ -10,6 +10,12 @@ export type CountFormItem = {
   unit: string;
   unit_family: string;
   pack_size_base_qty: string | null;
+  /** What a pack is called (crate, box, ...). */
+  pack_name?: string;
+  /** The stock category; blank = ungrouped. */
+  group?: string;
+  /** The last counted quantity in the stock unit; only sent to people who can review counts. */
+  last_qty?: string | null;
 };
 
 export type StockCount = {

@@ -127,6 +127,8 @@ async function main() {
   const invoices = await (await fetch(`${API}/businesses/${bid}/invoices/`, { headers: { authorization: `Bearer ${access}` } })).json();
   const invoiceId = (invoices.results ?? invoices)[0]?.id;
 
+  // DISPLAY_ONLY=count (comma list of route names) runs just those routes and no sheets.
+  const only = (process.env.DISPLAY_ONLY ?? '').split(',').filter(Boolean);
   const routes = [
     ['home', '/home'],
     ['sales', '/sales'],
@@ -146,11 +148,12 @@ async function main() {
     ...(invoiceId ? [['invoice', `/invoices/${invoiceId}`]] : []),
   ];
 
+  const routesToRun = only.length ? routes.filter(([name]) => only.includes(name)) : routes;
   const browser = await puppeteer.launch({ executablePath: chromePath(), headless: 'new', args: ['--no-sandbox'] });
   const problems = [];
   try {
     for (const size of SIZES) {
-      for (const [name, path] of routes) {
+      for (const [name, path] of routesToRun) {
         const page = await browser.newPage();
         await page.setViewport({ width: size.width, height: size.height });
         await page.evaluateOnNewDocument((a, r) => {
@@ -175,7 +178,7 @@ async function main() {
     }
     // Sheets and modals are not reachable by URL: open the ones the recent UI work touches and inspect
     // them the same way. Each step is [page path, what to click (aria-label prefix), name].
-    const sheetSteps = [
+    const sheetSteps = only.length ? [] : [
       { name: 'floor-table-sheet', path: '/floor', clicks: ['Table 1,'] },
       { name: 'floor-cancel-sheet', path: '/floor', clicks: ['Table 1,', 'Cancel or reduce'] },
       { name: 'order-cancel-sheet', path: `/orders/${orderId}`, clicks: ['Cancel or reduce'] },
