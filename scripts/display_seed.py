@@ -1,0 +1,153 @@
+"""Throwaway data for scripts/display_check.mjs, run inside `manage.py shell` against a TEMPORARY
+database (never the real one). Makes one Pro business with the Kitchen add-on on, two floor areas, a
+spread of table states, a cancelled-item notice, an old open token, stock, sales and wastage.
+
+Login for the check: mobile 9100009999, password Disp-Check-1 (throwaway, test database only)."""
+
+from datetime import timedelta
+from decimal import Decimal
+
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from accounts.models import User
+from businesses.creation import create_business
+from businesses.models import Business
+from counts.models import CountLine, CountLineState, CountType, StockCount
+from orders.models import Token
+from purchases.models import Purchase, PurchaseLine
+from stock.models import SellItem, StockItem
+from wastage.models import WastageEntry
+
+owner = User.objects.create_user(mobile="9100009999", name="Display Owner", password="Disp-Check-1")
+business = create_business(user=owner, name="Display Cafe", business_type="cafe")
+Business.objects.filter(pk=business.pk).update(plan="pro")
+business.refresh_from_db()
+row = business.settings
+row.kitchen_tokens_enabled = True
+row.open_orders_enabled = True
+row.default_order_mode = "ask"
+row.save(update_fields=["kitchen_tokens_enabled", "open_orders_enabled", "default_order_mode"])
+
+api = APIClient()
+api.force_authenticate(owner)
+biz = f"/api/v1/businesses/{business.id}/"
+api.post(biz + "onboarding/complete/")
+
+# Menu: 14 dishes in 3 groups.
+dishes = []
+for i, (name, group, price) in enumerate(
+    [
+        ("Butter naan", "Breads", 60),
+        ("Garlic naan", "Breads", 70),
+        ("Tandoori roti", "Breads", 25),
+        ("Paneer tikka", "Starters", 240),
+        ("Veg manchurian", "Starters", 180),
+        ("Chicken 65", "Starters", 260),
+        ("Dal makhani", "Mains", 220),
+        ("Paneer butter masala", "Mains", 280),
+        ("Veg biryani", "Mains", 240),
+        ("Chicken biryani", "Mains", 300),
+        ("Mango lassi", "Drinks", 90),
+        ("Masala chai", "Drinks", 40),
+        ("Fresh lime soda", "Drinks", 70),
+        ("Gulab jamun", "Desserts", 80),
+    ]
+):
+    dishes.append(
+        SellItem.objects.create(
+            business=business, name=name, selling_price=Decimal(price), group=group, created_by=owner
+        )
+    )
+butter, garlic, roti, tikka = dishes[0], dishes[1], dishes[2], dishes[3]
+
+# Stock: 14 items, bought recently, one counted.
+stock = []
+for i, name in enumerate(
+    ["Flour", "Butter", "Paneer", "Chicken", "Rice", "Dal", "Oil", "Milk", "Mango pulp", "Tea leaves",
+     "Sugar", "Lime", "Onion", "Tomato"]
+):
+    stock.append(
+        StockItem.objects.create(
+            business=business, name=name, unit="piece", unit_family="count", created_by=owner,
+            group="Groceries & dry goods",
+        )
+    )
+now = timezone.now()
+for i, item in enumerate(stock):
+    purchase = Purchase.objects.create(
+        business=business, purchase_date_time=now - timedelta(hours=i + 1),
+        total_amount=Decimal("500"), recorded_by=owner,
+    )
+    PurchaseLine.objects.create(
+        purchase=purchase, stock_item=item, quantity=Decimal(10 + i), unit_price=Decimal("50"),
+        line_total=Decimal((10 + i) * 50),
+    )
+count = StockCount.objects.create(
+    business=business, count_type=CountType.OPENING, business_date=timezone.localdate(),
+    counted_by=owner, deadline_at=now,
+)
+for item in stock[:6]:
+    CountLine.objects.create(count=count, stock_item=item, counted_qty=Decimal("5"), state=CountLineState.COUNTED)
+for i, item in enumerate(stock[:3]):
+    WastageEntry.objects.create(
+        business=business, stock_item=item, quantity=Decimal("2"), reason="spoiled",
+        recorded_by=owner, unit_cost_at_entry=Decimal("50"),
+    )
+
+# Floor: Main (6 tables) and Roof top (one lone round table).
+main = api.get(biz + "areas/").json()[0]
+api.post(biz + "tables/", {"prefix": "Table ", "start": 1, "end": 6, "seats": 4, "area": main["id"]}, format="json")
+roof = api.post(biz + "areas/", {"name": "Roof top"}, format="json").json()
+api.post(biz + "tables/", {"name": "Roof 1", "area": roof["id"], "shape": "round", "seats": 2}, format="json")
+
+
+def table_id(name):
+    from orders.models import DiningTable
+
+    return DiningTable.objects.get(business=business, name=name).id
+
+
+def open_order(table=None, label="", order_type="dine_in", items=None):
+    body = {
+        "order_type": order_type,
+        "items": items or [{"sell_item": butter.id, "quantity": "2"}, {"sell_item": tikka.id, "quantity": "1"}],
+    }
+    if table:
+        body["table"] = table_id(table)
+    if label:
+        body["label"] = label
+    return api.post(biz + "orders/open/", body, format="json").json()
+
+
+t1 = open_order("Table 1")  # preparing
+t2 = open_order("Table 2")  # ready
+api.post(biz + f"kitchen/tokens/{t2['token_id']}/close/")
+t3 = open_order("Table 3")  # served + bill printed
+api.post(biz + f"kitchen/tokens/{t3['token_id']}/close/")
+api.post(biz + f"floor/tokens/{t3['token_id']}/deliver/")
+api.post(biz + f"orders/{t3['order_id']}/bill-printed/")
+open_order("Table 4")
+open_order("Table 4", items=[{"sell_item": garlic.id, "quantity": "3"}])  # two orders, one table
+open_order(label="Rahul", order_type="takeaway")
+open_order("Roof 1", items=[{"sell_item": roti.id, "quantity": "4"}])
+
+# A cancelled item shows on the Kitchen board.
+from orders.models import OrderItem
+
+line = OrderItem.objects.filter(order_id=t1["order_id"], name="Butter naan").first()
+api.post(biz + f"orders/{t1['order_id']}/items/{line.id}/cancel/", {"reason": "changed_mind", "quantity": "1"}, format="json")
+
+# An old open token from an earlier day.
+old = open_order("Table 5")
+Token.objects.filter(id=old["token_id"]).update(business_day=timezone.localdate() - timedelta(days=35))
+
+# Some billed sales today (invoices), through Bill & pay.
+for table in ("Table 6",):
+    made = open_order(table)
+    api.post(
+        biz + f"orders/{made['order_id']}/settle/",
+        {"confirm_open_tokens": True, "payment": {"lines": [{"mode": "cash", "amount": "360"}]}},
+        format="json",
+    )
+print("SEED OK", business.id, t1["order_id"])

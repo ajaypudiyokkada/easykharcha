@@ -59,6 +59,25 @@ export function formatDateTime(iso: string, timeZone: string): string {
   }).format(new Date(iso));
 }
 
+/** "15 Dec, 3:47 pm": a short date and time for a small box, in the business's own time zone. */
+export function formatShortDateTime(iso: string, timeZone: string): string {
+  const when = new Date(iso);
+  const date = new Intl.DateTimeFormat('en-IN', {
+    timeZone,
+    day: 'numeric',
+    month: 'short',
+  }).format(when);
+  const time = new Intl.DateTimeFormat('en-IN', {
+    timeZone,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
+    .format(when)
+    .toLowerCase();
+  return `${date}, ${time}`;
+}
+
 /** A business day ("2026-12-10") as "10 Dec". */
 export function formatBusinessDay(day: string): string {
   return new Intl.DateTimeFormat('en-IN', {

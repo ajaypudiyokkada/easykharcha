@@ -2,7 +2,6 @@ import { Redirect, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
-import { FloorSetup } from '../../src/floor/FloorSetup';
 import { ApiError } from '../../src/api/client';
 import type { BusinessSettings } from '../../src/api/business';
 import { useAuth } from '../../src/auth/AuthContext';
@@ -55,8 +54,6 @@ export default function OrdersKitchenSettings() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [kitchenOn, setKitchenOn] = useState(false);
-  // What the server has saved: the tables calls work only once Kitchen tokens is saved on.
-  const [savedKitchenOn, setSavedKitchenOn] = useState(false);
   const [billToken, setBillToken] = useState(true);
   const [openOrders, setOpenOrders] = useState(false);
   const [orderMode, setOrderMode] = useState<'prepaid' | 'open' | 'ask'>('prepaid');
@@ -69,7 +66,6 @@ export default function OrdersKitchenSettings() {
 
   function apply(row: BusinessSettings) {
     setKitchenOn(row.kitchen_tokens_enabled);
-    setSavedKitchenOn(row.kitchen_tokens_enabled);
     setBillToken(row.show_token_on_bill);
     setOpenOrders(row.open_orders_enabled);
     setOrderMode(row.default_order_mode);
@@ -268,7 +264,15 @@ export default function OrdersKitchenSettings() {
             />
           </View>
 
-          <FloorSetup businessId={businessId} enabled={savedKitchenOn} />
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={strings.floorSetup.openLink}
+            onPress={() => router.push('/settings/floor')}
+            style={styles.floorLink}
+          >
+            <Body style={styles.modeLabelOn}>{strings.floorSetup.heading}</Body>
+            <Icon name="chevronRight" size={20} colour={colours.muted} />
+          </Pressable>
 
           <Small style={styles.muted}>{s.included}</Small>
 
@@ -280,6 +284,16 @@ export default function OrdersKitchenSettings() {
 }
 
 const styles = StyleSheet.create({
+  floorLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: MIN_TOUCH_TARGET,
+    paddingHorizontal: spacing.md,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+  },
   loading: {
     flex: 1,
     alignItems: 'center',

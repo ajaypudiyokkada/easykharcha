@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { colours, fonts, spacing } from '../theme/tokens';
-import { Body, Card, Heading, Icon, type IconName, Small } from '../ui';
+import { Body, Card, Heading, Icon, type IconName, Skeleton, Small } from '../ui';
 
 export type BlockLine = { text: string; colour?: string; onPress?: () => void };
 
@@ -13,6 +13,8 @@ type Props = {
   headline: string;
   /** A status headline can carry a colour (a missed count is warning-coloured). */
   headlineColour?: string;
+  /** A sentence-long status ("Closing count due by...") is a smaller heading than a number. */
+  headlineSmall?: boolean;
   lines?: BlockLine[];
   /** Shown instead of buttons when the plan doesn't include this (the number still shows). */
   note?: string;
@@ -28,6 +30,7 @@ export function TodayBlock({
   icon,
   headline,
   headlineColour,
+  headlineSmall,
   lines,
   note,
   row,
@@ -40,7 +43,10 @@ export function TodayBlock({
         <Small style={styles.title}>{title}</Small>
       </View>
       {headline ? (
-        <Heading level={2} style={headlineColour ? { color: headlineColour } : undefined}>
+        <Heading
+          level={headlineSmall ? 3 : 2}
+          style={headlineColour ? { color: headlineColour } : undefined}
+        >
           {headline}
         </Heading>
       ) : null}
@@ -71,6 +77,19 @@ export function TodayBlock({
       {children ? (
         <View style={[styles.actions, row ? styles.actionsRow : null]}>{children}</View>
       ) : null}
+    </Card>
+  );
+}
+
+/** A grey placeholder in a block's place while its numbers load, so all four blocks appear together
+ * instead of one at a time. */
+export function TodayBlockSkeleton() {
+  return (
+    <Card style={styles.card}>
+      <Skeleton width="40%" height={14} />
+      <Skeleton width="60%" height={28} />
+      <Skeleton width="80%" height={14} />
+      <Skeleton height={52} />
     </Card>
   );
 }

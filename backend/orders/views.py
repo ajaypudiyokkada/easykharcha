@@ -132,10 +132,15 @@ class KitchenTokenListView(APIView):
                 "tokens": [_token_row(token, now) for token in todays],
                 "earlier": [_token_row(token, now) for token in earlier],
                 "notices": [
-                    {"id": n.id, "text": n.text, "created_at": n.created_at.isoformat()}
+                    {
+                        "id": n.id,
+                        "text": n.text,
+                        "detail": n.detail,
+                        "created_at": n.created_at.isoformat(),
+                    }
                     for n in KitchenNotice.objects.filter(
                         business=business, dismissed_at__isnull=True
-                    )
+                    ).order_by("-created_at", "-id")
                 ],
             }
         )

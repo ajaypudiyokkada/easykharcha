@@ -1559,6 +1559,8 @@ export const strings = {
   },
   floorSetup: {
     heading: 'Floor setup',
+    needsKitchen: 'Turn on Kitchen tokens in Orders & Kitchen first, then set up your floor here.',
+    openLink: 'Open Floor setup',
     intro: 'Set up your areas and where each table sits. Tap an empty cell to add a table.',
     addArea: 'Add area',
     addSeveral: 'Add several tables',
@@ -2552,6 +2554,8 @@ export const strings = {
       billSettings: 'Bill settings',
       ordersKitchen: 'Orders & Kitchen',
       ordersKitchenSub: 'Kitchen tokens, bill token and waiting-time colours',
+      floorSetup: 'Floor setup',
+      floorSetupSub: 'Areas, tables and where they sit',
       printing: 'Printing',
       printingSub: 'Paper size for the Kitchen slip and the Bill',
       brand: 'Brand',

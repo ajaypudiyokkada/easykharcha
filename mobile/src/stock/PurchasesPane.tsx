@@ -7,7 +7,7 @@ import { useAuth } from '../auth/AuthContext';
 import { formatDateTime, formatRupees } from '../format';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing, type } from '../theme/tokens';
-import { Body, Card, EmptyState, Heading, ReadError, SkeletonList, Small } from '../ui';
+import { Body, Card, Heading, ReadError, SkeletonList, Small } from '../ui';
 
 const s = strings.buy;
 
@@ -81,13 +81,6 @@ export function PurchasesPane({ search, refreshKey, canRecord, onRecord }: Props
             />
           ))}
         </View>
-      ) : canRecord ? (
-        <EmptyState
-          icon="buy"
-          title={s.empty.message}
-          buttonLabel={s.empty.button}
-          onPress={onRecord}
-        />
       ) : (
         <Body style={styles.muted}>{s.empty.message}</Body>
       )}

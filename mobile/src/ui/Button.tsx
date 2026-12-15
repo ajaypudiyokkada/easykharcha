@@ -5,7 +5,7 @@ import { colours, fonts, radii, spacing, type } from '../theme/tokens';
 import { CONTROL_HEIGHT } from './constants';
 import { Body } from './Text';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'link';
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger' | 'link';
 
 type Props = {
   label: string;
@@ -55,7 +55,14 @@ export function Button({
       {loading ? (
         <ActivityIndicator
           size="small"
-          color={textColour ?? (variant === 'primary' ? colours.card : colours.primary)}
+          color={
+            textColour ??
+            (variant === 'primary'
+              ? colours.card
+              : variant === 'danger'
+                ? colours.danger
+                : colours.primary)
+          }
           accessibilityLabel="Loading"
         />
       ) : null}
@@ -107,8 +114,11 @@ const styles = StyleSheet.create({
 // just transparent. It is not a smaller text link.
 const variantStyles = StyleSheet.create({
   primary: { backgroundColor: colours.primary },
-  secondary: { backgroundColor: colours.card, borderColor: colours.secondary },
+  // The one outlined style is green (the app has no purple outline); danger is red, for actions that
+  // cancel or remove something.
+  secondary: { backgroundColor: colours.card, borderColor: colours.primary },
   outline: { backgroundColor: colours.card, borderColor: colours.primary },
+  danger: { backgroundColor: colours.card, borderColor: colours.danger },
   link: { backgroundColor: 'transparent' },
 });
 
@@ -116,5 +126,6 @@ const textStyles = StyleSheet.create({
   primary: { color: colours.card },
   secondary: { color: colours.text },
   outline: { color: colours.text },
+  danger: { color: colours.danger },
   link: { color: colours.primary },
 });

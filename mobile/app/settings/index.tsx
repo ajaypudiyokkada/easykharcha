@@ -52,6 +52,13 @@ const BUSINESS_ROWS: Row[] = [
     href: '/settings/orders-kitchen',
   },
   {
+    key: 'floor',
+    label: s.floorSetup,
+    sub: s.floorSetupSub,
+    icon: 'floor',
+    href: '/settings/floor',
+  },
+  {
     key: 'printing',
     label: s.printing,
     sub: s.printingSub,

@@ -110,7 +110,8 @@ class OpenOrderFlowTests(OpenOrderBase):
         self.assertEqual(kept.cancelled_by_id, self.owner.id)
         self.assertIsNotNone(kept.cancelled_at)
         notice = KitchenNotice.objects.get(business=self.business)
-        self.assertEqual(notice.text, "Cancelled: 1 × Tea (T-001)")
+        self.assertEqual(notice.text, "Cancelled: 1 × Tea")
+        self.assertEqual(notice.detail, "T-001 · Table 4 · Wrong order")
 
         # The kitchen board lists the notice; a cook can dismiss it.
         board = self.api.get(self.biz + "kitchen/tokens/").json()

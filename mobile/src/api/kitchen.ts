@@ -25,7 +25,7 @@ export type KitchenBoard = {
   /** Cancelled items the cook has not dismissed yet. */
   /** Still open from an earlier business day: kept off today's board. */
   earlier?: KitchenToken[];
-  notices?: { id: number; text: string; created_at: string }[];
+  notices?: { id: number; text: string; detail?: string; created_at: string }[];
 };
 
 export type KitchenTokenState = {

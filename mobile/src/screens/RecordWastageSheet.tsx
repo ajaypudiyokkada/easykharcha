@@ -5,6 +5,7 @@ import type { CountFormItem } from '../api/counts';
 import { ApiError } from '../api/client';
 import type { WastageEntry, WastageReason } from '../api/wastage';
 import { useAuth } from '../auth/AuthContext';
+import { StockItemPicker } from '../forms/StockItemPicker';
 import { defaultEntryUnit, QuantityInput } from '../forms/QuantityInput';
 import { sectorCopyFor } from '../sectorCopy';
 import { strings } from '../strings';
@@ -115,27 +116,14 @@ export function RecordWastageSheet({ visible, onClose, onSaved, initialStockItem
 
       <View style={styles.field}>
         <Small style={styles.label}>{s.itemLabel}</Small>
-        <View style={styles.chips}>
-          {items.map((item) => {
-            const selected = stockItemId === item.id;
-            return (
-              <Pressable
-                key={item.id}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: selected }}
-                onPress={() => {
-                  setStockItemId(item.id);
-                  setEntryUnit(defaultEntryUnit(item));
-                }}
-                style={[styles.chip, selected ? styles.chipSelected : null]}
-              >
-                <Small style={selected ? styles.chipTextSelected : styles.chipText}>
-                  {item.name}
-                </Small>
-              </Pressable>
-            );
-          })}
-        </View>
+        <StockItemPicker
+          items={items}
+          selectedId={stockItemId}
+          onPick={(item) => {
+            setStockItemId(item.id);
+            setEntryUnit(defaultEntryUnit(item));
+          }}
+        />
         {itemError ? <Small style={styles.errorText}>{itemError}</Small> : null}
       </View>
 

@@ -71,7 +71,7 @@ export default function CountReview() {
   }
   if (!can(permissions, 'counts.review')) {
     return (
-      <AppShell active="home">
+      <AppShell active="stock">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>
           <NoAccess />
         </Screen>
@@ -109,7 +109,7 @@ export default function CountReview() {
   }
 
   return (
-    <AppShell active="home">
+    <AppShell active="stock">
       <Screen maxWidth={HOME_CONTENT_WIDTH}>
         <Heading level={1}>{s.title}</Heading>
         <Body style={styles.subtitle}>{s.subtitle}</Body>

@@ -126,7 +126,7 @@ export function CancelSheet({
           />
         ) : null}
         {error ? <Banner kind="error">{error}</Banner> : null}
-        <Button label={confirmLabel} variant="primary" onPress={confirm} loading={saving} />
+        <Button label={confirmLabel} variant="danger" onPress={confirm} loading={saving} />
         <Button label={s.keep} variant="secondary" onPress={onClose} disabled={saving} />
       </View>
     </Sheet>

@@ -27,7 +27,6 @@ import { MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../../src/ui/constants';
 const s = strings.floorBoard;
 const REFRESH_MS = 10000;
 const TICK_MS = 60000;
-const PHONE_MAX_COLS = 3;
 
 type Selected = { kind: 'table'; id: number } | { kind: 'counter'; id: number } | null;
 
@@ -38,8 +37,13 @@ function updatedText(receivedAt: number | null, now: number): string {
   return strings.kitchen.minutesAgo(Math.round(seconds / 60));
 }
 
-/** One area's tables in their grid cells. A narrow screen keeps 2 or 3 cards per row; an area wider
- * than that becomes a simple list so nothing runs off the edge. */
+const GAP = spacing.sm;
+const MIN_CARD = 150;
+const MAX_CARD = 200;
+
+/** One area's tables. The grid is measured, never wider than the screen: on a laptop the tables sit in
+ * their grid cells with the cards sized to fit; when the area has more columns than fit (or on a phone)
+ * the same tables flow in rows of 2 (3 on a wide phone), in their grid order. */
 function AreaBoard({
   area,
   wide,
@@ -53,53 +57,63 @@ function AreaBoard({
   now: number;
   onTable: (table: DashTable) => void;
 }) {
+  const [width, setWidth] = useState(0);
   if (area.tables.length === 0) {
     return <Body style={styles.muted}>{s.emptyArea}</Body>;
   }
   const maxRow = Math.max(...area.tables.map((t) => t.row));
-  const maxCol = Math.max(...area.tables.map((t) => t.col));
-  const cols = maxCol + 1;
-  const asList = !wide && cols > PHONE_MAX_COLS;
+  const cols = Math.max(...area.tables.map((t) => t.col)) + 1;
   const card = (table: DashTable) => (
-    <TableCard table={table} receivedAt={receivedAt} now={now} onPress={() => onTable(table)} />
+    <TableCard
+      table={table}
+      compact={!wide}
+      receivedAt={receivedAt}
+      now={now}
+      onPress={() => onTable(table)}
+    />
   );
-  if (asList) {
-    return (
-      <View style={styles.list}>
-        {[...area.tables]
-          .sort((a, b) => a.row - b.row || a.col - b.col)
-          .map((table) => (
-            <View key={table.id}>{card(table)}</View>
-          ))}
-      </View>
-    );
+  const positional = wide && width > 0 && cols * MIN_CARD + GAP * (cols - 1) <= width;
+  let cardWidth = 0;
+  if (width > 0) {
+    if (positional) {
+      cardWidth = Math.min(MAX_CARD, Math.floor((width - GAP * (cols - 1)) / cols));
+    } else {
+      const perRow = wide
+        ? Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP)))
+        : width >= 480
+          ? 3
+          : 2;
+      cardWidth = Math.floor((width - GAP * (perRow - 1)) / perRow);
+    }
   }
   const at = new Map(area.tables.map((t) => [`${t.row}:${t.col}`, t]));
   return (
-    <View style={styles.grid}>
-      {Array.from({ length: maxRow + 1 }, (_, r) => {
-        const cells = Array.from({ length: cols }, (_, c) => at.get(`${r}:${c}`));
-        if (cells.every((cell) => !cell)) return null;
-        return (
-          <View key={r} style={styles.gridRow}>
-            {cells.map((table, c) => (
-              <View
-                key={c}
-                style={[
-                  styles.gridCell,
-                  wide
-                    ? styles.gridCellWide
-                    : cols >= 3
-                      ? styles.gridCellThird
-                      : styles.gridCellHalf,
-                ]}
-              >
-                {table ? card(table) : null}
+    <View onLayout={(e) => setWidth(Math.floor(e.nativeEvent.layout.width))} style={styles.board}>
+      {width === 0 ? null : positional ? (
+        Array.from({ length: maxRow + 1 }, (_, r) => {
+          const cells = Array.from({ length: cols }, (_, c) => at.get(`${r}:${c}`));
+          if (cells.every((cell) => !cell)) return null;
+          return (
+            <View key={r} style={styles.gridRow}>
+              {cells.map((table, c) => (
+                <View key={c} style={{ width: cardWidth }}>
+                  {table ? card(table) : null}
+                </View>
+              ))}
+            </View>
+          );
+        })
+      ) : (
+        <View style={styles.flowRow}>
+          {[...area.tables]
+            .sort((a, b) => a.row - b.row || a.col - b.col)
+            .map((table) => (
+              <View key={table.id} style={{ width: cardWidth }}>
+                {card(table)}
               </View>
             ))}
-          </View>
-        );
-      })}
+        </View>
+      )}
     </View>
   );
 }
@@ -352,11 +366,7 @@ const styles = StyleSheet.create({
   tabOn: { backgroundColor: colours.primary, borderColor: colours.primary },
   tabText: { color: colours.text, fontFamily: fonts.bodyExtraBold },
   tabTextOn: { color: colours.card, fontFamily: fonts.bodyExtraBold },
-  list: { gap: spacing.sm },
-  grid: { gap: spacing.sm },
+  board: { width: '100%', gap: spacing.sm },
+  flowRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   gridRow: { flexDirection: 'row', gap: spacing.sm },
-  gridCell: { minWidth: 0 },
-  gridCellWide: { width: 184 },
-  gridCellThird: { width: '31.5%' },
-  gridCellHalf: { width: '48%' },
 });
