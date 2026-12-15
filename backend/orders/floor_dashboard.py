@@ -16,7 +16,7 @@ from .open_orders import running_total
 from .views import _gate
 
 # What a table is showing, most urgent first. "free" is a table with no running order.
-RANK = {"ready": 5, "preparing": 4, "bill_printed": 3, "served": 2, "ordering": 1}
+RANK = {"bill_printed": 5, "ready": 4, "preparing": 3, "served": 2, "ordering": 1}
 
 
 def _token_state(token) -> str | None:
@@ -31,11 +31,13 @@ def order_state(tokens: list[dict], bill_printed: bool, has_items: bool) -> str:
     states = {t["state"] for t in tokens}
     if not has_items or not states:
         return "ordering"
+    if bill_printed:
+        return "bill_printed"  # a printed bill shows whatever the kitchen is still doing
     if "ready" in states:
         return "ready"
     if "preparing" in states:
         return "preparing"
-    return "bill_printed" if bill_printed else "served"
+    return "served"
 
 
 def _order_row(order: Order, now) -> dict:

@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import type { DashItem, DashOrder } from '../api/floorDashboard';
 import { useAuth } from '../auth/AuthContext';
 import { can } from '../auth/permissions';
-import { formatRupees, formatSoldQty } from '../format';
+import { formatDuration, formatRupees, formatSoldQty } from '../format';
 import { CancelSheet, type CancelChoice } from '../orders/CancelSheet';
 import { usePrintRunningBill } from '../orders/usePrintRunningBill';
 import { refusalMessage } from '../invoices/refusal';
@@ -132,7 +132,7 @@ export function OrderSheet({ title, orders, receivedAt, now, onClose, onChanged 
                   <Body style={styles.bold}>{formatRupees(order.total)}</Body>
                 </View>
                 <Small style={styles.muted}>
-                  {`${s.states[order.state]} · ${s.minutes(
+                  {`${s.states[order.state]} · ${formatDuration(
                     minutesOpen(order.open_seconds, receivedAt, now),
                   )}`}
                 </Small>

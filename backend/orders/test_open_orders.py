@@ -178,6 +178,29 @@ class OpenOrderFlowTests(OpenOrderBase):
         self.assertEqual((a.status_code, b.status_code), (201, 200))
         self.assertEqual(a.json()["invoice_id"], b.json()["invoice_id"])
 
+    def test_settling_keeps_the_orders_own_type_and_the_name(self):
+        """The order screen reads its type from the order, not from the last New order choice."""
+        order_id = self.open_order(order_type="takeaway", table=None, label="Rahul").json()[
+            "order_id"
+        ]
+        detail = self.api.get(self.biz + f"orders/{order_id}/").json()
+        self.assertEqual(detail["order_type"], "takeaway")
+        self.assertEqual(detail["label"], "Rahul")
+        res = self.api.post(
+            self.biz + f"orders/{order_id}/settle/",
+            {
+                "confirm_open_tokens": True,
+                "customer_name": "Rahul",
+                "payment": {"lines": [{"mode": "cash", "amount": "250"}]},
+                "idempotency_key": self.key(),
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.content)
+        order = Order.objects.get(id=order_id)
+        self.assertEqual(order.order_type, "takeaway")
+        self.assertEqual(order.invoice.customer_name, "Rahul")
+
     def test_cancel_whole_order(self):
         order_id = self.open_order().json()["order_id"]
         self.api.post(

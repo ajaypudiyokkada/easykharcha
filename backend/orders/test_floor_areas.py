@@ -162,6 +162,18 @@ class FloorDashboardTests(OpenOrderBase):
         self.assertFalse(row["orders"][0]["bill_printed"])
         self.assertTrue(table2.id)
 
+    def test_a_printed_bill_shows_even_while_the_kitchen_is_busy(self):
+        self.api.get(self.biz + "areas/")  # makes "Main"
+        first = self.open_order().json()
+        self.assertEqual(
+            self.api.post(self.biz + f"orders/{first['order_id']}/bill-printed/").status_code, 200
+        )
+        self.assertEqual(self.table_row(self.dash(), "Table 4")["state"], "bill_printed")
+        self.make_ready_and_deliver(first["token_id"])
+        row = self.table_row(self.dash(), "Table 4")
+        self.assertEqual(row["state"], "bill_printed")
+        self.assertEqual(row["orders"][0]["tokens"][0]["state"], "ready")
+
     def test_two_orders_on_one_table_and_the_counter_strip(self):
         self.api.get(self.biz + "areas/")  # makes "Main" and places Table 4 in it
         self.open_order()

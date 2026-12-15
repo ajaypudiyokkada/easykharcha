@@ -6,7 +6,7 @@ import { ApiError } from '../../src/api/client';
 import type { KitchenBoard, KitchenToken, KitchenTokenState } from '../../src/api/kitchen';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
-import { formatBusinessDay, formatSoldQty } from '../../src/format';
+import { formatBusinessDay, formatDuration, formatSoldQty } from '../../src/format';
 import {
   refreshKitchenCount,
   setBoardOpen,
@@ -415,7 +415,7 @@ function TokenCard({
         <View style={[styles.timer, { borderColor: colour }]}>
           <Icon name="clock" size={16} colour={colour} />
           <Small style={[styles.timerText, { color: colour }]}>
-            {s.minutesShort(minutes)} · {STAGE_LABEL[stage]}
+            {formatDuration(minutes)} · {STAGE_LABEL[stage]}
           </Small>
         </View>
       </View>

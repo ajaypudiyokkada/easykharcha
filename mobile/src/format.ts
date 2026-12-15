@@ -1,6 +1,7 @@
 /** Money and date formatting — Indian grouping (₹1,23,456) and the business's own timezone, not the
  * device's. Kept separate from strings.ts since these are formatters, not fixed copy. */
 
+import { strings } from './strings';
 import { displayPricePerMajorUnit, displayQuantity } from './units';
 
 const RUPEE_WHOLE = new Intl.NumberFormat('en-IN', {
@@ -141,4 +142,12 @@ export function formatTimeOnly(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat('en-IN', { timeZone, hour: 'numeric', minute: '2-digit' }).format(
     new Date(iso),
   );
+}
+
+/** How long something has been open: "12m", "2h 41m", and "5d" once it is days old. */
+export function formatDuration(minutes: number): string {
+  const m = Math.max(0, Math.floor(minutes));
+  if (m < 60) return strings.floorBoard.durationMin(m);
+  if (m < 1440) return strings.floorBoard.durationHour(Math.floor(m / 60), m % 60);
+  return strings.floorBoard.durationDay(Math.floor(m / 1440));
 }
