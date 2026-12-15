@@ -67,13 +67,7 @@ function AreaBoard({
   const maxRow = Math.max(...area.tables.map((t) => t.row));
   const cols = Math.max(...area.tables.map((t) => t.col)) + 1;
   const card = (table: DashTable) => (
-    <TableCard
-      table={table}
-      compact={!wide}
-      receivedAt={receivedAt}
-      now={now}
-      onPress={() => onTable(table)}
-    />
+    <TableCard table={table} receivedAt={receivedAt} now={now} onPress={() => onTable(table)} />
   );
   // On a laptop every card is the same width in every area; an area with more columns than fit
   // flows onto more rows instead. A phone shares the row between 2 (or 3) cards.
@@ -345,6 +339,10 @@ export default function FloorScreen() {
   );
 }
 
+/** Rows sit this far apart so a token pill on one card never touches the card below it. */
+const ROW_GAP = spacing.xl;
+const PILL_ROOM = spacing.lg;
+
 const styles = StyleSheet.create({
   loading: {
     flex: 1,
@@ -359,7 +357,7 @@ const styles = StyleSheet.create({
   muted: { color: colours.muted },
   gap: { gap: spacing.sm },
   sectionLabel: { color: colours.muted, fontFamily: fonts.bodyExtraBold },
-  strip: { flexDirection: 'row', gap: spacing.sm },
+  strip: { flexDirection: 'row', gap: spacing.sm, paddingBottom: PILL_ROOM },
   tabs: { flexDirection: 'row', gap: spacing.sm },
   tab: {
     minHeight: MIN_TOUCH_TARGET,
@@ -373,7 +371,7 @@ const styles = StyleSheet.create({
   tabOn: { backgroundColor: colours.primary, borderColor: colours.primary },
   tabText: { color: colours.text, fontFamily: fonts.bodyExtraBold },
   tabTextOn: { color: colours.card, fontFamily: fonts.bodyExtraBold },
-  board: { width: '100%', gap: spacing.sm },
-  flowRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  board: { width: '100%', gap: ROW_GAP, paddingBottom: PILL_ROOM },
+  flowRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sm, rowGap: ROW_GAP },
   gridRow: { flexDirection: 'row', gap: spacing.sm },
 });
