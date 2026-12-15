@@ -166,6 +166,9 @@ class Access(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # Step 1: granted by the Owner. Owner and Manager have the Kitchen board regardless.
     can_use_kitchen = models.BooleanField(default=False)
+    # Open orders: lets this person (Service staff) cancel a sent item or order and bill and take
+    # payment. Owner and Manager always can. Off by default.
+    can_take_payment = models.BooleanField(default=False)
 
     class Meta:
         constraints = [

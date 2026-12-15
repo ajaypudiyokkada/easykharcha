@@ -2,6 +2,14 @@ from django.urls import path
 
 from .detail import OrderDetailView
 from .floor import FloorCountView, FloorDeliverView, FloorUndeliverView, FloorView
+from .open_views import (
+    KitchenNoticeDismissView,
+    OpenOrdersView,
+    OrderAddItemsView,
+    OrderCancelView,
+    OrderItemCancelView,
+    OrderSettleView,
+)
 from .popular import PopularItemsView
 from .tables import DiningTableDetailView, DiningTableListView
 from .views import (
@@ -14,6 +22,18 @@ from .views import (
 )
 
 urlpatterns = [
+    path("businesses/<int:business_id>/orders/open/", OpenOrdersView.as_view()),
+    path("businesses/<int:business_id>/orders/<int:order_id>/items/", OrderAddItemsView.as_view()),
+    path(
+        "businesses/<int:business_id>/orders/<int:order_id>/items/<int:item_id>/cancel/",
+        OrderItemCancelView.as_view(),
+    ),
+    path("businesses/<int:business_id>/orders/<int:order_id>/cancel/", OrderCancelView.as_view()),
+    path("businesses/<int:business_id>/orders/<int:order_id>/settle/", OrderSettleView.as_view()),
+    path(
+        "businesses/<int:business_id>/kitchen/notices/<int:notice_id>/dismiss/",
+        KitchenNoticeDismissView.as_view(),
+    ),
     path("businesses/<int:business_id>/orders/<int:order_id>/", OrderDetailView.as_view()),
     path("businesses/<int:business_id>/floor/", FloorView.as_view()),
     path("businesses/<int:business_id>/floor/count/", FloorCountView.as_view()),

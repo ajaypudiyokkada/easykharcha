@@ -6,12 +6,13 @@ from datetime import timedelta
 
 from django.db.models import Sum
 from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from businesses.models import Business
-from businesses.permissions import require_permission
+from businesses.permissions import access_or_403, permissions_for
 from sales.models import Sale
 from sales.service import business_today
 from stock.views import ordered_groups
@@ -25,7 +26,9 @@ class PopularItemsView(APIView):
 
     def get(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
-        require_permission(business, request.user, "sales.create")
+        access = access_or_403(business, request.user)
+        if not {"sales.create", "orders.open"} & permissions_for(access):
+            raise PermissionDenied()
         since = business_today(business) - timedelta(days=POPULAR_DAYS)
         rows = (
             Sale.objects.filter(

@@ -17,7 +17,7 @@ from businesses.plans import require_feature
 from counts.business_day import business_date_for
 
 from .exceptions import KitchenOff, OrderRuleError
-from .models import Token, TokenStatus
+from .models import KitchenNotice, Token, TokenStatus
 from .prepaid import create_prepaid_order
 from .service import close_token, reopen_token
 
@@ -124,6 +124,12 @@ class KitchenTokenListView(APIView):
                 "amber_minutes": settings_row.wait_amber_minutes,
                 "red_minutes": settings_row.wait_red_minutes,
                 "tokens": [_token_row(token, now) for token in tokens],
+                "notices": [
+                    {"id": n.id, "text": n.text, "created_at": n.created_at.isoformat()}
+                    for n in KitchenNotice.objects.filter(
+                        business=business, dismissed_at__isnull=True
+                    )
+                ],
             }
         )
 

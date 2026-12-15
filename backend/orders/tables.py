@@ -58,7 +58,7 @@ class DiningTableListView(APIView):
     def get(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
         access = access_or_403(business, request.user)
-        if not {"sales.create", "kitchen.use"} & permissions_for(access):
+        if not {"sales.create", "kitchen.use", "orders.open"} & permissions_for(access):
             raise PermissionDenied()
         _require_kitchen_on(business)
         tables = DiningTable.objects.filter(business=business, is_active=True)
