@@ -6,12 +6,12 @@ import { ApiError } from '../src/api/client';
 import type { CountFormItem, CountsTodayStatus, CountType } from '../src/api/counts';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
+import { CompactCount, type CompactLine } from '../src/count/CompactCount';
 import { EntryCard } from '../src/countImport/EntryCard';
-import { defaultEntryUnit, QuantityInput } from '../src/forms/QuantityInput';
+import { defaultEntryUnit } from '../src/forms/QuantityInput';
 import { finishOnboardingAfterStartingStock } from '../src/screens/finishOnboarding';
 import { countDraftStorage, type CountDraftLine } from '../src/screens/countDraftStorage';
 import { formatDateTime } from '../src/format';
-import { sectorCopyFor } from '../src/sectorCopy';
 import { strings } from '../src/strings';
 import { colours, fonts, radii, spacing } from '../src/theme/tokens';
 import {
@@ -27,26 +27,20 @@ import {
   SkeletonList,
   Small,
 } from '../src/ui';
-import { HOME_CONTENT_WIDTH } from '../src/ui/constants';
+import { BottomActionBar } from '../src/ui/BottomActionBar';
+import { HOME_CONTENT_WIDTH, MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../src/ui/constants';
+import { useMinWidth } from '../src/hooks/useMinWidth';
 
 const s = strings.count;
 const entry = strings.importCount.entry;
-// "Fastest for a few items" is only said when the business really has a few.
-const FEW_ITEMS = 10;
-
-type LineState = {
-  countedQty: string;
-  entryUnit: string | null;
-  notSure: boolean;
-  skipped: boolean;
-};
+type LineState = CompactLine;
 
 function emptyLine(): LineState {
-  return { countedQty: '', entryUnit: null, notSure: false, skipped: false };
+  return { countedQty: '', entryUnit: null };
 }
 
-function isDone(line: LineState): boolean {
-  return line.skipped || line.countedQty.trim() !== '';
+function isCounted(line: LineState): boolean {
+  return line.countedQty.trim() !== '';
 }
 
 export default function Count() {
@@ -71,6 +65,7 @@ export default function Count() {
   const [resumedDraft, setResumedDraft] = useState(false);
   const [discardVisible, setDiscardVisible] = useState(false);
   const hydrated = useRef(false);
+  const wide = useMinWidth(1024);
 
   const load = useCallback(async () => {
     if (!business) return;
@@ -110,12 +105,11 @@ export default function Count() {
       const initial: Record<number, LineState> = {};
       for (const item of form.items) {
         const draftLine = draft?.lines.find((l: CountDraftLine) => l.stockItem === item.id);
+        // An older draft's "not sure" or "skipped" rows are just uncounted or counted rows now.
         initial[item.id] = draftLine
           ? {
-              countedQty: draftLine.countedQty,
+              countedQty: draftLine.state === 'skipped' ? '' : draftLine.countedQty,
               entryUnit: draftLine.entryUnit,
-              notSure: draftLine.state === 'not_sure',
-              skipped: draftLine.state === 'skipped',
             }
           : { ...emptyLine(), entryUnit: defaultEntryUnit(item) };
       }
@@ -142,7 +136,7 @@ export default function Count() {
       const line = lines[item.id] ?? emptyLine();
       return {
         stockItem: item.id,
-        state: line.skipped ? 'skipped' : line.notSure ? 'not_sure' : 'counted',
+        state: isCounted(line) ? 'counted' : 'skipped',
         countedQty: line.countedQty,
         entryUnit: line.entryUnit,
       };
@@ -195,19 +189,9 @@ export default function Count() {
     }));
   }
 
-  function step(itemId: number, delta: number) {
-    const line = lines[itemId] ?? emptyLine();
-    const next = Math.max(0, (parseFloat(line.countedQty) || 0) + delta);
-    updateLine(itemId, { countedQty: String(next), skipped: false });
-  }
-
   const isFirstCount = Boolean(today?.is_first_count);
-  const handCounted = items.filter(
-    (item) => (lines[item.id] ?? emptyLine()).countedQty.trim() !== '',
-  ).length;
-  const doneCount = items.filter((item) => isDone(lines[item.id] ?? emptyLine())).length;
-  const allDone = items.length > 0 && (isFirstCount ? doneCount >= 1 : doneCount === items.length);
-
+  const handCounted = items.filter((item) => isCounted(lines[item.id] ?? emptyLine())).length;
+  const canSave = handCounted >= 1;
   async function submit(extraConfirmIds?: Set<number>) {
     if (!business || !countType) return;
     setFormError(null);
@@ -219,14 +203,13 @@ export default function Count() {
         confirm_ids: Array.from(confirmSet),
         lines: items.map((item) => {
           const line = lines[item.id] ?? emptyLine();
-          // A first count can be saved with items left untouched — they're sent as skipped
-          // rather than left out, so the server still sees every active item addressed.
-          const skipped = line.skipped || (isFirstCount && !isDone(line));
-          const state = skipped ? 'skipped' : line.notSure ? 'not_sure' : 'counted';
+          // A blank row is sent as skipped (it keeps its previous value), so the server still
+          // sees every active item addressed.
+          const skipped = !isCounted(line);
           return {
             stock_item: item.id,
-            state,
-            counted_qty: skipped ? null : line.countedQty.trim() || null,
+            state: skipped ? 'skipped' : 'counted',
+            counted_qty: skipped ? null : line.countedQty.trim(),
             entry_unit: skipped ? null : line.entryUnit,
           };
         }),
@@ -292,42 +275,35 @@ export default function Count() {
   const guardValue = guardLine?.countedQty ?? '';
   const guardUnit = guardLine?.entryUnit || guardItem?.unit || '';
 
+  const showForm = !failed && !loading && !bothDone && !locked;
+  const needsPackSizes = items.some((item) => !item.pack_size_base_qty);
+
+  function openImport() {
+    if (handCounted > 0) setDiscardVisible(true);
+    else router.push('/import-count?returnTo=count');
+  }
+
   return (
     <AppShell active="stock">
-      <Screen maxWidth={HOME_CONTENT_WIDTH}>
+      <Screen
+        maxWidth={wide ? WORK_MAX_WIDTH : HOME_CONTENT_WIDTH}
+        bottomBar={
+          showForm ? (
+            <BottomActionBar
+              primaryLabel={s.saveCounted(handCounted, items.length)}
+              onPrimaryPress={() => submit()}
+              primaryLoading={saving}
+              primaryDisabled={!canSave}
+            />
+          ) : undefined
+        }
+      >
         <Heading level={1}>{isFirstCount ? s.startingStockTitle : s.title}</Heading>
-        <Body style={styles.subtitle}>
-          {sectorCopyFor(business?.business_type ?? '').countHelp}
-        </Body>
-
-        {isFirstCount && canImport && !failed ? (
-          <View style={styles.entryCards}>
-            <EntryCard
-              icon="stock"
-              title={entry.manualTitle}
-              description={entry.manualDesc}
-              badge={
-                items.length > 0 && items.length <= FEW_ITEMS ? entry.manualFastest : undefined
-              }
-              selected
-              onPress={() => undefined}
-            />
-            <EntryCard
-              icon="camera"
-              title={entry.importTitle}
-              description={entry.importDesc}
-              onPress={() => {
-                if (handCounted > 0) setDiscardVisible(true);
-                else router.push('/import-count?returnTo=count');
-              }}
-            />
-          </View>
-        ) : null}
 
         {failed ? (
           <ReadError onRetry={load} loading={loading} />
         ) : loading ? (
-          <SkeletonList count={4} height={140} />
+          <SkeletonList count={4} height={64} />
         ) : bothDone ? (
           <View style={styles.doneWrap}>
             <Heading level={3}>{s.bothDoneTitle}</Heading>
@@ -358,103 +334,32 @@ export default function Count() {
           </View>
         ) : (
           <>
+            <View style={styles.topLine}>
+              <Body style={styles.subtitle}>{s.helper}</Body>
+              <View style={styles.links}>
+                {isFirstCount && canImport ? (
+                  <Pressable accessibilityRole="link" onPress={openImport} style={styles.link}>
+                    <Small style={styles.linkText}>{s.importLink}</Small>
+                  </Pressable>
+                ) : null}
+                {needsPackSizes ? (
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => router.push('/stock')}
+                    style={styles.link}
+                  >
+                    <Small style={styles.linkText}>{s.setPackSizes}</Small>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
             {resumedDraft ? <Small style={styles.resumedNote}>{s.draftResumed}</Small> : null}
             {countType === 'closing' && today?.closing.missing_opening ? (
               <Small style={styles.resumedNote}>{s.missingOpeningNote}</Small>
             ) : null}
-            {isFirstCount ? (
-              <View style={styles.introCard}>
-                <Body style={styles.introText}>{s.startingStockIntro}</Body>
-              </View>
-            ) : null}
-            <View style={styles.progressCard}>
-              <Small style={styles.progressLabel}>{s.progress(doneCount, items.length)}</Small>
-              <Small style={styles.progressHint}>{s.progressHint}</Small>
-              <View style={styles.progressTrack}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    { width: `${items.length ? (doneCount / items.length) * 100 : 0}%` },
-                  ]}
-                />
-              </View>
-            </View>
-
             {formError ? <Small style={styles.errorText}>{formError}</Small> : null}
 
-            {items.map((item) => {
-              const line = lines[item.id] ?? emptyLine();
-              return (
-                <View key={item.id} style={styles.card}>
-                  <Heading level={3}>{item.name}</Heading>
-                  <View style={styles.qtyRow}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Decrease ${item.name}`}
-                      onPress={() => step(item.id, -1)}
-                      style={styles.qtyBtn}
-                    >
-                      <Icon name="minus" size={18} colour={colours.text} />
-                    </Pressable>
-                    <View style={styles.qtyInputWrap}>
-                      <QuantityInput
-                        label={s.quantityLabel(item.name)}
-                        quantity={line.countedQty}
-                        onQuantityChange={(text) =>
-                          updateLine(item.id, { countedQty: text, skipped: false })
-                        }
-                        entryUnit={line.entryUnit}
-                        onEntryUnitChange={(unit) => updateLine(item.id, { entryUnit: unit })}
-                        stockItem={item}
-                        missingPackSizeHint={s.missingPackSizeHint}
-                      />
-                    </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Increase ${item.name}`}
-                      onPress={() => step(item.id, 1)}
-                      style={styles.qtyBtn}
-                    >
-                      <Icon name="plus" size={18} colour={colours.text} />
-                    </Pressable>
-                  </View>
-                  <View style={styles.optionsRow}>
-                    <Pressable
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: line.notSure }}
-                      onPress={() => updateLine(item.id, { notSure: !line.notSure })}
-                      style={[styles.optionChip, line.notSure ? styles.optionChipActive : null]}
-                    >
-                      <Small style={line.notSure ? styles.optionTextActive : styles.optionText}>
-                        {s.notSure}
-                      </Small>
-                    </Pressable>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => updateLine(item.id, { skipped: true, countedQty: '' })}
-                      style={[styles.optionChip, line.skipped ? styles.optionChipActive : null]}
-                    >
-                      <Small style={line.skipped ? styles.optionTextActive : styles.optionText}>
-                        {line.skipped ? s.skipped : s.skipForNow}
-                      </Small>
-                    </Pressable>
-                  </View>
-                </View>
-              );
-            })}
-
-            {!allDone ? (
-              <Small style={styles.errorText}>
-                {isFirstCount ? s.saveReasonFirst : s.saveReason}
-              </Small>
-            ) : null}
-            <Button
-              label={s.save}
-              variant="primary"
-              onPress={() => submit()}
-              disabled={!allDone}
-              loading={saving}
-            />
+            <CompactCount items={items} lines={lines} onChange={updateLine} />
           </>
         )}
       </Screen>
@@ -500,99 +405,19 @@ const styles = StyleSheet.create({
   subtitle: {
     color: colours.muted,
   },
-  entryCards: {
-    gap: spacing.sm,
+  topLine: { gap: spacing.xs },
+  links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg },
+  link: { minHeight: MIN_TOUCH_TARGET, justifyContent: 'center' },
+  linkText: {
+    color: colours.primary,
+    fontFamily: fonts.bodyExtraBold,
+    textDecorationLine: 'underline',
   },
   doneWrap: {
     gap: spacing.sm,
   },
   resumedNote: {
     color: colours.muted,
-  },
-  introCard: {
-    borderWidth: 2,
-    borderColor: colours.mint,
-    borderRadius: radii.lg,
-    backgroundColor: colours.mint,
-    padding: spacing.lg,
-  },
-  introText: {
-    color: colours.text,
-  },
-  progressCard: {
-    borderWidth: 2,
-    borderColor: colours.mint,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    gap: spacing.xs,
-  },
-  progressLabel: {
-    fontFamily: fonts.bodyExtraBold,
-  },
-  progressHint: {
-    color: colours.muted,
-  },
-  progressTrack: {
-    height: 10,
-    borderRadius: radii.pill,
-    backgroundColor: colours.mint,
-    overflow: 'hidden',
-    marginTop: spacing.sm,
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: colours.primary,
-  },
-  card: {
-    borderWidth: 2,
-    borderColor: colours.mint,
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  qtyRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-  },
-  qtyBtn: {
-    width: 48,
-    height: 48,
-    // Roughly lines up with QuantityInput's own number field, below its label.
-    marginTop: 28,
-    borderRadius: radii.pill,
-    backgroundColor: colours.mint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qtyInputWrap: {
-    flex: 1,
-    // Without an explicit minWidth, a bare <input>'s own intrinsic min-content size (react-native-web
-    // renders TextInput as one) wins over flex:1's shrink — the classic flexbox input-overflow trap.
-    minWidth: 0,
-  },
-  optionsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  optionChip: {
-    minHeight: 44,
-    paddingHorizontal: spacing.lg,
-    justifyContent: 'center',
-    borderRadius: radii.pill,
-    backgroundColor: colours.mint,
-  },
-  optionChipActive: {
-    backgroundColor: colours.primary,
-  },
-  optionText: {
-    color: colours.text,
-    fontFamily: fonts.bodyExtraBold,
-  },
-  optionTextActive: {
-    color: colours.card,
-    fontFamily: fonts.bodyExtraBold,
   },
   errorText: {
     color: colours.danger,

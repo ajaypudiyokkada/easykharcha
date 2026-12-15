@@ -83,12 +83,28 @@ for i, item in enumerate(stock):
         purchase=purchase, stock_item=item, quantity=Decimal(10 + i), unit_price=Decimal("50"),
         line_total=Decimal((10 + i) * 50),
     )
-count = StockCount.objects.create(
-    business=business, count_type=CountType.OPENING, business_date=timezone.localdate(),
-    counted_by=owner, deadline_at=now,
-)
-for item in stock[:6]:
-    CountLine.objects.create(count=count, stock_item=item, counted_qty=Decimal("5"), state=CountLineState.COUNTED)
+# Which count /count shows: DISPLAY_COUNT_STATE = starting (never counted), opening (counted before,
+# none today) or closing (the default: today's opening is done).
+import os
+from datetime import timedelta as _td
+
+for item in stock[:3]:
+    item.group = "Dairy"
+    item.save(update_fields=["group"])
+stock[3].pack_size_base_qty = Decimal("12")
+stock[3].pack_name = "crate"
+stock[3].save(update_fields=["pack_size_base_qty", "pack_name"])
+_state = os.environ.get("DISPLAY_COUNT_STATE", "closing")
+if _state != "starting":
+    count = StockCount.objects.create(
+        business=business,
+        count_type=CountType.OPENING,
+        business_date=timezone.localdate() - (_td(days=1) if _state == "opening" else _td(0)),
+        counted_by=owner,
+        deadline_at=now,
+    )
+    for item in stock[:6]:
+        CountLine.objects.create(count=count, stock_item=item, counted_qty=Decimal("5"), state=CountLineState.COUNTED)
 for i, item in enumerate(stock[:3]):
     WastageEntry.objects.create(
         business=business, stock_item=item, quantity=Decimal("2"), reason="spoiled",

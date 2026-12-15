@@ -67,18 +67,43 @@ class CountFormView(APIView):
 
     def get(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
-        require_permission(business, request.user, "counts.create")
+        access = require_permission(business, request.user, "counts.create")
 
         count_type = request.query_params.get("type")
         if count_type not in CountType.values:
             raise ValidationError({"type": "Choose opening or closing."})
 
-        items = (
+        items = list(
             business.stock_items.filter(active=True)
             .order_by("name")
-            .values("id", "name", "unit", "unit_family", "pack_size_base_qty")
+            .values("id", "name", "unit", "unit_family", "pack_size_base_qty", "pack_name", "group")
         )
-        return Response({"items": list(items)})
+        # The category is only for grouping rows. A person who can review counts (Owner, Manager)
+        # also gets the item's last counted quantity as a quiet hint; a counter (Head chef, Helper)
+        # still never sees it, so a staff count stays blind.
+        sees_last = "counts.review" in permissions_for(access)
+        for item in items:
+            item["last_qty"] = None
+        if sees_last and items:
+            wanted = {item["id"]: item for item in items}
+            lines = (
+                CountLine.objects.filter(
+                    stock_item_id__in=wanted,
+                    state=CountLineState.COUNTED,
+                    counted_qty__isnull=False,
+                )
+                .order_by("-count__submitted_at", "-id")
+                .values("stock_item_id", "counted_qty")
+            )
+            seen: set[int] = set()
+            for line in lines:
+                if line["stock_item_id"] in seen:
+                    continue
+                seen.add(line["stock_item_id"])
+                wanted[line["stock_item_id"]]["last_qty"] = format(
+                    line["counted_qty"].normalize(), "f"
+                )
+        return Response({"items": items})
 
 
 class CountListCreateView(APIView):
