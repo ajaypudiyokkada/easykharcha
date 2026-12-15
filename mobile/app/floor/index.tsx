@@ -38,20 +38,23 @@ function updatedText(receivedAt: number | null, now: number): string {
 }
 
 const GAP = spacing.sm;
+const WIDE_CARD = 184;
 const MIN_CARD = 150;
-const MAX_CARD = 200;
 
 /** One area's tables. The grid is measured, never wider than the screen: on a laptop the tables sit in
  * their grid cells with the cards sized to fit; when the area has more columns than fit (or on a phone)
  * the same tables flow in rows of 2 (3 on a wide phone), in their grid order. */
 function AreaBoard({
   area,
+  maxCols,
   wide,
   receivedAt,
   now,
   onTable,
 }: {
   area: DashArea;
+  /** The most columns in any area: every area's cards share the one width that fits that many. */
+  maxCols: number;
   wide: boolean;
   receivedAt: number | null;
   now: number;
@@ -72,20 +75,21 @@ function AreaBoard({
       onPress={() => onTable(table)}
     />
   );
-  const positional = wide && width > 0 && cols * MIN_CARD + GAP * (cols - 1) <= width;
+  // On a laptop every card is the same width in every area; an area with more columns than fit
+  // flows onto more rows instead. A phone shares the row between 2 (or 3) cards.
+  // A laptop: one card width for every area, as wide as fits the widest area (never above
+  // WIDE_CARD, never below MIN_CARD). A phone shares the row between 2 (or 3) cards.
   let cardWidth = 0;
   if (width > 0) {
-    if (positional) {
-      cardWidth = Math.min(MAX_CARD, Math.floor((width - GAP * (cols - 1)) / cols));
+    if (wide) {
+      const fits = Math.floor((width - GAP * (maxCols - 1)) / maxCols);
+      cardWidth = Math.max(MIN_CARD, Math.min(WIDE_CARD, fits));
     } else {
-      const perRow = wide
-        ? Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP)))
-        : width >= 480
-          ? 3
-          : 2;
+      const perRow = width >= 480 ? 3 : 2;
       cardWidth = Math.floor((width - GAP * (perRow - 1)) / perRow);
     }
   }
+  const positional = wide && width > 0 && cols * cardWidth + GAP * (cols - 1) <= width;
   const at = new Map(area.tables.map((t) => [`${t.row}:${t.col}`, t]));
   return (
     <View onLayout={(e) => setWidth(Math.floor(e.nativeEvent.layout.width))} style={styles.board}>
@@ -206,6 +210,7 @@ export default function FloorScreen() {
   const areas = data?.areas ?? [];
   const shown = tab === 'all' ? areas : areas.filter((a) => a.id === tab);
   const summary = data?.summary;
+  const maxCols = Math.max(1, ...areas.flatMap((a) => a.tables.map((t) => t.col + 1)));
 
   const allTables = areas.flatMap((a) => a.tables);
   const selectedOrders: DashOrder[] =
@@ -316,6 +321,7 @@ export default function FloorScreen() {
               ) : null}
               <AreaBoard
                 area={area}
+                maxCols={maxCols}
                 wide={wide}
                 receivedAt={receivedAt}
                 now={now}

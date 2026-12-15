@@ -190,23 +190,27 @@ export default function OrderScreen() {
               <Small style={styles.muted}>{s.tokenStates[tokenState(token)]}</Small>
             </View>
             {lines.map((line) => (
-              <View key={line.id} style={styles.line}>
-                <View style={styles.lineMain}>
-                  <Body>
+              <View key={line.id} style={styles.lineBlock}>
+                <View style={styles.line}>
+                  <Body style={styles.lineMain}>
                     {formatSoldQty(line.quantity)} × {line.name}
                   </Body>
-                  {line.note ? <Small style={styles.muted}>{line.note}</Small> : null}
+                  <Body style={styles.bold}>{formatRupees(line.amount)}</Body>
                 </View>
-                <Body style={styles.bold}>{formatRupees(line.amount)}</Body>
-                {isOpen && canCancel ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${s.reduceItem} ${line.name}`}
-                    onPress={() => setCancelLine(line)}
-                    style={styles.lineAction}
-                  >
-                    <Small style={styles.linkDanger}>{s.reduceItem}</Small>
-                  </Pressable>
+                {line.note || (isOpen && canCancel) ? (
+                  <View style={styles.line}>
+                    <Small style={[styles.muted, styles.lineMain]}>{line.note}</Small>
+                    {isOpen && canCancel ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${s.reduceItem} ${line.name}`}
+                        onPress={() => setCancelLine(line)}
+                        style={styles.lineAction}
+                      >
+                        <Small style={styles.linkDanger}>{s.reduceItem}</Small>
+                      </Pressable>
+                    ) : null}
+                  </View>
                 ) : null}
               </View>
             ))}
@@ -340,7 +344,8 @@ const styles = StyleSheet.create({
   },
   tokenHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
   addon: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
-  line: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
+  lineBlock: { gap: 0 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 32 },
   lineMain: { flex: 1, minWidth: 0 },
   lineAction: { minHeight: 44, justifyContent: 'center' },
   struck: { textDecorationLine: 'line-through', color: colours.muted },
