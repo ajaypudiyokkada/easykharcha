@@ -68,7 +68,7 @@ export default function PurchaseDetail() {
   }
   if (!can(permissions, 'purchases.view')) {
     return (
-      <AppShell active="buy">
+      <AppShell active="stock">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>
           <NoAccess />
         </Screen>
@@ -96,7 +96,7 @@ export default function PurchaseDetail() {
   }
 
   return (
-    <AppShell active="buy">
+    <AppShell active="stock">
       <Screen maxWidth={HOME_CONTENT_WIDTH}>
         <Heading level={1}>{s.detailTitle}</Heading>
 

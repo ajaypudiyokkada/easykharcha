@@ -150,6 +150,8 @@ export type TodayStatus = {
   };
   next_action: NextCountAction;
   wastage_entries_today: number;
+  /** Owner/Manager (wastage.view_value) only: the money value of today's wastage. */
+  wastage_value_today?: string;
   /** Only present for a role with counts.status (Head chef) — how many of the business's active
    * items have been counted by anyone today, out of how many there are. */
   team_progress?: { counted: number; total: number };

@@ -186,6 +186,11 @@ class StockItemSerializer(serializers.ModelSerializer):
         max_digits=10, decimal_places=3, read_only=True, default=None
     )
     last_counted_at = serializers.DateTimeField(read_only=True, default=None)
+    # Stock tab: last count plus purchases since (stock/on_hand.py); None until attached.
+    stock_on_hand = serializers.DecimalField(
+        max_digits=14, decimal_places=3, read_only=True, default=None
+    )
+    on_hand_basis = serializers.CharField(read_only=True, default=None)
 
     # Step U1b-2: the owner-facing price, always per kg/L for a weight/volume item — `usual_price`
     # itself stays the stored per-base-unit figure (see StockItem.usual_price's comment).
@@ -227,6 +232,8 @@ class StockItemSerializer(serializers.ModelSerializer):
             "last_purchased_at",
             "last_counted_qty",
             "last_counted_at",
+            "stock_on_hand",
+            "on_hand_basis",
         )
 
     def get_history_reasons(self, obj: StockItem) -> list[str]:

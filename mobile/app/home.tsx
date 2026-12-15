@@ -1,19 +1,12 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import type { Alert, AlertListResponse } from '../src/api/alerts';
 import type { PurchaseListResponse } from '../src/api/purchases';
 import type { TodayStatus } from '../src/api/counts';
 import type { SaleDay } from '../src/api/sales';
-import type { ReportsSummary } from '../src/api/reports';
+import type { ReportsSummary, SalesVsCost } from '../src/api/reports';
 import type { LowStockListResponse, SellItem } from '../src/api/stock';
 import type { WastageListResponse } from '../src/api/wastage';
 import { useAuth } from '../src/auth/AuthContext';
@@ -23,15 +16,15 @@ import {
   formatDateTime,
   formatQty,
   formatRupees,
-  formatSoldQty,
   formatTimeOnly,
+  formatTodayLong,
 } from '../src/format';
 import { greetingPeriod } from '../src/greeting';
+import { TodayBlock, type BlockLine } from '../src/home/TodayBlock';
 import { useKitchenOn } from '../src/invoices/useKitchenOn';
 import { ekAppliedCoverageStorage } from '../src/screens/ekSetupStore';
 import { RecordPurchaseSheet } from '../src/screens/RecordPurchaseSheet';
 import { RecordWastageSheet } from '../src/screens/RecordWastageSheet';
-import { bestTextOn, ensureContrast } from '../src/theme/brand';
 import { strings } from '../src/strings';
 import {
   Body,
@@ -53,21 +46,7 @@ import { colours, fonts, radii, spacing, type } from '../src/theme/tokens';
 
 const s = strings.home;
 const t = strings.today;
-
-function alertIconFor(type: Alert['type']): IconName {
-  switch (type) {
-    case 'opening_late':
-    case 'closing_late':
-      return 'clock';
-    case 'price_rise':
-      return 'reports';
-    case 'wastage_high':
-      return 'wastage';
-    case 'gap_flagged':
-    default:
-      return 'alert';
-  }
-}
+const th = strings.todayHome;
 
 /** One Today-card row (opening or closing): icon/colour/label for its current state, plus a
  * "done <time> by <name>" detail line once it's done. Shared by TodayHome and OwnerHome so both
@@ -339,12 +318,13 @@ function TodayHome() {
   );
 }
 
-/** Owner / Manager: the existing brand header + checklist, now with real Today cards (purchases,
- * stock count state, wastage entries, sales) and working quick actions. */
+/** Owner / Manager "Today": the owner's day in order — Sales, Stock, Wastage, Reports — each block
+ * with today's number and one main button, then the alerts strip. Setup cards stay on top until the
+ * setup is done; after that one small "Finish setup" card sits at the bottom. */
 function OwnerHome() {
   const { width: windowWidth } = useWindowDimensions();
-  // Desktop (docs/design/LAYOUT.md): the cards fill the work width in two columns once the content,
-  // beside the side menu, is wide enough; a phone keeps the one column.
+  // Desktop (docs/design/LAYOUT.md): the four blocks sit in a 2x2 grid once the content, beside the
+  // side menu, is wide enough; a phone keeps the one column.
   const homeWide = contentWidthFor(windowWidth) >= WORK_TWO_PANEL_MIN;
   const router = useRouter();
   const params = useLocalSearchParams<{ saved?: string }>();
@@ -354,9 +334,10 @@ function OwnerHome() {
   const [purchaseSummary, setPurchaseSummary] = useState<PurchaseListResponse['summary'] | null>(
     null,
   );
-  const [salesSummary, setSalesSummary] = useState<SaleDay['summary'] | null>(null);
+  const [salesDay, setSalesDay] = useState<SaleDay | null>(null);
   const [needsIngredientsCount, setNeedsIngredientsCount] = useState(0);
-  const [lowStockCount, setLowStockCount] = useState(0);
+  const [lowStockCount, setLowStockCount] = useState<number | null>(null);
+  const [weekCost, setWeekCost] = useState<SalesVsCost | null>(null);
   const [recipeCoveragePct, setRecipeCoveragePct] = useState<string | null>(null);
   const [today, setToday] = useState<TodayStatus | null>(null);
   const [alerts, setAlerts] = useState<Alert[] | null>(null);
@@ -373,6 +354,7 @@ function OwnerHome() {
   const canRecordSales = can(permissions, 'sales.create');
   const orderOn = useKitchenOn(canRecordSales);
   const canSeeAlerts = can(permissions, 'alerts.view');
+  const alertsOnPlan = business.plan?.limits.alerts !== false;
   const canSeeLowStock = can(permissions, 'stock.low_stock_view');
   const canSeeReports = can(permissions, 'reports.view');
   const timezone = business.timezone;
@@ -388,7 +370,7 @@ function OwnerHome() {
       const today_ = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date());
       // The same call as the Sales screen's Daily summary, so the two always show the same total.
       authedFetch<SaleDay>(`/businesses/${business.id}/sales/day/?date=${today_}`)
-        .then((response) => setSalesSummary(response.summary))
+        .then(setSalesDay)
         .catch(() => {});
     }
     if (isOwner) {
@@ -400,7 +382,7 @@ function OwnerHome() {
         )
         .catch(() => {});
     }
-    if (canSeeAlerts) {
+    if (canSeeAlerts && alertsOnPlan) {
       authedFetch<AlertListResponse>(`/businesses/${business.id}/alerts/`)
         .then((response) => setAlerts(response.results))
         .catch(() => {});
@@ -411,15 +393,15 @@ function OwnerHome() {
         .catch(() => {});
     }
     if (canSeeReports) {
-      // Step EK-4c-2: a just-applied EK setup's own coverage number (its recipes are UNCONFIRMED,
-      // so the live report below — CONFIRMED-only — wouldn't show it yet) wins once, then clears.
+      // Step EK-4c-2: a just-applied EK setup's own coverage number (its recipes are UNCONFIRMED, so
+      // the live report, which only trusts CONFIRMED, wouldn't show it yet) wins once, then clears.
       ekAppliedCoverageStorage.takeAndClear(business.id).then((applied) => {
-        if (applied != null) {
-          setRecipeCoveragePct(applied);
-          return;
-        }
-        authedFetch<ReportsSummary>(`/businesses/${business.id}/reports/summary/?period=30d`)
-          .then((response) => setRecipeCoveragePct(response.recipe_coverage_pct))
+        if (applied != null) setRecipeCoveragePct(applied);
+        authedFetch<ReportsSummary>(`/businesses/${business.id}/reports/summary/?period=7d`)
+          .then((response) => {
+            setWeekCost(response.sales_vs_cost);
+            if (applied == null) setRecipeCoveragePct(response.recipe_coverage_pct);
+          })
           .catch(() => {});
       });
     }
@@ -432,6 +414,7 @@ function OwnerHome() {
     canSeePurchases,
     canSeeSales,
     canSeeAlerts,
+    alertsOnPlan,
     canSeeLowStock,
     canSeeReports,
     isOwner,
@@ -453,12 +436,10 @@ function OwnerHome() {
 
   const skippedSteps = business.skipped_steps;
   const checklistDismissed = Boolean(business.checklist_dismissed_at);
-  const showChecklist = isOwner && skippedSteps.length > 0 && !checklistDismissed;
-
-  // Presets already pass; a custom colour may have been darkened at save time — this just reads
-  // whatever is stored, so it's correct either way without redoing that work here.
-  const brandColour = ensureContrast(business.primary_colour).colour;
-  const brandTextColour = bestTextOn(business.primary_colour);
+  const setupOpen = isOwner && skippedSteps.length > 0 && !checklistDismissed;
+  const firstCountLeft = isOwner && today?.is_first_count === true;
+  const recipesLeft = isOwner && needsIngredientsCount > 0;
+  const setupLeft = (firstCountLeft ? 1 : 0) + (recipesLeft ? 1 : 0);
 
   async function handleDismissChecklist() {
     setDismissing(true);
@@ -473,11 +454,82 @@ function OwnerHome() {
     }
   }
 
+  function openSetupLeft() {
+    router.push(firstCountLeft ? '/count' : '/settings/sell?filter=needs_ingredients');
+  }
+
+  // --- Sales ---
+  const summary = salesDay?.summary ?? null;
+  const billCount = summary ? summary.invoices + summary.manual_entries : 0;
+  const paidBy = summary?.payments_by_mode ?? {};
+  const cashIn = Number(paidBy.cash ?? 0);
+  const digitalIn = Object.entries(paidBy)
+    .filter(([mode]) => mode !== 'cash')
+    .reduce((sum, [, amount]) => sum + Number(amount), 0);
+  const unpaidBills = (salesDay?.orders ?? []).filter(
+    (order) => order.payment_status === 'unpaid' || order.payment_status === 'part_paid',
+  ).length;
+  const salesLines: BlockLine[] = [];
+  if (summary) {
+    salesLines.push({ text: billCount === 0 ? th.noBills : th.bills(billCount) });
+    if (cashIn > 0 || digitalIn > 0) {
+      salesLines.push({
+        text: [th.cash(formatRupees(cashIn)), th.digital(formatRupees(digitalIn))].join(' · '),
+      });
+    }
+    if (unpaidBills > 0) {
+      salesLines.push({ text: th.unpaidBills(unpaidBills), colour: colours.warning });
+    }
+  }
+
+  // --- Stock ---
+  const stockLines: BlockLine[] = [];
+  if (today) {
+    for (const kind of ['opening', 'closing'] as const) {
+      const row = countRowInfo(kind, today[kind], timezone, today.is_first_count);
+      if (row.label) stockLines.push({ text: row.label, colour: row.colour });
+    }
+  }
+  if (canSeeLowStock && lowStockCount !== null) {
+    stockLines.push(
+      lowStockCount > 0
+        ? { text: th.lowItems(lowStockCount), colour: colours.warning }
+        : { text: th.nothingLow },
+    );
+  }
   const startLabel = nextActionLabel(today?.next_action);
 
-  const left = (
+  // --- Wastage ---
+  const wastageEntries = today?.wastage_entries_today ?? 0;
+  const wastageValue = today?.wastage_value_today;
+  const wastageHeadline =
+    wastageValue !== undefined
+      ? formatRupees(wastageValue)
+      : wastageEntries === 0
+        ? th.noWastage
+        : th.wastageEntries(wastageEntries);
+
+  // --- Reports ---
+  const costPct = weekCost?.cost_pct ?? null;
+  const targetPct = weekCost ? Math.round(Number(weekCost.target_cost_pct)) : null;
+  const reportsHeadline =
+    costPct !== null ? th.foodCostHeadline(String(Math.round(Number(costPct)))) : th.notEnoughData;
+  const reportsLines: BlockLine[] = [];
+  if (costPct !== null && targetPct !== null) {
+    reportsLines.push({
+      text: th.foodCostLine(String(targetPct)),
+      colour: Number(costPct) > targetPct ? colours.warning : undefined,
+    });
+  }
+  if (recipeCoveragePct !== null) {
+    reportsLines.push({ text: s.recipeCoverageTitle(recipeCoveragePct) });
+  }
+
+  const newBillRoute = orderOn ? '/orders/new?returnTo=home' : '/invoices/new?returnTo=home';
+
+  const setupCards = (
     <>
-      {showChecklist ? (
+      {setupOpen ? (
         <Card>
           <View style={styles.checklistHeader}>
             <Body style={styles.checklistTitle}>{s.checklistTitle}</Body>
@@ -499,52 +551,7 @@ function OwnerHome() {
           ))}
         </Card>
       ) : null}
-
-      {canSeeAlerts && alerts && alerts.length > 0 ? (
-        <View>
-          <Small style={styles.sectionLabel}>{s.needsAttention}</Small>
-          <Small style={styles.sectionSub}>{s.needsAttentionSubtitle}</Small>
-          <View style={styles.entryList}>
-            {alerts.slice(0, 4).map((alert) => (
-              <Pressable
-                key={alert.key}
-                accessibilityRole="button"
-                accessibilityLabel={alert.title}
-                style={styles.attentionCard}
-                onPress={() =>
-                  router.push({ pathname: '/alerts/[key]', params: { key: alert.key } })
-                }
-              >
-                <View
-                  style={[
-                    styles.attentionIcon,
-                    {
-                      backgroundColor:
-                        alert.severity === 'danger' ? colours.danger : colours.warning,
-                    },
-                  ]}
-                >
-                  <Icon name={alertIconFor(alert.type)} size={20} colour={colours.card} />
-                </View>
-                <View style={styles.entryMain}>
-                  <Body style={styles.attentionTitle}>{alert.title}</Body>
-                  <Small style={styles.entryMeta}>{alert.detail}</Small>
-                </View>
-                <Icon name="chevronRight" size={20} colour={colours.muted} />
-              </Pressable>
-            ))}
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            style={styles.allAlertsLink}
-            onPress={() => router.push('/alerts')}
-          >
-            <Small style={styles.continueLink}>{s.allAlerts}</Small>
-          </Pressable>
-        </View>
-      ) : null}
-
-      {isOwner && today?.is_first_count ? (
+      {setupOpen && firstCountLeft ? (
         <Pressable
           accessibilityRole="button"
           style={styles.setupCard}
@@ -560,8 +567,7 @@ function OwnerHome() {
           <Icon name="chevronRight" size={20} colour={colours.muted} />
         </Pressable>
       ) : null}
-
-      {isOwner && needsIngredientsCount > 0 ? (
+      {setupOpen && recipesLeft ? (
         <Pressable
           accessibilityRole="button"
           style={styles.setupCard}
@@ -579,207 +585,156 @@ function OwnerHome() {
           <Icon name="chevronRight" size={20} colour={colours.muted} />
         </Pressable>
       ) : null}
-
-      {canSeeLowStock && lowStockCount > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          style={styles.setupCard}
-          onPress={() => router.push('/stock/low-stock')}
-        >
-          <View style={styles.setupIcon}>
-            <Icon name="alert" size={20} colour={colours.card} />
-          </View>
-          <View style={styles.entryMain}>
-            <Body style={styles.attentionTitle}>{s.lowStockTitle(lowStockCount)}</Body>
-            <Small style={styles.entryMeta}>{s.lowStockBody}</Small>
-          </View>
-          <Icon name="chevronRight" size={20} colour={colours.muted} />
-        </Pressable>
-      ) : null}
-
-      {canSeeReports && recipeCoveragePct !== null ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={s.recipeCoverageTitle(recipeCoveragePct)}
-          style={styles.setupCard}
-          onPress={() => router.push('/settings/sell?filter=needs_ingredients')}
-        >
-          <View style={styles.setupIcon}>
-            <Icon name="reports" size={20} colour={colours.card} />
-          </View>
-          <View style={styles.entryMain}>
-            <Body style={styles.attentionTitle}>{s.recipeCoverageTitle(recipeCoveragePct)}</Body>
-            <Small style={styles.entryMeta}>{s.recipeCoverageBody}</Small>
-          </View>
-          <Icon name="chevronRight" size={20} colour={colours.muted} />
-        </Pressable>
-      ) : null}
     </>
   );
-  const right = (
-    <>
-      {canSeeSales && salesSummary ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={s.salesToday}
-          onPress={() => router.push('/sales')}
-        >
-          <Card style={styles.salesCard}>
-            <Small style={styles.statLabel}>{s.salesToday}</Small>
-            <Heading level={1}>{formatRupees(salesSummary.sales_total)}</Heading>
-            <Small style={styles.deadlineSub}>
-              {salesSummary.invoices + salesSummary.manual_entries === 0
-                ? s.salesNone
-                : [
-                    salesSummary.invoices > 0 ? s.salesInvoices(salesSummary.invoices) : null,
-                    salesSummary.manual_entries > 0
-                      ? s.salesManual(salesSummary.manual_entries)
-                      : null,
-                    s.salesItems(formatSoldQty(salesSummary.items_sold)),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-            </Small>
-            {Number(salesSummary.unpaid_total) > 0 ? (
-              <Small style={styles.deadlineSub}>
-                {s.salesUnpaid(formatRupees(salesSummary.unpaid_total))}
-              </Small>
-            ) : null}
-          </Card>
-        </Pressable>
-      ) : null}
 
-      {canSeePurchases && purchaseSummary ? (
-        <View>
-          <Small style={styles.sectionLabel}>{s.moneyToday}</Small>
-          <View style={styles.statRow}>
-            {canSeePurchases && purchaseSummary ? (
-              <Card style={styles.statCard}>
-                <Small style={styles.statLabel}>{s.boughtToday}</Small>
-                <Heading level={3}>{formatRupees(purchaseSummary.bought_today)}</Heading>
-              </Card>
-            ) : null}
-            {canSeePurchases && purchaseSummary ? (
-              <Card style={styles.statCard}>
-                <Small style={styles.statLabel}>{s.last7Days}</Small>
-                <Heading level={3}>{formatRupees(purchaseSummary.last_7_days)}</Heading>
-              </Card>
-            ) : null}
-          </View>
-          {can(permissions, 'reports.view') ? (
+  const salesBlock =
+    canSeeSales && summary ? (
+      <TodayBlock
+        title={th.sales}
+        icon="sales"
+        headline={formatRupees(summary.sales_total)}
+        lines={salesLines}
+      >
+        {canRecordSales ? (
+          <Button label={th.newBill} variant="primary" onPress={() => router.push(newBillRoute)} />
+        ) : null}
+        <View style={styles.blockLinks}>
+          <Pressable accessibilityRole="link" onPress={() => router.push('/sales')}>
+            <Small style={styles.continueLink}>{th.todaysBills}</Small>
+          </Pressable>
+          {canRecordSales ? (
             <Pressable
-              accessibilityRole="button"
-              style={styles.allAlertsLink}
-              onPress={() => router.push('/reports?period=7d' as Parameters<typeof router.push>[0])}
+              accessibilityRole="link"
+              onPress={() => router.push('/record-sale?returnTo=home')}
             >
-              <Small style={styles.continueLink}>{s.reportsLink}</Small>
+              <Small style={styles.continueLink}>{th.recordManually}</Small>
             </Pressable>
           ) : null}
         </View>
-      ) : null}
+      </TodayBlock>
+    ) : null;
 
-      {today ? (
-        <View style={styles.statRow}>
-          <Card style={styles.ownerTodayCountCard}>
-            <Small style={styles.statLabel}>{s.stockCountToday}</Small>
-            {(['opening', 'closing'] as const).map((kind) => {
-              const row = countRowInfo(kind, today[kind], timezone, today.is_first_count);
-              return (
-                <View key={kind} style={styles.countStateRow}>
-                  <Icon name={row.icon} size={16} colour={row.colour} />
-                  <View style={styles.countStateTextWrap}>
-                    <Small style={[styles.countStateLabel, { color: row.colour }]}>
-                      {row.label}
-                    </Small>
-                    {row.detail ? <Small style={styles.deadlineSub}>{row.detail}</Small> : null}
-                  </View>
-                </View>
-              );
-            })}
-            {canStartCount && startLabel ? (
-              <Button label={startLabel} variant="primary" onPress={() => router.push('/count')} />
-            ) : null}
-          </Card>
-          <Card style={styles.statCard}>
-            <Small style={styles.statLabel}>{s.wastageToday}</Small>
-            <Heading level={3}>{s.wastageEntriesCount(today.wastage_entries_today)}</Heading>
-          </Card>
-        </View>
+  const stockBlock = today ? (
+    <TodayBlock
+      title={th.stock}
+      icon="stock"
+      headline={
+        canSeePurchases && purchaseSummary
+          ? th.boughtToday(formatRupees(purchaseSummary.bought_today))
+          : ''
+      }
+      lines={stockLines}
+      row={homeWide}
+    >
+      {canStartCount ? (
+        <Button
+          label={startLabel ?? th.countStock}
+          variant="primary"
+          onPress={() => router.push('/count')}
+        />
       ) : null}
-    </>
-  );
+      {canRecordPurchase ? (
+        <Button
+          label={th.recordPurchase}
+          variant="secondary"
+          onPress={() => setPurchaseSheetVisible(true)}
+        />
+      ) : null}
+    </TodayBlock>
+  ) : null;
+
+  const wastageBlock = today ? (
+    <TodayBlock
+      title={th.wastage}
+      icon="wastage"
+      headline={wastageHeadline}
+      lines={
+        wastageValue !== undefined && wastageEntries > 0
+          ? [{ text: th.wastageEntries(wastageEntries) }]
+          : []
+      }
+    >
+      {canRecordWastage ? (
+        <Button
+          label={th.recordWastage}
+          variant="primary"
+          onPress={() => setWasteSheetVisible(true)}
+        />
+      ) : null}
+    </TodayBlock>
+  ) : null;
+
+  const reportsBlock = canSeeReports ? (
+    <TodayBlock title={th.reports} icon="reports" headline={reportsHeadline} lines={reportsLines}>
+      <Button
+        label={th.seeReports}
+        variant="primary"
+        onPress={() => router.push('/reports?period=7d' as Parameters<typeof router.push>[0])}
+      />
+    </TodayBlock>
+  ) : null;
+
+  const alertsStrip = canSeeAlerts ? (
+    alertsOnPlan ? (
+      alerts && alerts.length > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={th.alerts(alerts.length)}
+          style={styles.alertsStrip}
+          onPress={() => router.push('/alerts')}
+        >
+          <View style={[styles.attentionIcon, { backgroundColor: colours.warning }]}>
+            <Icon name="alert" size={20} colour={colours.card} />
+          </View>
+          <View style={styles.entryMain}>
+            <Body style={styles.attentionTitle}>{th.alerts(alerts.length)}</Body>
+            {alerts.slice(0, 2).map((alert) => (
+              <Small key={alert.key} style={styles.entryMeta} numberOfLines={1}>
+                {alert.title}
+              </Small>
+            ))}
+          </View>
+          <Small style={styles.continueLink}>{th.viewAlerts}</Small>
+        </Pressable>
+      ) : null
+    ) : (
+      <Small style={styles.entryMeta}>{th.alertsLocked}</Small>
+    )
+  ) : null;
+
+  const blocks = [salesBlock, stockBlock, wastageBlock, reportsBlock].filter(Boolean);
 
   return (
     <AppShell active="home">
       <Screen maxWidth={homeWide ? WORK_MAX_WIDTH : HOME_CONTENT_WIDTH}>
-        {isOwner ? (
-          <View style={[styles.brandHeader, { backgroundColor: brandColour }]}>
-            <View style={styles.brandDecoration} />
-            {business.logo ? <Image source={{ uri: business.logo }} style={styles.logo} /> : null}
-            <Heading level={1} style={{ color: brandTextColour }}>
-              {business.name}
-            </Heading>
-          </View>
-        ) : (
-          <View>
-            <Heading level={1}>{s.greeting(user!.name, greetingPeriod(timezone))}</Heading>
-            <Muted>{business.name}</Muted>
-          </View>
-        )}
+        <View>
+          <Heading level={1}>{s.greeting(user!.name, greetingPeriod(timezone))}</Heading>
+          <Muted>{`${business.name} · ${formatTodayLong(timezone)}`}</Muted>
+        </View>
 
-        {orderOn && canRecordSales ? (
-          <Button
-            label={strings.nav.newOrder}
-            variant="primary"
-            onPress={() => router.push('/orders/new?returnTo=home')}
-          />
-        ) : null}
+        {setupOpen ? setupCards : null}
 
         {homeWide ? (
-          <View style={styles.homeCols}>
-            <View style={styles.homeCol}>{left}</View>
-            <View style={styles.homeCol}>{right}</View>
+          <View style={styles.blockGrid}>
+            {blocks.map((block, index) => (
+              <View key={index} style={styles.blockCell}>
+                {block}
+              </View>
+            ))}
           </View>
         ) : (
-          <>
-            {left}
-            {right}
-          </>
+          blocks.map((block, index) => <View key={index}>{block}</View>)
         )}
 
-        <View>
-          <Small style={styles.sectionLabel}>{s.quickActions}</Small>
-          <View style={styles.actionsGrid}>
-            {canRecordPurchase ? (
-              <ActionCard
-                label={s.recordPurchase}
-                icon="buy"
-                onPress={() => setPurchaseSheetVisible(true)}
-              />
-            ) : null}
-            {canStartCount ? (
-              <ActionCard
-                label={s.startStockCount}
-                icon="stock"
-                onPress={() => router.push('/count')}
-              />
-            ) : null}
-            {canRecordWastage ? (
-              <ActionCard
-                label={s.recordWastage}
-                icon="wastage"
-                onPress={() => setWasteSheetVisible(true)}
-              />
-            ) : null}
-            {canRecordSales ? (
-              <ActionCard
-                label={s.recordSales}
-                icon="sales"
-                onPress={() => router.push('/record-sale?returnTo=home')}
-              />
-            ) : null}
-          </View>
-        </View>
+        {alertsStrip}
+
+        {!setupOpen && setupLeft > 0 ? (
+          <Pressable accessibilityRole="button" style={styles.finishSetup} onPress={openSetupLeft}>
+            <Small style={styles.continueLink}>{th.finishSetup(setupLeft)}</Small>
+            <Icon name="chevronRight" size={16} colour={colours.muted} />
+          </Pressable>
+        ) : null}
       </Screen>
 
       <RecordPurchaseSheet
@@ -811,23 +766,6 @@ function OwnerHome() {
   );
 }
 
-function ActionCard({
-  label,
-  icon,
-  onPress,
-}: {
-  label: string;
-  icon: 'buy' | 'stock' | 'wastage' | 'sales';
-  onPress: () => void;
-}) {
-  return (
-    <Pressable accessibilityRole="button" style={styles.actionCard} onPress={onPress}>
-      <Icon name={icon} size={24} colour={colours.primary} />
-      <Body style={styles.actionLabel}>{label}</Body>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   loading: {
     flex: 1,
@@ -835,30 +773,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colours.background,
   },
-  brandHeader: {
-    borderRadius: radii.lg,
-    padding: spacing.lg,
-    gap: spacing.sm,
-    overflow: 'hidden',
-    position: 'relative',
-  },
   // The prototype's bug: a decorative circle sat behind the subtitle with white text on orange,
   // unreadable. Fixed by shrinking the circle into a corner behind nothing but padding — no text
   // is ever layered on top of it.
-  brandDecoration: {
-    position: 'absolute',
-    top: -30,
-    right: -30,
-    width: 90,
-    height: 90,
-    borderRadius: radii.pill,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-  },
-  logo: {
-    width: 48,
-    height: 48,
-    borderRadius: radii.sm,
-  },
   checklistHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -883,44 +800,17 @@ const styles = StyleSheet.create({
   checklistStepTitle: {
     flex: 1,
   },
-  allAlertsLink: {
-    alignSelf: 'flex-start',
-    minHeight: MIN_TOUCH_TARGET,
-    justifyContent: 'center',
-  },
   continueLink: {
     color: colours.primary,
     fontFamily: fonts.bodyExtraBold,
     textDecorationLine: 'underline',
-  },
-  salesCard: {
-    gap: spacing.xs,
-  },
-  statRow: {
-    flexDirection: 'row',
-    gap: spacing.md,
-  },
-  statCard: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  statLabel: {
-    color: colours.muted,
   },
   countStateRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
   },
-  countStateLabel: {
-    flex: 1,
-    minWidth: 0,
-  },
   todayCountCard: {
-    gap: spacing.sm,
-  },
-  ownerTodayCountCard: {
-    flex: 1,
     gap: spacing.sm,
   },
   countStateTextWrap: {
@@ -936,15 +826,6 @@ const styles = StyleSheet.create({
   sectionSub: {
     color: colours.muted,
     marginBottom: spacing.sm,
-  },
-  attentionCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    borderWidth: 2,
-    borderColor: colours.warning,
-    borderRadius: radii.lg,
-    padding: spacing.md,
   },
   attentionIcon: {
     width: 36,
@@ -974,28 +855,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  homeCols: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl },
-  homeCol: { flex: 1, minWidth: 0, gap: spacing.xl },
-  actionsGrid: {
+  blockGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  blockCell: { flexBasis: '48%', flexGrow: 1, minWidth: 0 },
+  blockLinks: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, minHeight: 32 },
+  alertsStrip: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.md,
-  },
-  actionCard: {
-    width: 150,
-    minHeight: 88,
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: MIN_TOUCH_TARGET,
     borderWidth: 2,
     borderColor: colours.mint,
     borderRadius: radii.md,
-    padding: spacing.md,
-    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  finishSetup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
     gap: spacing.xs,
-  },
-  actionCardDisabled: {
-    backgroundColor: colours.mint,
-  },
-  actionLabel: {
-    fontFamily: fonts.bodyExtraBold,
+    minHeight: 32,
   },
   actionLabelDisabled: {
     fontFamily: fonts.bodyExtraBold,

@@ -1,7 +1,9 @@
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
+from django.db.models import F, Sum
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -279,7 +281,7 @@ class CountRemindView(APIView):
 class TodayView(APIView):
     """One role-shaped snapshot of "today" — opening/closing count status (Step 23b's
     today_status.status_for), and how many wastage entries exist. No money anywhere in this
-    response, for any role."""
+    response except wastage_value_today, and only for a role with wastage.view_value."""
 
     permission_classes = [IsAuthenticated]
 
@@ -316,6 +318,13 @@ class TodayView(APIView):
             "is_first_count": today_status["is_first_count"],
             "wastage_entries_today": wastage_qs.count(),
         }
+
+        # Today screen: the money value of today's wastage, only for a role that may see wastage values.
+        if "wastage.view_value" in permissions:
+            value = wastage_qs.filter(unit_cost_at_entry__isnull=False).aggregate(
+                total=Sum(F("quantity") * F("unit_cost_at_entry"))
+            )["total"]
+            data["wastage_value_today"] = str((value or Decimal("0")).quantize(Decimal("0.01")))
 
         # Team-wide counted-item progress — gated separately from counts.create: Head chef can see
         # how the team as a whole is doing, Helper only ever sees their own task.

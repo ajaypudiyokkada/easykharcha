@@ -553,7 +553,7 @@ export default function NewOrder() {
 
   if (stage.kind === 'payment') {
     const inShell = (screen: React.ReactElement) =>
-      shellHasSideMenu(windowWidth) ? <AppShell active="newOrder">{screen}</AppShell> : screen;
+      shellHasSideMenu(windowWidth) ? <AppShell active="sales">{screen}</AppShell> : screen;
     const payTwoPanel = contentWidthFor(windowWidth) >= WORK_TWO_PANEL_MIN;
     const payHeader = <Header title={s.paymentTitle} onBack={() => setStage({ kind: 'form' })} />;
     const payNotices = (
@@ -1066,7 +1066,7 @@ export default function NewOrder() {
   );
   // On desktop the side menu is shown, with New order highlighted; a phone keeps this full-screen flow
   // without the bottom tab bar (the order bar sits there).
-  return shellHasSideMenu(windowWidth) ? <AppShell active="newOrder">{screen}</AppShell> : screen;
+  return shellHasSideMenu(windowWidth) ? <AppShell active="sales">{screen}</AppShell> : screen;
 }
 
 /** Phone only: always visible at the bottom. The left part opens the order; the button takes payment. */
