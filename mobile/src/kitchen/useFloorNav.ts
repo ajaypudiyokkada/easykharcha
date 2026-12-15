@@ -10,7 +10,12 @@ const POLL_MS = 10000;
 /** What AppShell needs for the Floor entry: whether to show it, the ready count and the moment of
  * the last "An order is ready" notice. Only people with floor.view call the server; the count
  * endpoint doubles as the "is the add-on on" check. Polls every 10 seconds while visible. */
-export function useFloorNav(): { show: boolean; ready: number; noticeAt: number | null } {
+export function useFloorNav(): {
+  show: boolean;
+  ready: number;
+  running: number;
+  noticeAt: number | null;
+} {
   const { businesses, authedFetch } = useAuth();
   const business = businesses[0];
   const hasAccess = can(business?.permissions ?? [], 'floor.view');
@@ -32,6 +37,7 @@ export function useFloorNav(): { show: boolean; ready: number; noticeAt: number 
   return {
     show: hasAccess && state.enabled === true,
     ready: state.ready,
+    running: state.running,
     noticeAt: state.noticeAt,
   };
 }

@@ -263,9 +263,13 @@ export default function KitchenBoardScreen() {
           <View style={styles.header}>
             <View style={styles.flex}>
               <Heading level={1}>{s.title}</Heading>
-              <Small style={styles.muted}>
-                {s.openSummary(tokens.length, updatedText(receivedAt, now))}
-              </Small>
+              {board ? (
+                <Small style={styles.muted}>
+                  {s.openSummary(tokens.length, updatedText(receivedAt, now))}
+                </Small>
+              ) : problem === null ? (
+                <Small style={styles.muted}>{s.loadingBoard}</Small>
+              ) : null}
             </View>
             <Pressable
               accessibilityRole="link"
@@ -307,6 +311,12 @@ export default function KitchenBoardScreen() {
               </View>
             </View>
           ))}
+
+          {!board && problem === null ? (
+            <View style={styles.empty}>
+              <ActivityIndicator color={colours.primary} />
+            </View>
+          ) : null}
 
           {board && tokens.length === 0 ? (
             <View style={styles.empty}>

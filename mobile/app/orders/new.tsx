@@ -960,7 +960,9 @@ export default function NewOrder() {
       <Screen>
         <View style={styles.page}>
           {payHeader}
-          <Small style={styles.muted}>{s.paymentSubtitle}</Small>
+          <Small style={styles.muted}>
+            {settleMode ? s.paymentSubtitleOpen : s.paymentSubtitle}
+          </Small>
 
           {payNotices}
           <View style={styles.card}>

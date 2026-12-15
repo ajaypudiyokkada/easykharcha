@@ -14,7 +14,7 @@ from businesses.models import Business
 from businesses.permissions import require_permission
 
 from .exceptions import OrderRuleError
-from .models import Order, OrderItemStatus, Token, TokenStatus
+from .models import Order, OrderItemStatus, OrderStatus, Token, TokenStatus
 from .service import mark_token_delivered, undeliver_token
 from .views import _require_kitchen_on
 
@@ -125,7 +125,8 @@ class FloorView(APIView):
 
 
 class FloorCountView(APIView):
-    """Just the number of Ready (Done, not yet delivered) tokens, for the nav badge."""
+    """For the nav: the number of Ready (Done, not yet delivered) tokens, for the "An order is ready"
+    notice, and the number of running orders (what Floor lists), which is the badge."""
 
     permission_classes = [IsAuthenticated]
 
@@ -134,7 +135,8 @@ class FloorCountView(APIView):
         ready = Token.objects.filter(
             business=business, status=TokenStatus.CLOSED, delivered_at__isnull=True
         ).count()
-        return Response({"ready": ready})
+        running = Order.objects.filter(business=business, status=OrderStatus.OPEN).count()
+        return Response({"ready": ready, "running": running})
 
 
 class FloorDeliverView(APIView):

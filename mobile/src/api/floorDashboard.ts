@@ -49,6 +49,7 @@ export type FloorDashboard = {
   summary: {
     tables_total: number;
     tables_busy: number;
+    running_orders: number;
     running_total: string;
     ready_to_serve: number;
   };
