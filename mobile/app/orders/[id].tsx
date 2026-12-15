@@ -8,7 +8,10 @@ import { can } from '../../src/auth/permissions';
 import { formatDateTime, formatRupees, formatSoldQty } from '../../src/format';
 import { refusalMessage } from '../../src/invoices/refusal';
 import { CancelSheet, type CancelChoice } from '../../src/orders/CancelSheet';
+import { printReceipt, ROLL_COLUMNS } from '../../src/invoices/print';
+import type { InvoiceSettings } from '../../src/api/invoices';
 import { contentWidthFor, WORK_TWO_PANEL_MIN } from '../../src/orders/orderLayout';
+import { buildRunningBillLines } from '../../src/orders/runningBill';
 import { strings } from '../../src/strings';
 import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
@@ -52,6 +55,7 @@ export default function OrderScreen() {
   const [failed, setFailed] = useState(false);
   const [cancelLine, setCancelLine] = useState<OrderLine | null>(null);
   const [cancelAll, setCancelAll] = useState(false);
+  const [printError, setPrintError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (!business || !Number.isFinite(orderId)) return;
@@ -86,6 +90,25 @@ export default function OrderScreen() {
     } catch (err) {
       return refusalMessage(err, '') ?? s.loadFailed;
     }
+  }
+
+  /** Prints the running bill (what is ordered so far) and leaves the order open. */
+  async function printRunningBill() {
+    if (!order || !business) return;
+    setPrintError(null);
+    let header: string[] = [];
+    let size: '58' | '80' = '80';
+    try {
+      const row = await authedFetch<InvoiceSettings>(
+        `/businesses/${business.id}/invoice-settings/`,
+      );
+      header = [row.bill_address, row.bill_phone].map((t) => (t ?? '').trim()).filter(Boolean);
+      if (row.bill_print_size === '58') size = '58';
+    } catch {
+      // No bill settings for this person: the business name alone is enough for a running bill.
+    }
+    const lines = buildRunningBillLines(business.name, header, order, timezone, ROLL_COLUMNS[size]);
+    if (!printReceipt(lines, size)) setPrintError(s.printFailed);
   }
 
   async function confirmCancelItem(choice: CancelChoice) {
@@ -140,6 +163,8 @@ export default function OrderScreen() {
               onPress={() => router.push(`/orders/new?orderId=${order.id}`)}
             />
           ) : null}
+          <Button label={s.printBill} variant="outline" onPress={printRunningBill} />
+          {printError ? <Banner kind="error">{printError}</Banner> : null}
           {canSettle ? (
             <Button
               label={s.billAndPay}

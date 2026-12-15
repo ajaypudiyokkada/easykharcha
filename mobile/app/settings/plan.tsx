@@ -99,7 +99,9 @@ export default function YourPlan() {
           <Small style={styles.muted}>{s.resets(plan.usage.resets_on)}</Small>
         </View>
 
-        <Button label={s.upgrade} variant="primary" onPress={upgrade} />
+        {plan.plan === 'pro' ? null : (
+          <Button label={s.upgrade} variant="primary" onPress={upgrade} />
+        )}
       </Screen>
     </AppShell>
   );

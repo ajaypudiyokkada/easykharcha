@@ -11,6 +11,8 @@ type Props = {
   icon: IconName;
   /** The block's one big number (or a short status such as "Not enough data yet"). */
   headline: string;
+  /** A status headline can carry a colour (a missed count is warning-coloured). */
+  headlineColour?: string;
   lines?: BlockLine[];
   /** Shown instead of buttons when the plan doesn't include this (the number still shows). */
   note?: string;
@@ -21,14 +23,27 @@ type Props = {
 
 /** One of the four "Today" blocks on Home: title, today's number, a few detail lines and the main
  * button(s). Compact on purpose so the four fit a laptop window without scrolling. */
-export function TodayBlock({ title, icon, headline, lines, note, row, children }: Props) {
+export function TodayBlock({
+  title,
+  icon,
+  headline,
+  headlineColour,
+  lines,
+  note,
+  row,
+  children,
+}: Props) {
   return (
     <Card style={styles.card}>
       <View style={styles.titleRow}>
         <Icon name={icon} size={18} colour={colours.primary} />
         <Small style={styles.title}>{title}</Small>
       </View>
-      {headline ? <Heading level={2}>{headline}</Heading> : null}
+      {headline ? (
+        <Heading level={2} style={headlineColour ? { color: headlineColour } : undefined}>
+          {headline}
+        </Heading>
+      ) : null}
       <View style={styles.lines}>
         {(lines ?? []).map((line) => (
           <Small

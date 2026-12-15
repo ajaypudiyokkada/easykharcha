@@ -490,12 +490,22 @@ function OwnerHome() {
   }
 
   // --- Stock ---
+  // The headline is the count status: the opening count until it is done, then the closing count.
+  // "Bought today" and the low items are smaller lines under it.
   const stockLines: BlockLine[] = [];
+  let stockHeadline = '';
+  let stockHeadlineColour: string | undefined;
   if (today) {
-    for (const kind of ['opening', 'closing'] as const) {
-      const row = countRowInfo(kind, today[kind], timezone, today.is_first_count);
-      if (row.label) stockLines.push({ text: row.label, colour: row.colour });
-    }
+    const opening = countRowInfo('opening', today.opening, timezone, today.is_first_count);
+    const closing = countRowInfo('closing', today.closing, timezone, today.is_first_count);
+    const lead = opening.icon === 'success' && closing.label ? closing : opening;
+    stockHeadline = lead.label;
+    stockHeadlineColour = lead.colour;
+    const other = lead === opening ? closing : opening;
+    if (other.label) stockLines.push({ text: other.label, colour: other.colour });
+  }
+  if (canSeePurchases && purchaseSummary) {
+    stockLines.push({ text: th.boughtToday(formatRupees(purchaseSummary.bought_today)) });
   }
   if (canSeeLowStock && lowStockCount !== null) {
     stockLines.push(
@@ -517,7 +527,9 @@ function OwnerHome() {
         : th.wastageEntries(wastageEntries);
 
   // --- Reports ---
-  const costPct = weekCost?.cost_pct ?? null;
+  const rawCost = weekCost?.cost_pct ?? null;
+  // No sales, or no known cost, comes back as nothing or 0: that is "not enough data", not 0%.
+  const costPct = rawCost !== null && Number(rawCost) > 0 ? rawCost : null;
   const targetPct = weekCost ? Math.round(Number(weekCost.target_cost_pct)) : null;
   const reportsHeadline =
     costPct !== null ? th.foodCostHeadline(String(Math.round(Number(costPct)))) : th.notEnoughData;
@@ -626,25 +638,22 @@ function OwnerHome() {
     <TodayBlock
       title={th.stock}
       icon="stock"
-      headline={
-        canSeePurchases && purchaseSummary
-          ? th.boughtToday(formatRupees(purchaseSummary.bought_today))
-          : ''
-      }
+      headline={stockHeadline}
+      headlineColour={stockHeadlineColour}
       lines={stockLines}
       row={homeWide}
     >
       {canStartCount ? (
         <Button
           label={startLabel ?? th.countStock}
-          variant="primary"
+          variant="outline"
           onPress={() => router.push('/count')}
         />
       ) : null}
       {canRecordPurchase ? (
         <Button
           label={th.recordPurchase}
-          variant="secondary"
+          variant="outline"
           onPress={() => setPurchaseSheetVisible(true)}
         />
       ) : null}
@@ -665,7 +674,7 @@ function OwnerHome() {
       {canRecordWastage ? (
         <Button
           label={th.recordWastage}
-          variant="primary"
+          variant="outline"
           onPress={() => setWasteSheetVisible(true)}
         />
       ) : null}
@@ -676,7 +685,7 @@ function OwnerHome() {
     <TodayBlock title={th.reports} icon="reports" headline={reportsHeadline} lines={reportsLines}>
       <Button
         label={th.seeReports}
-        variant="primary"
+        variant="outline"
         onPress={() => router.push('/reports?period=7d' as Parameters<typeof router.push>[0])}
       />
     </TodayBlock>
