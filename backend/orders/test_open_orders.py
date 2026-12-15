@@ -335,3 +335,37 @@ class OpenOrderPermissionTests(OpenOrderBase):
         )
         self.assertEqual(res.status_code, 200, res.content)
         self.assertTrue(res.json()["can_take_payment"])
+
+
+class CancelOneUnitTests(OpenOrderBase):
+    """The exact request the app sends for "Cancel or reduce": a quantity as text, an empty note."""
+
+    def test_cancel_one_of_two_like_the_app(self):
+        order_id = self.open_order(items=[{"sell_item": self.tea.id, "quantity": "2"}]).json()[
+            "order_id"
+        ]
+        line = OrderItem.objects.get(order_id=order_id)
+        res = self.api.post(
+            self.biz + f"orders/{order_id}/items/{line.id}/cancel/",
+            {"reason": "changed_mind", "note": "", "quantity": "1"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        line.refresh_from_db()
+        self.assertEqual(line.quantity, Decimal("1"))
+        kept = OrderItem.objects.get(order_id=order_id, status="cancelled")
+        self.assertEqual(
+            (kept.quantity, kept.cancel_reason), (Decimal("1"), "Customer changed mind")
+        )
+        detail = self.api.get(self.biz + f"orders/{order_id}/").json()
+        self.assertEqual(detail["running_total"], "100.00")
+
+    def test_the_locking_lookup_has_no_outer_join(self):
+        # PostgreSQL rejects FOR UPDATE with a join on the nullable token side.
+        from orders.open_orders import locked_item_query
+
+        order = Order.objects.create(
+            business=self.business, order_type="takeaway", mode="open", opened_by=self.owner
+        )
+        sql = str(locked_item_query(order, 1).query)
+        self.assertNotIn("JOIN", sql)

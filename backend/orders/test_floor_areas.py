@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from django.apps import apps
 
-from orders.models import Area, DiningTable, Order
+from orders.models import Area, DiningTable, Order, Token
 
 from .test_open_orders import OpenOrderBase
 
@@ -202,3 +202,77 @@ class FloorDashboardTests(OpenOrderBase):
         )
         self.assertEqual(self.table_row(self.dash(), "Table 4")["state"], "free")
         self.assertEqual(Order.objects.get(id=order_id).status, "closed")
+
+
+class FloorPolishTests(OpenOrderBase):
+    def area(self):
+        return self.api.get(self.biz + "areas/").json()[0]
+
+    def test_add_several_tables_by_pattern_and_range(self):
+        area = self.area()
+        res = self.api.post(
+            self.biz + "tables/",
+            {"prefix": "T", "start": 1, "end": 5, "seats": 4, "area": area["id"]},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(res.json()["added"], 5)
+        made = DiningTable.objects.filter(business=self.business, name__regex=r"^T\d$")
+        self.assertEqual(sorted(t.name for t in made), ["T1", "T2", "T3", "T4", "T5"])
+        cells = {(t.row, t.col) for t in made}
+        self.assertEqual(len(cells), 5)  # each in its own free cell
+        self.assertTrue(all(t.seats == 4 and t.area_id == area["id"] for t in made))
+        # A repeat adds nothing new and says so; a bad range is refused.
+        again = self.api.post(
+            self.biz + "tables/", {"prefix": "T", "start": 1, "end": 5}, format="json"
+        )
+        self.assertEqual((again.json()["added"], again.json()["skipped"]), (0, 5))
+        self.assertEqual(
+            self.api.post(
+                self.biz + "tables/", {"prefix": "T", "start": 9, "end": 2}, format="json"
+            ).status_code,
+            400,
+        )
+
+    def test_reactivating_a_table_whose_cell_was_taken(self):
+        area = self.area()
+        first = self.api.post(
+            self.biz + "tables/",
+            {"name": "R1", "area": area["id"], "row": 7, "col": 7},
+            format="json",
+        )
+        r1 = next(t for t in first.json()["tables"] if t["name"] == "R1")
+        self.api.patch(self.biz + f"tables/{r1['id']}/", {"is_active": False}, format="json")
+        self.api.post(
+            self.biz + "tables/",
+            {"name": "R2", "area": area["id"], "row": 7, "col": 7},
+            format="json",
+        )
+        back = self.api.patch(self.biz + f"tables/{r1['id']}/", {"is_active": True}, format="json")
+        self.assertEqual(back.status_code, 200, back.content)
+        self.assertNotEqual((back.json()["row"], back.json()["col"]), (7, 7))
+        # With a free cell it keeps its place.
+        self.api.patch(self.biz + f"tables/{r1['id']}/", {"is_active": False}, format="json")
+        r2 = DiningTable.objects.get(business=self.business, name="R2")
+        self.api.patch(self.biz + f"tables/{r2.id}/", {"is_active": False}, format="json")
+        again = self.api.patch(self.biz + f"tables/{r1['id']}/", {"is_active": True}, format="json")
+        self.assertEqual(
+            (again.json()["row"], again.json()["col"]), (back.json()["row"], back.json()["col"])
+        )
+
+
+class KitchenEarlierDaysTests(OpenOrderBase):
+    def test_tokens_from_earlier_days_leave_the_board(self):
+        old = self.open_order().json()
+        today = self.open_order().json()
+        Token.objects.filter(id=old["token_id"]).update(
+            business_day=Token.objects.get(id=old["token_id"]).business_day.replace(year=2020)
+        )
+        board = self.api.get(self.biz + "kitchen/tokens/").json()
+        self.assertEqual([t["id"] for t in board["tokens"]], [today["token_id"]])
+        self.assertEqual([t["id"] for t in board["earlier"]], [old["token_id"]])
+        self.assertEqual(board["earlier"][0]["business_day"][:4], "2020")
+        self.assertEqual(self.api.get(self.biz + "kitchen/count/").json()["open"], 1)
+        # The cook can still clear an old one.
+        closed = self.api.post(self.biz + f"kitchen/tokens/{old['token_id']}/close/")
+        self.assertEqual(closed.status_code, 200)

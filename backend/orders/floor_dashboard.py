@@ -61,6 +61,7 @@ def _order_row(order: Order, now) -> dict:
         "tokens": tokens,
         "items": [
             {
+                "id": i.id,
                 "name": i.name,
                 "quantity": str(i.quantity.normalize()),
                 "amount": str(i.rate * i.quantity),
