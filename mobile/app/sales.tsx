@@ -142,6 +142,34 @@ export default function Sales() {
           <Body style={styles.subtitle}>{s.subtitle}</Body>
         </View>
 
+        {canRecord ? (
+          <View style={styles.newBill}>
+            <Button
+              label={strings.todayHome.newBill}
+              variant="primary"
+              onPress={() =>
+                router.push(
+                  kitchenOn ? '/orders/new?returnTo=sales' : '/invoices/new?returnTo=sales',
+                )
+              }
+            />
+            <View style={styles.newBillLinks}>
+              <Pressable
+                accessibilityRole="link"
+                onPress={() => router.push(`/record-sale?returnTo=sales&date=${date}`)}
+              >
+                <Small style={styles.newBillLink}>{strings.todayHome.recordManually}</Small>
+              </Pressable>
+              <Pressable
+                accessibilityRole="link"
+                onPress={() => router.push('/import-invoice?returnTo=sales')}
+              >
+                <Small style={styles.newBillLink}>{s.importInvoice}</Small>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
         {data?.summary ? (
           <View style={styles.statRow}>
             <Card style={styles.statCard}>
@@ -186,14 +214,6 @@ export default function Sales() {
               <Heading level={3}>{formatRupees(data.summary.tips_total ?? '0')}</Heading>
             </Card>
           </View>
-        ) : null}
-
-        {canRecord ? (
-          <Button
-            label={s.recordSales}
-            variant="primary"
-            onPress={() => router.push(`/record-sale?returnTo=sales&date=${date}`)}
-          />
         ) : null}
 
         <View style={styles.dateSwitcher}>
@@ -378,6 +398,9 @@ function DishRow({
 }
 
 const styles = StyleSheet.create({
+  newBill: { gap: spacing.xs },
+  newBillLinks: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, minHeight: 32 },
+  newBillLink: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   loading: {
     flex: 1,
     alignItems: 'center',

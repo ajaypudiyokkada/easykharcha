@@ -13,12 +13,12 @@ Read-only, from the code (each screen's page wrapper, widths, sticky bar and bre
 | Floor (`floor`) | fix needed | Page width capped at 900px, under the 1100px target (desktop 1). Card columns not checked |
 | Kitchen (`kitchen`) | pass | 1600px board, column grid; check that only the board scrolls |
 | Stock count (`count`) | fix needed | 720px single column of long item rows; Save not pinned (desktop 1, 2, 5, 6) |
-| Home (`home`) | fixed (L2) | Owner / Manager Home: work width with two columns (alerts and setup left, sales, money and counts right) from content 760; phone is unchanged. Staff Home not changed |
+| Home (`home`) | fixed (L2) | Owner / Manager Today (UX 1): four blocks Sales / Stock / Wastage / Reports in a 2x2 grid from content 760, alerts strip below; one column on a phone. Staff Home not changed |
 | Record a sale (`record-sale`) | fix needed | 480px column, form fields stacked one per row (desktop 1, 5) |
 | Import a bill (`import-invoice`) | fix needed | 480px column for a review that wants two panels: photo / lines (desktop 1, 3) |
 | Import a stock count (`import-count`) | fix needed | 480px column; same as above (desktop 1, 3) |
 | Reports (`reports`) | fix needed | 720px column; charts and tables stacked (desktop 1, 7) |
-| Stock list and item (`stock/*`) | fix needed | 720px; list does not fill the height or scroll inside a panel (desktop 4) |
+| Stock list and item (`stock/*`) | fix needed | UX 1 added chips, on-hand and Purchases here; still a 720px column, list does not scroll inside a panel (desktop 4) |
 | Purchases (`buy/*`) | fix needed | 720px column; same list pattern (desktop 1, 4) |
 | Wastage (`wastage`) | fix needed | 720px form, fields one per row (desktop 5) |
 | Count history (`counts/*`) | fix needed | 720px; list and detail should be list plus side panel (desktop 3, 4) |

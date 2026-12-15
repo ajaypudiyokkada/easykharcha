@@ -43,6 +43,9 @@ export type StockItem = {
    * estimate here — that needs usage math a later step builds. */
   last_counted_qty: string | null;
   last_counted_at: string | null;
+  /** Last count plus purchases since (backend stock/on_hand.py); null when nothing is known. */
+  stock_on_hand?: string | null;
+  on_hand_basis?: 'counted' | 'bought_only' | 'none' | null;
 };
 
 export type PricePoint = {

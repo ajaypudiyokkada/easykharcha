@@ -1,0 +1,61 @@
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { colours, fonts, spacing } from '../theme/tokens';
+import { Body, Card, Heading, Icon, type IconName, Small } from '../ui';
+
+export type BlockLine = { text: string; colour?: string };
+
+type Props = {
+  title: string;
+  icon: IconName;
+  /** The block's one big number (or a short status such as "Not enough data yet"). */
+  headline: string;
+  lines?: BlockLine[];
+  /** Shown instead of buttons when the plan doesn't include this (the number still shows). */
+  note?: string;
+  /** Put the buttons side by side (a wide screen), so the block stays short. */
+  row?: boolean;
+  children?: React.ReactNode;
+};
+
+/** One of the four "Today" blocks on Home: title, today's number, a few detail lines and the main
+ * button(s). Compact on purpose so the four fit a laptop window without scrolling. */
+export function TodayBlock({ title, icon, headline, lines, note, row, children }: Props) {
+  return (
+    <Card style={styles.card}>
+      <View style={styles.titleRow}>
+        <Icon name={icon} size={18} colour={colours.primary} />
+        <Small style={styles.title}>{title}</Small>
+      </View>
+      {headline ? <Heading level={2}>{headline}</Heading> : null}
+      <View style={styles.lines}>
+        {(lines ?? []).map((line) => (
+          <Small
+            key={line.text}
+            style={
+              line.colour ? { color: line.colour, fontFamily: fonts.bodyExtraBold } : styles.line
+            }
+          >
+            {line.text}
+          </Small>
+        ))}
+      </View>
+      {note ? <Body style={styles.note}>{note}</Body> : null}
+      {children ? (
+        <View style={[styles.actions, row ? styles.actionsRow : null]}>{children}</View>
+      ) : null}
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { gap: spacing.xs, flexGrow: 1, minWidth: 0 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  title: { color: colours.muted, fontFamily: fonts.bodyExtraBold },
+  lines: { gap: 2 },
+  line: { color: colours.muted },
+  note: { color: colours.muted },
+  actions: { gap: spacing.xs, marginTop: spacing.xs },
+  actionsRow: { flexDirection: 'row', flexWrap: 'wrap' },
+});

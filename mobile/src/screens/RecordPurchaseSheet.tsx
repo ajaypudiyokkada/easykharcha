@@ -340,6 +340,7 @@ export function RecordPurchaseSheet({
                       stockItem={selectedItem}
                       missingPackSizeHint={s.missingPackSizeHint}
                       showUnitInLabel
+                      showConversion
                     />
                   ) : (
                     <TextField

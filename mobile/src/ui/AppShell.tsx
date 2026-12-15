@@ -9,7 +9,6 @@ import { useMinWidth } from '../hooks/useMinWidth';
 import { badgeText, dismissNotice } from '../kitchen/kitchenStore';
 import { dismissFloorNotice } from '../kitchen/floorStore';
 import { useFloorNav } from '../kitchen/useFloorNav';
-import { useKitchenOn } from '../invoices/useKitchenOn';
 import { useKitchenNav } from '../kitchen/useKitchenNav';
 import { roleLabel } from '../labels';
 import { ProfileSheet } from '../screens/ProfileSheet';
@@ -95,15 +94,13 @@ function navItems(
       more: [],
     };
   }
+  // The owner's day, in order: Today, Sales, Stock, Wastage, Reports. Buy lives in Stock; the rest
+  // sit under the avatar (phone) or below a divider in the side menu (desktop).
   return {
     primary: [
-      { key: 'home', label: s.home, icon: 'home', href: '/home' },
+      { key: 'home', label: s.today, icon: 'home', href: '/home' },
+      { key: 'sales', label: s.sales, icon: 'sales', href: '/sales', permission: 'sales.view' },
       { key: 'stock', label: s.stock, icon: 'stock', href: '/stock', permission: 'stock.view' },
-      { key: 'buy', label: s.buy, icon: 'buy', href: '/buy', permission: 'purchases.view' },
-      { key: 'reports', label: s.reports, icon: 'reports', href: '/reports' },
-    ],
-    more: [
-      { key: 'sales', label: s.sales, icon: 'sales', href: '/sales' },
       {
         key: 'wastage',
         label: s.wastage,
@@ -111,7 +108,16 @@ function navItems(
         href: '/wastage',
         permission: 'wastage.view_all',
       },
-      { key: 'alerts', label: s.alerts, icon: 'alert', href: '/alerts' },
+      {
+        key: 'reports',
+        label: s.reports,
+        icon: 'reports',
+        href: '/reports',
+        permission: 'reports.view',
+      },
+    ],
+    more: [
+      { key: 'alerts', label: s.alerts, icon: 'alert', href: '/alerts', permission: 'alerts.view' },
       {
         key: 'team',
         label: s.team,
@@ -155,8 +161,6 @@ export function AppShell({ active, children }: Props) {
   const limited = isLimitedRole(permissions);
   const kitchen = useKitchenNav();
   const floor = useFloorNav();
-  const canOrder = hasNavPermission(permissions, 'sales.create');
-  const orderOn = useKitchenOn(canOrder);
   const isService = business?.role === 'service';
   const { primary: navPrimary, more: baseMore } = navItems(strings.nav, limited);
   // Service staff have no Today: Floor (and Kitchen only with kitchen.use) is their whole menu.
@@ -180,23 +184,20 @@ export function AppShell({ active, children }: Props) {
     href: '/floor',
     badge: floor.ready,
   };
-  // New order (Step Q2): with Kitchen tokens on, for anyone who can place orders (sales.create).
-  const newOrderItem: NavItem = {
-    key: 'newOrder',
-    label: strings.nav.newOrder,
-    icon: 'plus',
-    href: '/orders/new?returnTo=home',
-    permission: 'sales.create',
-  };
   const extras = isService
     ? [...(floor.show ? [floorItem] : []), ...(kitchen.show ? [kitchenItem] : [])]
-    : [
-        ...(orderOn && canOrder ? [newOrderItem] : []),
-        ...(kitchen.show ? [kitchenItem] : []),
-        ...(floor.show ? [floorItem] : []),
-      ];
+    : [...(kitchen.show ? [kitchenItem] : []), ...(floor.show ? [floorItem] : [])];
+  // "Buy history" opens the Purchases chip of Stock; only the phone's More sheet lists it, since the
+  // desktop Stock screen already has the chip.
+  const buyHistory: NavItem = {
+    key: 'buy',
+    label: strings.nav.buyHistory,
+    icon: 'buy',
+    href: '/stock?filter=purchases',
+    permission: 'purchases.view',
+  };
   const primary = limited ? [...basePrimary, ...extras] : basePrimary;
-  const more = limited ? baseMore : [...extras, ...baseMore];
+  const more = limited ? baseMore : [...extras, buyHistory, ...baseMore];
   const moreBadge = limited
     ? 0
     : (kitchen.show ? kitchen.count : 0) + (floor.show ? floor.ready : 0);
@@ -241,7 +242,7 @@ export function AppShell({ active, children }: Props) {
       floorNotice
     );
 
-  const sideItems = [...visiblePrimary, ...visibleMore];
+  const sideMore = visibleMore.filter((item) => item.key !== 'buy');
 
   if (isWide) {
     return (
@@ -281,15 +282,21 @@ export function AppShell({ active, children }: Props) {
           {/* The list scrolls on its own when it is taller than the window, so no item is ever cut
               off; the business and account block above and Settings below stay in view. */}
           <ScrollView style={styles.sideScroll} contentContainerStyle={styles.sideList}>
-            {sideItems
+            {visiblePrimary.map((item) => (
+              <SideNavItem key={item.key} item={item} active={active === item.key} onPress={go} />
+            ))}
+            {sideMore.some((item) => item.key !== 'settings') ? (
+              <View style={styles.sideDivider} />
+            ) : null}
+            {sideMore
               .filter((item) => item.key !== 'settings')
               .map((item) => (
                 <SideNavItem key={item.key} item={item} active={active === item.key} onPress={go} />
               ))}
           </ScrollView>
-          {sideItems.some((item) => item.key === 'settings') ? (
+          {sideMore.some((item) => item.key === 'settings') ? (
             <View style={styles.sideBottom}>
-              {sideItems
+              {sideMore
                 .filter((item) => item.key === 'settings')
                 .map((item) => (
                   <SideNavItem
@@ -328,10 +335,11 @@ export function AppShell({ active, children }: Props) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={strings.profileSheet.openLabel}
-            onPress={() => setProfileOpen(true)}
+            onPress={() => (visibleMore.length > 0 ? setMoreOpen(true) : setProfileOpen(true))}
             style={styles.avatarBtn}
           >
             <Avatar name={user.name} size={36} />
+            {moreBadge > 0 ? <Badge count={moreBadge} /> : null}
           </Pressable>
         ) : null}
       </View>
@@ -341,25 +349,33 @@ export function AppShell({ active, children }: Props) {
         {visiblePrimary.map((item) => (
           <BottomNavItem key={item.key} item={item} active={active === item.key} onPress={go} />
         ))}
-        {visibleMore.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={strings.nav.more}
-            onPress={() => setMoreOpen(true)}
-            style={styles.navItem}
-          >
-            <View>
-              <Icon name="more" size={22} colour={moreOpen ? colours.primary : colours.muted} />
-              {moreBadge > 0 ? <Badge count={moreBadge} /> : null}
-            </View>
-            <Small style={moreOpen ? styles.navLabelActive : styles.navLabel}>
-              {strings.nav.more}
-            </Small>
-          </Pressable>
-        ) : null}
       </View>
       <Sheet visible={moreOpen} onClose={() => setMoreOpen(false)} title={strings.nav.more}>
         <View style={styles.moreList}>
+          {user ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={strings.profileSheet.openLabel}
+              onPress={() => {
+                setMoreOpen(false);
+                setProfileOpen(true);
+              }}
+              style={styles.moreItem}
+            >
+              <Avatar name={user.name} size={36} />
+              <View style={styles.sideUserText}>
+                <Body style={styles.moreLabel} numberOfLines={1}>
+                  {user.name}
+                </Body>
+                {business ? (
+                  <Small style={styles.sideUserRole} numberOfLines={1}>
+                    {roleLabel(business.role ?? '', business.business_type)}
+                  </Small>
+                ) : null}
+              </View>
+              <Icon name="chevronRight" size={20} colour={colours.muted} />
+            </Pressable>
+          ) : null}
           {visibleMore.map((item) => (
             <Pressable
               key={item.key}
@@ -596,6 +612,11 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     // Bounded to the window so the list below can scroll inside it.
     minHeight: 0,
+  },
+  sideDivider: {
+    height: 1,
+    backgroundColor: colours.mint,
+    marginVertical: spacing.sm,
   },
   sideScroll: {
     flex: 1,

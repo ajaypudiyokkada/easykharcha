@@ -1,6 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { formatIndianNumber } from '../format';
+import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Small, TextField } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
@@ -9,6 +11,8 @@ import {
   PACK_ENTRY_UNITS,
   type UnitStockItem,
   entryUnitsFor,
+  convertEntryQuantity,
+  parseDecimalInput,
   pluralUnit,
 } from '../units';
 
@@ -40,6 +44,8 @@ type Props = {
   missingPackSizeHint?: string;
   /** Shows the unit beside the label when there is only one to pick ("Amount (can)"). */
   showUnitInLabel?: boolean;
+  /** Under the field, "2 crates = 48 cans" while a pack is the entry unit. */
+  showConversion?: boolean;
 };
 
 /**
@@ -59,6 +65,7 @@ export function QuantityInput({
   error,
   missingPackSizeHint,
   showUnitInLabel,
+  showConversion,
 }: Props) {
   const allUnits = Object.keys(entryUnitsFor(stockItem)).sort();
   // An item with a named pack offers that pack ("crates") and its own unit ("cans") only.
@@ -71,6 +78,21 @@ export function QuantityInput({
     missingPackSizeHint &&
     MAJOR_UNIT_FOR_FAMILY[stockItem.unit_family] !== undefined &&
     !stockItem.pack_size_base_qty;
+
+  let conversion: string | null = null;
+  if (showConversion && PACK_ENTRY_UNITS.has(selected)) {
+    const typed = parseDecimalInput(quantity);
+    if (typed !== null && typed > 0) {
+      try {
+        const base = convertEntryQuantity(typed, selected, stockItem);
+        const from = `${formatIndianNumber(typed)} ${typed === 1 ? selected : pluralUnit(selected)}`;
+        const to = `${formatIndianNumber(base)} ${base === 1 ? stockItem.unit : pluralUnit(stockItem.unit)}`;
+        conversion = strings.purchase.conversion(from, to);
+      } catch {
+        conversion = null;
+      }
+    }
+  }
 
   return (
     <View style={styles.wrap}>
@@ -101,6 +123,7 @@ export function QuantityInput({
           })}
         </View>
       ) : null}
+      {conversion ? <Small style={styles.hint}>{conversion}</Small> : null}
       {showPackSizePrompt ? <Small style={styles.hint}>{missingPackSizeHint}</Small> : null}
     </View>
   );

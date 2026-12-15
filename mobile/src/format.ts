@@ -24,6 +24,16 @@ export function formatRupees(amount: string | number): string {
   return paise % 100 === 0 ? RUPEE_WHOLE.format(paise / 100) : RUPEE_PAISE.format(paise / 100);
 }
 
+/** Today's date for the Today header, in the business's own time zone ("Tuesday, 15 Dec"). */
+export function formatTodayLong(timeZone: string, now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+    timeZone,
+  }).format(now);
+}
+
 /** A sold quantity for a person: whole numbers show as "7", fractions up to 2 places with the
  * trailing zeros trimmed ("1.5", "0.25"). Never "7.000". */
 export function formatSoldQty(value: string | number): string {
