@@ -1,7 +1,9 @@
 from django.urls import path
 
+from .areas import AreaDetailView, AreaListView
 from .detail import OrderDetailView
 from .floor import FloorCountView, FloorDeliverView, FloorUndeliverView, FloorView
+from .floor_dashboard import FloorDashboardView, OrderBillPrintedView
 from .open_views import (
     KitchenNoticeDismissView,
     OpenOrdersView,
@@ -22,6 +24,13 @@ from .views import (
 )
 
 urlpatterns = [
+    path("businesses/<int:business_id>/floor/dashboard/", FloorDashboardView.as_view()),
+    path(
+        "businesses/<int:business_id>/orders/<int:order_id>/bill-printed/",
+        OrderBillPrintedView.as_view(),
+    ),
+    path("businesses/<int:business_id>/areas/", AreaListView.as_view()),
+    path("businesses/<int:business_id>/areas/<int:area_id>/", AreaDetailView.as_view()),
     path("businesses/<int:business_id>/orders/open/", OpenOrdersView.as_view()),
     path("businesses/<int:business_id>/orders/<int:order_id>/items/", OrderAddItemsView.as_view()),
     path(

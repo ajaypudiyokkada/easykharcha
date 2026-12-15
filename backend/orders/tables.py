@@ -14,6 +14,16 @@ from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import access_or_403, permissions_for, require_permission
 
+from .areas import (
+    area_for,
+    check_cell_free,
+    clean_cell,
+    clean_seats,
+    clean_shape,
+    ensure_default_area,
+    next_free_cell,
+    serialize_table,
+)
 from .exceptions import OrderRuleError
 from .models import DiningTable
 from .views import _require_kitchen_on
@@ -23,15 +33,6 @@ MAX_TABLES = 100
 MAX_GENERATE = 100
 PREFIX_MAX = 24
 DUPLICATE = "A table with this name already exists."
-
-
-def serialize_table(table: DiningTable) -> dict:
-    return {
-        "id": table.id,
-        "name": table.name,
-        "sort_order": table.sort_order,
-        "is_active": table.is_active,
-    }
 
 
 def _clean_name(raw) -> str:
@@ -101,10 +102,37 @@ class DiningTableListView(APIView):
             if _active_count(business) + len(fresh) > MAX_TABLES:
                 raise OrderRuleError(f"You can have up to {MAX_TABLES} tables.")
             order = _next_sort(business)
+            area = (
+                area_for(business, data.get("area"))
+                if data.get("area") not in (None, "")
+                else ensure_default_area(business)
+            )
+            seats = clean_seats(data.get("seats"))
+            shape = clean_shape(data.get("shape")) if data.get("shape") else "square"
+            taken = {(t.row, t.col) for t in DiningTable.objects.filter(area=area, is_active=True)}
+            cells = []
+            if len(fresh) == 1 and data.get("row") not in (None, ""):
+                row, col = clean_cell(data.get("row"), data.get("col"))
+                check_cell_free(area, row, col)
+                cells.append((row, col))
+            else:
+                for _ in fresh:
+                    cell = next_free_cell(area, taken)
+                    taken.add(cell)
+                    cells.append(cell)
             try:
                 created = DiningTable.objects.bulk_create(
                     [
-                        DiningTable(business=business, name=name, sort_order=order + i)
+                        DiningTable(
+                            business=business,
+                            name=name,
+                            sort_order=order + i,
+                            area=area,
+                            row=cells[i][0],
+                            col=cells[i][1],
+                            seats=seats,
+                            shape=shape,
+                        )
                         for i, name in enumerate(fresh)
                     ]
                 )
@@ -159,6 +187,26 @@ class DiningTableDetailView(APIView):
             if table.sort_order < 0:
                 raise OrderRuleError("Use a whole number for the position.")
             fields.append("sort_order")
+        layout_touched = any(k in data for k in ("area", "row", "col"))
+        if layout_touched:
+            area = area_for(business, data["area"]) if "area" in data else table.area
+            if area is None:
+                area = ensure_default_area(business)
+            row = data.get("row", table.row)
+            col = data.get("col", table.col)
+            if "area" in data and "row" not in data and "col" not in data:
+                # Moved to another area without a cell: the next free one there.
+                row, col = next_free_cell(area)
+            row, col = clean_cell(row, col)
+            check_cell_free(area, row, col, exclude_id=table.id)
+            table.area, table.row, table.col = area, row, col
+            fields += ["area", "row", "col"]
+        if "seats" in data:
+            table.seats = clean_seats(data.get("seats"))
+            fields.append("seats")
+        if "shape" in data:
+            table.shape = clean_shape(data.get("shape"))
+            fields.append("shape")
         if "is_active" in data:
             if not isinstance(data["is_active"], bool):
                 raise OrderRuleError("Choose active or removed.")
