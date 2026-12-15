@@ -250,6 +250,7 @@ export default function FloorScreen() {
                 </Small>
               ) : null}
               <Small style={styles.muted}>{`${s.updated} ${updatedText(receivedAt, now)}`}</Small>
+              {canOrder ? <Small style={styles.muted}>{s.freeHintHeader}</Small> : null}
             </View>
             {canOrder ? (
               <View style={styles.newOrder}>

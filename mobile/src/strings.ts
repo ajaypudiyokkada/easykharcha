@@ -1609,6 +1609,7 @@ export const strings = {
       bill_printed: 'Bill printed',
     },
     freeHint: 'Tap to start an order',
+    freeHintHeader: 'Tap a free table to start an order.',
     minutes: (n: number) => (n < 1 ? 'Just opened' : `${n} min`),
     items: (n: string) => (n === '1' ? '1 item' : `${n} items`),
     orderN: (n: number) => `Order ${n}`,
