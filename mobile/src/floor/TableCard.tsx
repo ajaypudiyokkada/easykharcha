@@ -102,9 +102,10 @@ export function TableCard({ table, receivedAt, now, onPress, compact }: Props) {
           </Small>
         ) : null
       ) : table.orders.length === 0 ? (
-        <Small style={styles.meta}>
-          {table.seats ? strings.floorSetup.seatsText(table.seats) : s.freeHint}
-        </Small>
+        // A free table is the same on every card: name, "Free", and the seats only if they are set.
+        table.seats ? (
+          <Small style={styles.meta}>{strings.floorSetup.seatsText(table.seats)}</Small>
+        ) : null
       ) : (
         table.orders
           .slice(0, 2)
