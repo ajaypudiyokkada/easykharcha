@@ -1,4 +1,4 @@
-import { Redirect, useFocusEffect } from 'expo-router';
+import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
@@ -41,6 +41,7 @@ function updatedText(receivedAt: number | null, now: number): string {
 }
 
 export default function FloorScreen() {
+  const router = useRouter();
   const { status, user, businesses, authedFetch } = useAuth();
   const business = businesses[0];
   const allowed = can(business?.permissions ?? [], 'floor.view');
@@ -241,6 +242,14 @@ export default function FloorScreen() {
               {s.summary(readyTokenCount, updatedText(receivedAt, now))}
             </Small>
           </View>
+
+          {can(business?.permissions ?? [], 'orders.open') ? (
+            <Button
+              label={strings.openOrder.newOrder}
+              variant="primary"
+              onPress={() => router.push('/orders/new')}
+            />
+          ) : null}
 
           {problem === 'offline' ? <Banner kind="warning">{s.offline}</Banner> : null}
           {problem === 'off' ? <Banner kind="error">{s.off}</Banner> : null}

@@ -22,6 +22,7 @@ import {
 import { greetingPeriod } from '../src/greeting';
 import { TodayBlock, type BlockLine } from '../src/home/TodayBlock';
 import { useKitchenOn } from '../src/invoices/useKitchenOn';
+import { useRunningOrders } from '../src/orders/useRunningOrders';
 import { ekAppliedCoverageStorage } from '../src/screens/ekSetupStore';
 import { RecordPurchaseSheet } from '../src/screens/RecordPurchaseSheet';
 import { RecordWastageSheet } from '../src/screens/RecordWastageSheet';
@@ -353,6 +354,7 @@ function OwnerHome() {
   const canSeeSales = can(permissions, 'sales.view');
   const canRecordSales = can(permissions, 'sales.create');
   const orderOn = useKitchenOn(canRecordSales);
+  const running = useRunningOrders(orderOn);
   const canSeeAlerts = can(permissions, 'alerts.view');
   const alertsOnPlan = business.plan?.limits.alerts !== false;
   const canSeeLowStock = can(permissions, 'stock.low_stock_view');
@@ -479,6 +481,11 @@ function OwnerHome() {
     }
     if (unpaidBills > 0) {
       salesLines.push({ text: th.unpaidBills(unpaidBills), colour: colours.warning });
+    }
+    if (running && running.orders.length > 0) {
+      salesLines.push({
+        text: strings.openOrder.runningHome(running.orders.length, formatRupees(running.total)),
+      });
     }
   }
 

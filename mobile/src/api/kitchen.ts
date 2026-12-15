@@ -20,6 +20,8 @@ export type KitchenBoard = {
   amber_minutes: number;
   red_minutes: number;
   tokens: KitchenToken[];
+  /** Cancelled items the cook has not dismissed yet. */
+  notices?: { id: number; text: string; created_at: string }[];
 };
 
 export type KitchenTokenState = {

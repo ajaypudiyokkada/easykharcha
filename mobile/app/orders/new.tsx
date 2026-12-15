@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '../../src/api/client';
 import type { Invoice } from '../../src/api/invoices';
+import type { OpenOrderDetail, SentToKitchen } from '../../src/api/orders';
 import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
@@ -83,6 +84,7 @@ import { MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../../src/ui/constants';
 import type { InvoiceSettings } from '../../src/api/invoices';
 
 const s = strings.order;
+const o = strings.openOrder;
 const inv = strings.invoice;
 const g = strings.gstInvoice;
 const ORDER_TYPES: OrderType[] = ['dine_in', 'takeaway', 'delivery'];
@@ -93,12 +95,17 @@ type PlacedOrder = {
   order_label?: string;
   invoice_id: number;
   invoice_number: string;
-  token_id: number;
-  token_display: string;
-  token_business_day: string;
+  /** Empty when the invoice was made by billing an open order (its tokens were sent earlier). */
+  token_id?: number;
+  token_display?: string;
+  token_business_day?: string;
 };
 
-type Stage = { kind: 'form' } | { kind: 'payment' } | { kind: 'success'; placed: PlacedOrder };
+type Stage =
+  | { kind: 'form' }
+  | { kind: 'payment' }
+  | { kind: 'success'; placed: PlacedOrder }
+  | { kind: 'sent'; sent: SentToKitchen; addon: boolean };
 
 type Errors = {
   lines?: string;
@@ -114,10 +121,18 @@ const START_PAYMENT: PaymentValue = { paid: true, mode: '', proofId: null };
 export default function NewOrder() {
   const router = useRouter();
   const { status, user, businesses, authedFetch } = useAuth();
-  const params = useLocalSearchParams<{ returnTo?: string }>();
+  const params = useLocalSearchParams<{ returnTo?: string; orderId?: string; settle?: string }>();
   const business = businesses[0];
   const permissions = business?.permissions ?? [];
-  const hubPath = `/record-sale?returnTo=${params.returnTo === 'sales' ? 'sales' : 'home'}`;
+  // Open orders: ?orderId adds items to that open order; ?orderId&settle=1 is Bill & pay for it.
+  const existingOrderId = params.orderId ? Number(params.orderId) : null;
+  const settleMode = existingOrderId !== null && params.settle === '1';
+  const addonMode = existingOrderId !== null && !settleMode;
+  const canTakePay = can(permissions, 'sales.create');
+  const hubPath = canTakePay
+    ? `/record-sale?returnTo=${params.returnTo === 'sales' ? 'sales' : 'home'}`
+    : '/floor';
+  const exitPath = existingOrderId !== null ? `/orders/${existingOrderId}` : hubPath;
 
   const [prefs, setPrefs] = useState<OrderPrefs>({ labels: [], type: 'dine_in' });
   const [label, setLabel] = useState('');
@@ -134,6 +149,10 @@ export default function NewOrder() {
   const [splitTotal, setSplitTotal] = useState(0);
   const [splitErrors, setSplitErrors] = useState<SplitErrors>({ lines: {} });
   const [stage, setStage] = useState<Stage>({ kind: 'form' });
+  const [chosenFlow, setChosenFlow] = useState<'prepaid' | 'open' | null>(null);
+  const [openOrder, setOpenOrder] = useState<OpenOrderDetail | null>(null);
+  const [tokenWarn, setTokenWarn] = useState<string | null>(null);
+  const settleStarted = useRef(false);
   const [errors, setErrors] = useState<Errors>(NO_ERRORS);
   const [sellItems, setSellItems] = useState<SellItem[] | null>(null);
   const [itemsFailed, setItemsFailed] = useState(false);
@@ -175,6 +194,39 @@ export default function NewOrder() {
       .then(setTables)
       .catch(() => setTables([]));
   }, [authedFetch, business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Adding items or billing an existing open order: read it (its label, and for billing its lines).
+  useEffect(() => {
+    if (!business || existingOrderId === null) return;
+    authedFetch<OpenOrderDetail>(`/businesses/${business.id}/orders/${existingOrderId}/`)
+      .then((detail) => {
+        setOpenOrder(detail);
+        if (!settleMode) return;
+        const merged = new Map<string, InvoiceLineDraft>();
+        for (const item of detail.items) {
+          if (item.status !== 'active') continue;
+          const rate = plainRate(item.rate);
+          const keyed = `${item.name}|${rate}`;
+          const had = merged.get(keyed);
+          const qty = (had ? (parseScaled(had.quantity, 0) ?? 0) : 0) + Number(item.quantity);
+          merged.set(keyed, {
+            sellItemId: had ? had.sellItemId : item.id,
+            name: item.name,
+            quantity: String(qty),
+            rate,
+          });
+        }
+        setLines([...merged.values()]);
+      })
+      .catch(() => setRefusal(strings.openOrder.loadFailed));
+  }, [authedFetch, business?.id, existingOrderId, settleMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Bill & pay: once the order's lines are in, go straight to Take payment.
+  useEffect(() => {
+    if (!settleMode || settleStarted.current || lines.length === 0 || stage.kind !== 'form') return;
+    settleStarted.current = true;
+    takePayment();
+  }, [lines.length, settleMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!removed) return;
@@ -227,9 +279,27 @@ export default function NewOrder() {
   const taxRateLabel = String(Number(taxRateText));
   const tableMode = orderType === 'dine_in' && tables.length > 0;
   const selectedTable = tableMode ? (tables.find((t) => t.id === tableId) ?? null) : null;
-  const effectiveLabel = tableMode
-    ? (selectedTable?.name ?? s.defaultLabel)
-    : label.trim() || s.defaultLabel;
+  const effectiveLabel =
+    existingOrderId !== null && openOrder
+      ? openOrder.label || s.defaultLabel
+      : tableMode
+        ? (selectedTable?.name ?? s.defaultLabel)
+        : label.trim() || s.defaultLabel;
+  // How this order starts: billing and adding items follow the open order; otherwise the business's
+  // setting (a person who cannot take payment can only open orders).
+  const openAllowed = settings?.open_orders_enabled === true;
+  const askMode = canTakePay && openAllowed && settings?.default_order_mode === 'ask';
+  const derivedFlow: 'prepaid' | 'open' = !canTakePay
+    ? 'open'
+    : openAllowed && settings?.default_order_mode === 'open'
+      ? 'open'
+      : 'prepaid';
+  const flow: 'prepaid' | 'open' = settleMode
+    ? 'prepaid'
+    : addonMode
+      ? 'open'
+      : (chosenFlow ?? derivedFlow);
+  const needsChoice = !settleMode && !addonMode && askMode && chosenFlow === null && !!settings;
   const amounts = lines.map((line) => lineAmount(line) ?? 0);
   const gst = useMemo(
     () =>
@@ -260,7 +330,7 @@ export default function NewOrder() {
   if (status === 'signedOut' || !user) {
     return <Redirect href="/login" />;
   }
-  if (!can(permissions, 'sales.create') || !business) {
+  if (!(canTakePay || can(permissions, 'orders.open')) || !business) {
     return (
       <Screen>
         <Header title={s.title} onBack={() => router.replace(hubPath)} />
@@ -394,8 +464,14 @@ export default function NewOrder() {
     setStage({ kind: 'payment' });
   }
 
+  /** Back from Take payment: to the items, or (billing an open order) to the order itself. */
+  function backFromPayment() {
+    if (settleMode) router.replace(exitPath as never);
+    else setStage({ kind: 'form' });
+  }
+
   function cancel() {
-    if (lines.length === 0) router.replace(hubPath);
+    if (lines.length === 0 || settleMode) router.replace(exitPath as never);
     else setDiscardVisible(true);
   }
 
@@ -426,7 +502,7 @@ export default function NewOrder() {
     return true;
   }
 
-  async function placeOrder() {
+  async function placeOrder(confirmOpenTokens = false) {
     if (savingRef.current) return;
     const found = validatePayment();
     setErrors(found);
@@ -443,15 +519,19 @@ export default function NewOrder() {
     try {
       const phoneNormalised = normaliseIndianMobile(phone) ?? '';
       const payload = {
-        label: sentLabel,
-        order_type: orderType,
-        ...(selectedTable ? { table: selectedTable.id } : {}),
-        items: lines.map((line) => ({
-          sell_item: line.sellItemId,
-          quantity: String(parseScaled(line.quantity, 0)),
-          rate: paiseToDecimal(ratePaise(line) ?? 0),
-          ...(line.note?.trim() ? { note: line.note.trim() } : {}),
-        })),
+        ...(settleMode
+          ? {}
+          : {
+              label: sentLabel,
+              order_type: orderType,
+              ...(selectedTable ? { table: selectedTable.id } : {}),
+              items: lines.map((line) => ({
+                sell_item: line.sellItemId,
+                quantity: String(parseScaled(line.quantity, 0)),
+                rate: paiseToDecimal(ratePaise(line) ?? 0),
+                ...(line.note?.trim() ? { note: line.note.trim() } : {}),
+              })),
+            }),
         customer_name: name.trim(),
         ...(phoneNormalised ? { customer_phone: phoneNormalised } : {}),
         subtotal: paiseToDecimal(totals.subtotal),
@@ -467,12 +547,19 @@ export default function NewOrder() {
         useKey = newIdempotencyKey();
         setKey(useKey);
       }
-      const placed = await authedFetch<PlacedOrder>(`/businesses/${businessId}/orders/prepaid/`, {
+      const endpoint = settleMode ? `orders/${existingOrderId}/settle/` : 'orders/prepaid/';
+      const placed = await authedFetch<PlacedOrder>(`/businesses/${businessId}/${endpoint}`, {
         method: 'POST',
-        body: { ...payload, idempotency_key: useKey },
+        body: {
+          ...payload,
+          idempotency_key: useKey,
+          ...(settleMode && confirmOpenTokens ? { confirm_open_tokens: true } : {}),
+        },
       });
       refusedSig.current = null;
-      if (tableMode) {
+      if (settleMode) {
+        // The order is billed and closed; nothing about tables or recent names to remember.
+      } else if (tableMode) {
         setSessionTable(selectedTable?.id ?? null);
         const kept = { ...prefs, type: orderType };
         setPrefs(kept);
@@ -484,9 +571,13 @@ export default function NewOrder() {
       }
       setStage({ kind: 'success', placed });
       // Step F3: the print step opens by itself when the business asked for it (the browser still asks).
-      if (settings?.auto_print_token) void slipPrinter(placed.order_id, placed.token_id);
+      if (!settleMode && settings?.auto_print_token && placed.token_id) {
+        void slipPrinter(placed.order_id, placed.token_id);
+      }
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'GST_SETUP_INCOMPLETE') {
+      if (err instanceof ApiError && err.code === 'TOKENS_OPEN') {
+        setTokenWarn(err.message);
+      } else if (err instanceof ApiError && err.code === 'GST_SETUP_INCOMPLETE') {
         setGstError('setup');
       } else if (err instanceof ApiError && err.code === 'GST_RATE_MISSING') {
         setGstError('rate');
@@ -519,7 +610,75 @@ export default function NewOrder() {
     }
   }
 
+  /** Send to kitchen: a new open order (its first token) or an Add-on token for an existing one. */
+  async function sendToKitchen() {
+    if (savingRef.current) return;
+    const found = validateItems();
+    setErrors(found);
+    if (hasErrors(found)) return;
+    savingRef.current = true;
+    setSaving(true);
+    setFailedText(null);
+    setRefusal(null);
+    try {
+      const items = lines.map((line) => ({
+        sell_item: line.sellItemId,
+        quantity: String(parseScaled(line.quantity, 0)),
+        rate: paiseToDecimal(ratePaise(line) ?? 0),
+        ...(line.note?.trim() ? { note: line.note.trim() } : {}),
+      }));
+      const body = addonMode
+        ? { items, idempotency_key: key }
+        : {
+            label: effectiveLabel,
+            order_type: orderType,
+            ...(selectedTable ? { table: selectedTable.id } : {}),
+            items,
+            idempotency_key: key,
+          };
+      const path = addonMode ? `orders/${existingOrderId}/items/` : 'orders/open/';
+      const sent = await authedFetch<SentToKitchen>(`/businesses/${businessId}/${path}`, {
+        method: 'POST',
+        body,
+      });
+      if (!addonMode) {
+        if (tableMode) {
+          setSessionTable(selectedTable?.id ?? null);
+          const kept = { ...prefs, type: orderType };
+          setPrefs(kept);
+          void saveOrderPrefs(businessId, kept);
+        } else {
+          const remembered = rememberOrder(prefs, effectiveLabel, orderType);
+          setPrefs(remembered);
+          void saveOrderPrefs(businessId, remembered);
+        }
+      }
+      setStage({ kind: 'sent', sent, addon: addonMode });
+      if (settings?.auto_print_token) void slipPrinter(sent.order_id, sent.token_id);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 400 && applyServerErrors(err)) {
+        // Shown on the field.
+      } else {
+        const message = refusalMessage(err, s.refusalPrefix);
+        if (message) {
+          // A refused body is changed before the next try, so it gets a fresh key.
+          setKey(newIdempotencyKey());
+          setRefusal(message);
+        } else if (err instanceof ApiError && err.kind === 'server') {
+          setFailedText(strings.openOrder.sendFailed);
+        } else {
+          // The reply may have been lost after sending; the same key makes a retry safe.
+          setFailedText(strings.openOrder.sendUnsure);
+        }
+      }
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
   function startAnother() {
+    setChosenFlow(null);
     setLines([]);
     setTapHistory([]);
     setLabel('');
@@ -536,6 +695,49 @@ export default function NewOrder() {
     refusedSig.current = null;
     setKey(newIdempotencyKey());
     setStage({ kind: 'form' });
+  }
+
+  if (needsChoice) {
+    return (
+      <Screen>
+        <View style={styles.page}>
+          <Header title={s.title} onBack={() => router.replace(hubPath as never)} />
+          <Heading level={2}>{o.chooseTitle}</Heading>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={o.payNow}
+            onPress={() => setChosenFlow('prepaid')}
+            style={styles.choiceBtn}
+          >
+            <Body style={styles.bold}>{o.payNow}</Body>
+            <Small style={styles.muted}>{o.payNowHint}</Small>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={o.payLater}
+            onPress={() => setChosenFlow('open')}
+            style={styles.choiceBtn}
+          >
+            <Body style={styles.bold}>{o.payLater}</Body>
+            <Small style={styles.muted}>{o.payLaterHint}</Small>
+          </Pressable>
+        </View>
+      </Screen>
+    );
+  }
+
+  if (stage.kind === 'sent') {
+    return (
+      <Screen>
+        <SentView
+          sent={stage.sent}
+          onViewOrder={() => router.replace(`/orders/${stage.sent.order_id}` as never)}
+          onAddItems={() => router.replace(`/orders/new?orderId=${stage.sent.order_id}` as never)}
+          onNewOrder={startAnother}
+          onExit={() => router.replace((stage.addon ? exitPath : hubPath) as never)}
+        />
+      </Screen>
+    );
   }
 
   if (stage.kind === 'success') {
@@ -555,9 +757,21 @@ export default function NewOrder() {
     const inShell = (screen: React.ReactElement) =>
       shellHasSideMenu(windowWidth) ? <AppShell active="sales">{screen}</AppShell> : screen;
     const payTwoPanel = contentWidthFor(windowWidth) >= WORK_TWO_PANEL_MIN;
-    const payHeader = <Header title={s.paymentTitle} onBack={() => setStage({ kind: 'form' })} />;
+    const payHeader = <Header title={s.paymentTitle} onBack={backFromPayment} />;
     const payNotices = (
       <>
+        <ConfirmDialog
+          visible={tokenWarn !== null}
+          title={o.billWarnTitle}
+          body={tokenWarn ?? ''}
+          confirmLabel={o.billAnyway}
+          cancelLabel={o.wait}
+          onConfirm={() => {
+            setTokenWarn(null);
+            void placeOrder(true);
+          }}
+          onCancel={() => setTokenWarn(null)}
+        />
         {refusal ? (
           <View style={styles.failBox}>
             <Banner kind="error">{refusal}</Banner>
@@ -567,7 +781,12 @@ export default function NewOrder() {
         {failedText ? (
           <View style={styles.failBox}>
             <Banner kind="error">{failedText}</Banner>
-            <Button label={s.tryAgain} variant="secondary" onPress={placeOrder} disabled={saving} />
+            <Button
+              label={s.tryAgain}
+              variant="secondary"
+              onPress={() => placeOrder()}
+              disabled={saving}
+            />
           </View>
         ) : null}
       </>
@@ -589,15 +808,10 @@ export default function NewOrder() {
         <Button
           label={saving ? s.placing : s.place}
           variant="primary"
-          onPress={placeOrder}
+          onPress={() => placeOrder()}
           disabled={saving || !isFullyPaid(totals.total, split)}
         />
-        <Button
-          label={s.back}
-          variant="secondary"
-          onPress={() => setStage({ kind: 'form' })}
-          disabled={saving}
-        />
+        <Button label={s.back} variant="secondary" onPress={backFromPayment} disabled={saving} />
       </>
     );
     const customerCard = (
@@ -665,7 +879,11 @@ export default function NewOrder() {
           <SummaryRow
             label={s.orderRow}
             value={`${effectiveLabel} · ${s.types[orderType]}`}
-            action={{ label: inv.reviewScreen.change, onPress: () => setStage({ kind: 'form' }) }}
+            action={
+              settleMode
+                ? undefined
+                : { label: inv.reviewScreen.change, onPress: () => setStage({ kind: 'form' }) }
+            }
           />
           {gstMode !== 'off' ? (
             <SummaryRow
@@ -727,7 +945,11 @@ export default function NewOrder() {
             <SummaryRow
               label={s.orderRow}
               value={`${effectiveLabel} · ${s.types[orderType]}`}
-              action={{ label: inv.reviewScreen.change, onPress: () => setStage({ kind: 'form' }) }}
+              action={
+                settleMode
+                  ? undefined
+                  : { label: inv.reviewScreen.change, onPress: () => setStage({ kind: 'form' }) }
+              }
             />
             {gstMode !== 'off' ? (
               <SummaryRow
@@ -778,6 +1000,12 @@ export default function NewOrder() {
       onCloseTip={hint.close}
     />
   );
+
+  // Pay now takes payment first; an open order is sent to the kitchen and billed later.
+  const sendMode = flow === 'open';
+  const primaryLabel = sendMode ? (saving ? o.sending : o.sendToKitchen) : s.takePayment;
+  const primaryAction = sendMode ? sendToKitchen : takePayment;
+  const primaryDisabled = lines.length === 0 || saving;
 
   // Order type and table (or name): inline on wide screens, in a small sheet on a phone.
   const setupBlock = (
@@ -906,12 +1134,12 @@ export default function NewOrder() {
       {orderLinesBlock}
       <Button label={inv.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
       {totalsBlock}
-      <Small style={styles.muted}>{s.prepaidLine}</Small>
+      <Small style={styles.muted}>{sendMode ? o.openLine : s.prepaidLine}</Small>
       <Button
-        label={s.takePayment}
+        label={primaryLabel}
         variant="primary"
-        onPress={takePayment}
-        disabled={lines.length === 0}
+        onPress={primaryAction}
+        disabled={primaryDisabled}
       />
       <Button label={s.cancel} variant="secondary" onPress={cancel} />
     </>
@@ -941,23 +1169,28 @@ export default function NewOrder() {
                   ? strings.order.tap.noneYet
                   : `${strings.order.tap.items(itemCount)} · ${formatPaise(totals.total)}`
               }
-              label={s.takePayment}
-              disabled={lines.length === 0}
+              label={primaryLabel}
+              disabled={primaryDisabled}
               onOpen={() => setOrderOpen(true)}
-              onPay={takePayment}
+              onPay={primaryAction}
             />
           </>
         )
       }
     >
       <View style={styles.page}>
-        <Header title={s.title} onBack={cancel} />
+        <Header title={addonMode ? o.addItemsTitle(effectiveLabel) : s.title} onBack={cancel} />
         {wide ? <Small style={styles.muted}>{s.subtitle}</Small> : null}
         {itemsFailed ? <Banner kind="error">{inv.errors.loadItems}</Banner> : null}
+        {sendMode && refusal ? <Banner kind="error">{refusal}</Banner> : null}
+        {sendMode && failedText ? <Banner kind="error">{failedText}</Banner> : null}
+        {!canTakePay && settings && !openAllowed ? (
+          <Banner kind="warning">{o.offNote}</Banner>
+        ) : null}
 
         {wide ? (
           <>
-            {setupBlock}
+            {addonMode ? null : setupBlock}
             <View style={styles.wideForm}>
               <View style={styles.wideItems}>{picker}</View>
               <View
@@ -973,17 +1206,19 @@ export default function NewOrder() {
           </>
         ) : (
           <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={strings.order.tap.setupTitle}
-              onPress={() => setSetupOpen(true)}
-              style={styles.summaryLine}
-            >
-              <Body style={styles.bold} numberOfLines={1}>
-                {setupSummary}
-              </Body>
-              <Icon name="chevronDown" size={20} colour={colours.muted} />
-            </Pressable>
+            {addonMode ? null : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={strings.order.tap.setupTitle}
+                onPress={() => setSetupOpen(true)}
+                style={styles.summaryLine}
+              >
+                <Body style={styles.bold} numberOfLines={1}>
+                  {setupSummary}
+                </Body>
+                <Icon name="chevronDown" size={20} colour={colours.muted} />
+              </Pressable>
+            )}
             {picker}
           </>
         )}
@@ -1013,13 +1248,13 @@ export default function NewOrder() {
           {orderLinesBlock}
           {totalsBlock}
           <Button
-            label={s.takePayment}
+            label={primaryLabel}
             variant="primary"
             onPress={() => {
               setOrderOpen(false);
-              takePayment();
+              primaryAction();
             }}
-            disabled={lines.length === 0}
+            disabled={primaryDisabled}
           />
         </View>
       </Sheet>
@@ -1122,6 +1357,46 @@ function Header({ title, onBack }: { title: string; onBack: () => void }) {
   );
 }
 
+function SentView({
+  sent,
+  onViewOrder,
+  onAddItems,
+  onNewOrder,
+  onExit,
+}: {
+  sent: SentToKitchen;
+  onViewOrder: () => void;
+  onAddItems: () => void;
+  onNewOrder: () => void;
+  onExit: () => void;
+}) {
+  const printSlip = useSlipPrinter();
+  const [slipError, setSlipError] = useState<string | null>(null);
+  return (
+    <View style={styles.page}>
+      <Header title={s.title} onBack={onExit} />
+      <View style={styles.successIcon}>
+        <Icon name="success" size={32} colour={colours.card} />
+      </View>
+      <Heading level={2}>{o.sentTitle}</Heading>
+      <Body style={styles.tokenNumber} accessibilityLabel={sent.token_display}>
+        {sent.token_display}
+      </Body>
+      <Body style={styles.muted}>{o.sentBody(sent.token_display, sent.order_label)}</Body>
+      {slipError ? <Banner kind="error">{slipError}</Banner> : null}
+      <Button
+        label={strings.orderBits.printSlip}
+        variant="secondary"
+        onPress={async () => setSlipError(await printSlip(sent.order_id, sent.token_id))}
+      />
+      <Button label={o.viewOrder} variant="primary" onPress={onViewOrder} />
+      <Button label={o.addItems} variant="secondary" onPress={onAddItems} />
+      <Button label={o.newOrder} variant="secondary" onPress={onNewOrder} />
+      <Button label={s.done} variant="secondary" onPress={onExit} />
+    </View>
+  );
+}
+
 function SuccessView({
   placed,
   onViewInvoice,
@@ -1155,21 +1430,27 @@ function SuccessView({
       <View style={styles.successIcon}>
         <Icon name="success" size={32} colour={colours.card} />
       </View>
-      <Heading level={2}>{s.placed}</Heading>
-      <Body style={styles.tokenNumber} accessibilityLabel={placed.token_display}>
-        {placed.token_display}
-      </Body>
+      <Heading level={2}>{placed.token_id ? s.placed : o.billedTitle}</Heading>
+      {placed.token_id ? (
+        <Body style={styles.tokenNumber} accessibilityLabel={placed.token_display}>
+          {placed.token_display}
+        </Body>
+      ) : null}
       {placed.order_label ? <Body style={styles.bold}>{placed.order_label}</Body> : null}
-      <Body style={styles.muted}>{s.placedBody}</Body>
+      <Body style={styles.muted}>{placed.token_id ? s.placedBody : o.billedBody}</Body>
       {billFailed ? <Banner kind="warning">{s.billLoadFailed}</Banner> : null}
       {invoice ? <InvoiceActions invoice={invoice} /> : null}
       {slipError ? <Banner kind="error">{slipError}</Banner> : null}
-      <Button
-        label={strings.orderBits.printSlip}
-        variant="secondary"
-        onPress={async () => setSlipError(await printSlip(placed.order_id, placed.token_id))}
-      />
-      {can(permissions, 'kitchen.use') ? (
+      {placed.token_id ? (
+        <Button
+          label={strings.orderBits.printSlip}
+          variant="secondary"
+          onPress={async () =>
+            setSlipError(await printSlip(placed.order_id, placed.token_id as number))
+          }
+        />
+      ) : null}
+      {!placed.token_id ? null : can(permissions, 'kitchen.use') ? (
         <Button
           label={strings.orderBits.viewInKitchen}
           variant="secondary"
@@ -1197,6 +1478,16 @@ const styles = StyleSheet.create({
     backgroundColor: colours.background,
   },
   page: { gap: spacing.md },
+  choiceBtn: {
+    minHeight: 88,
+    justifyContent: 'center',
+    gap: spacing.xs,
+    padding: spacing.lg,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    backgroundColor: colours.card,
+  },
   panels: { flex: 1, flexDirection: 'row', gap: spacing.lg, minHeight: 0 },
   panelContent: { gap: spacing.md, paddingBottom: spacing.md },
   side: { minHeight: 0, gap: spacing.md },
