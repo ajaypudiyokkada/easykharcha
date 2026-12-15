@@ -10,11 +10,13 @@ type State = {
   /** null = not known yet (or the person has no floor access). */
   enabled: boolean | null;
   ready: number;
+  /** Running orders (what the Floor screen lists): the nav badge. */
+  running: number;
   noticeAt: number | null;
 };
 
 const NOTICE_MS = 6000;
-let state: State = { enabled: null, ready: 0, noticeAt: null };
+let state: State = { enabled: null, ready: 0, running: 0, noticeAt: null };
 let floorOpen = false;
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
@@ -49,14 +51,14 @@ export function dismissFloorNotice() {
 }
 
 /** The Floor screen's own fresh count, so the badge agrees at once. */
-export function setReadyFromFloor(ready: number) {
-  set({ enabled: true, ready });
+export function setReadyFromFloor(ready: number, running: number) {
+  set({ enabled: true, ready, running });
 }
 
 export function resetFloor() {
   if (noticeTimer) clearTimeout(noticeTimer);
   floorOpen = false;
-  set({ enabled: null, ready: 0, noticeAt: null });
+  set({ enabled: null, ready: 0, running: 0, noticeAt: null });
 }
 
 type Fetcher = <T>(path: string) => Promise<T>;
@@ -65,9 +67,11 @@ type Fetcher = <T>(path: string) => Promise<T>;
  * so the entry disappears; any other failure keeps the last known state. */
 export async function refreshFloorCount(businessId: number, fetcher: Fetcher): Promise<void> {
   try {
-    const row = await fetcher<{ ready: number }>(`/businesses/${businessId}/floor/count/`);
+    const row = await fetcher<{ ready: number; running: number }>(
+      `/businesses/${businessId}/floor/count/`,
+    );
     const rose = state.enabled === true && row.ready > state.ready && !floorOpen;
-    set({ enabled: true, ready: row.ready });
+    set({ enabled: true, ready: row.ready, running: row.running });
     if (rose) {
       if (noticeTimer) clearTimeout(noticeTimer);
       set({ noticeAt: Date.now() });
@@ -75,7 +79,7 @@ export async function refreshFloorCount(businessId: number, fetcher: Fetcher): P
     }
   } catch (err) {
     if (err instanceof ApiError && (err.code === 'KITCHEN_OFF' || err.status === 403)) {
-      set({ enabled: false, ready: 0, noticeAt: null });
+      set({ enabled: false, ready: 0, running: 0, noticeAt: null });
     }
   }
 }

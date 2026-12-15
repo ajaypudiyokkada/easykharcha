@@ -323,12 +323,12 @@ class PrepaidFlowTests(_Base):
         # Not Done yet: cannot be delivered.
         early = server_client.post(base + "deliver/")
         self.assertEqual(early.status_code, 400)
-        self.assertEqual(server_client.get(biz + "floor/count/").json(), {"ready": 0})
+        self.assertEqual(server_client.get(biz + "floor/count/").json(), {"ready": 0, "running": 0})
         floor = server_client.get(biz + "floor/").json()["orders"]
         self.assertEqual([o["group"] for o in floor], ["preparing"])
 
         self.client.post(f"{biz}kitchen/tokens/{token.id}/close/")
-        self.assertEqual(server_client.get(biz + "floor/count/").json(), {"ready": 1})
+        self.assertEqual(server_client.get(biz + "floor/count/").json(), {"ready": 1, "running": 0})
         one = server_client.post(base + "deliver/")
         self.assertEqual((one.status_code, one.json()["already_delivered"]), (200, False))
         two = server_client.post(base + "deliver/")

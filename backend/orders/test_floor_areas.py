@@ -174,6 +174,14 @@ class FloorDashboardTests(OpenOrderBase):
         self.assertEqual(row["state"], "bill_printed")
         self.assertEqual(row["orders"][0]["tokens"][0]["state"], "ready")
 
+    def test_the_nav_badge_counts_running_orders(self):
+        self.api.get(self.biz + "areas/")
+        self.assertEqual(self.api.get(self.biz + "floor/count/").json()["running"], 0)
+        self.open_order()
+        self.assertEqual(self.api.get(self.biz + "floor/count/").json()["running"], 1)
+        summary = self.dash()["summary"]
+        self.assertEqual(summary["running_orders"], 1)
+
     def test_two_orders_on_one_table_and_the_counter_strip(self):
         self.api.get(self.biz + "areas/")  # makes "Main" and places Table 4 in it
         self.open_order()

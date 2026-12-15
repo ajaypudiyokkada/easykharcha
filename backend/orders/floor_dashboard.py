@@ -125,6 +125,7 @@ class FloorDashboardView(APIView):
                 "summary": {
                     "tables_total": len(tables),
                     "tables_busy": busy,
+                    "running_orders": len(rows),
                     "running_total": str(
                         sum((Decimal(r["total"]) for r in rows), start=Decimal("0"))
                     ),

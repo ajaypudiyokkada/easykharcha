@@ -337,7 +337,7 @@ class OrderFlowTests(Base):
 
         # floor: Service staff can view and deliver, not bill or place orders.
         f = self.biz + "floor/"
-        self.assertEqual(svc_c.get(f + "count/").json(), {"ready": 1})
+        self.assertEqual(svc_c.get(f + "count/").json(), {"ready": 1, "running": 0})
         groups = {o["id"]: o["group"] for o in svc_c.get(f).json()["orders"]}
         self.assertEqual(groups[a["order_id"]], "ready")
         self.assertEqual(groups[b["order_id"]], "preparing")

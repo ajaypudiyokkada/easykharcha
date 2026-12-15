@@ -153,7 +153,7 @@ export default function FloorScreen() {
       setData(res);
       setReceivedAt(Date.now());
       setProblem(null);
-      setReadyFromFloor(res.summary.ready_to_serve);
+      setReadyFromFloor(res.summary.ready_to_serve, res.summary.running_orders);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'KITCHEN_OFF') {
         setProblem('off');

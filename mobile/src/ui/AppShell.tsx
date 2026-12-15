@@ -176,13 +176,13 @@ export function AppShell({ active, children }: Props) {
     badge: kitchen.count,
   };
   // Floor (floor.view and the add-on on): same placement rule, after Kitchen, and the badge is the
-  // number of orders ready to deliver.
+  // number of running orders (what the Floor screen lists), hidden at 0.
   const floorItem: NavItem = {
     key: 'floor',
     label: strings.nav.floor,
     icon: 'floor',
     href: '/floor',
-    badge: floor.ready,
+    badge: floor.running,
   };
   const extras = isService
     ? [...(floor.show ? [floorItem] : []), ...(kitchen.show ? [kitchenItem] : [])]
