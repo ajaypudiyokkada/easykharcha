@@ -121,7 +121,12 @@ const START_PAYMENT: PaymentValue = { paid: true, mode: '', proofId: null };
 export default function NewOrder() {
   const router = useRouter();
   const { status, user, businesses, authedFetch } = useAuth();
-  const params = useLocalSearchParams<{ returnTo?: string; orderId?: string; settle?: string }>();
+  const params = useLocalSearchParams<{
+    returnTo?: string;
+    orderId?: string;
+    settle?: string;
+    table?: string;
+  }>();
   const business = businesses[0];
   const permissions = business?.permissions ?? [];
   // Open orders: ?orderId adds items to that open order; ?orderId&settle=1 is Bill & pay for it.
@@ -129,9 +134,11 @@ export default function NewOrder() {
   const settleMode = existingOrderId !== null && params.settle === '1';
   const addonMode = existingOrderId !== null && !settleMode;
   const canTakePay = can(permissions, 'sales.create');
-  const hubPath = canTakePay
-    ? `/record-sale?returnTo=${params.returnTo === 'sales' ? 'sales' : 'home'}`
-    : '/floor';
+  const presetTable = params.table ? Number(params.table) : null;
+  const hubPath =
+    params.returnTo === 'floor' || !canTakePay
+      ? '/floor'
+      : `/record-sale?returnTo=${params.returnTo === 'sales' ? 'sales' : 'home'}`;
   const exitPath = existingOrderId !== null ? `/orders/${existingOrderId}` : hubPath;
 
   const [prefs, setPrefs] = useState<OrderPrefs>({ labels: [], type: 'dine_in' });
@@ -183,7 +190,9 @@ export default function NewOrder() {
     if (!business) return;
     loadOrderPrefs(business.id).then((loaded) => {
       setPrefs(loaded);
-      setOrderType(loaded.type);
+      // A free table tapped on the Floor starts a dine-in order for that table.
+      setOrderType(presetTable !== null ? 'dine_in' : loaded.type);
+      if (presetTable !== null) setTableId(presetTable);
     });
   }, [business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -298,8 +307,14 @@ export default function NewOrder() {
     ? 'prepaid'
     : addonMode
       ? 'open'
-      : (chosenFlow ?? derivedFlow);
-  const needsChoice = !settleMode && !addonMode && askMode && chosenFlow === null && !!settings;
+      : (chosenFlow ?? (presetTable !== null && openAllowed ? 'open' : derivedFlow));
+  const needsChoice =
+    !settleMode &&
+    !addonMode &&
+    presetTable === null &&
+    askMode &&
+    chosenFlow === null &&
+    !!settings;
   const amounts = lines.map((line) => lineAmount(line) ?? 0);
   const gst = useMemo(
     () =>

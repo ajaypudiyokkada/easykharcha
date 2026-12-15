@@ -1,37 +1,35 @@
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 
 import { ApiError } from '../../src/api/client';
-import type { FloorOrder, FloorResponse, FloorTokenState } from '../../src/api/floor';
+import type { DashArea, DashOrder, DashTable, FloorDashboard } from '../../src/api/floorDashboard';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { formatRupees } from '../../src/format';
-import { refreshFloorCount, setFloorOpen, setReadyFromFloor } from '../../src/kitchen/floorStore';
-import { useMinWidth } from '../../src/hooks/useMinWidth';
+import { OrderSheet } from '../../src/floor/OrderSheet';
+import { CounterCard, TableCard } from '../../src/floor/TableCard';
+import { setFloorOpen, setReadyFromFloor } from '../../src/kitchen/floorStore';
 import { useAppVisible } from '../../src/kitchen/useAppVisible';
+import { contentWidthFor } from '../../src/orders/orderLayout';
 import { strings } from '../../src/strings';
-import { colours, fonts, radii, spacing, type } from '../../src/theme/tokens';
-import {
-  AppShell,
-  Banner,
-  Body,
-  Button,
-  Heading,
-  Icon,
-  NoAccess,
-  Screen,
-  Small,
-} from '../../src/ui';
-import { MIN_TOUCH_TARGET, NAV_SIDE_BREAKPOINT } from '../../src/ui/constants';
+import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
+import { AppShell, Banner, Body, Button, Heading, NoAccess, Screen, Small } from '../../src/ui';
+import { MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../../src/ui/constants';
 
-const s = strings.floor;
-const REFRESH_MS = 5000;
+const s = strings.floorBoard;
+const REFRESH_MS = 10000;
 const TICK_MS = 60000;
-const BAR_MS = 6000;
-const FLOOR_MAX_WIDTH = 900;
+const PHONE_MAX_COLS = 3;
 
-type Bar = { text: string; undo?: { ids: number[] } };
+type Selected = { kind: 'table'; id: number } | { kind: 'counter'; id: number } | null;
 
 function updatedText(receivedAt: number | null, now: number): string {
   const seconds = receivedAt === null ? 0 : Math.max(0, Math.round((now - receivedAt) / 1000));
@@ -40,24 +38,79 @@ function updatedText(receivedAt: number | null, now: number): string {
   return strings.kitchen.minutesAgo(Math.round(seconds / 60));
 }
 
+/** One area's tables in their grid cells. A narrow screen keeps 2 or 3 cards per row; an area wider
+ * than that becomes a simple list so nothing runs off the edge. */
+function AreaBoard({
+  area,
+  wide,
+  receivedAt,
+  now,
+  onTable,
+}: {
+  area: DashArea;
+  wide: boolean;
+  receivedAt: number | null;
+  now: number;
+  onTable: (table: DashTable) => void;
+}) {
+  if (area.tables.length === 0) {
+    return <Body style={styles.muted}>{s.emptyArea}</Body>;
+  }
+  const maxRow = Math.max(...area.tables.map((t) => t.row));
+  const maxCol = Math.max(...area.tables.map((t) => t.col));
+  const cols = maxCol + 1;
+  const asList = !wide && cols > PHONE_MAX_COLS;
+  const card = (table: DashTable) => (
+    <TableCard table={table} receivedAt={receivedAt} now={now} onPress={() => onTable(table)} />
+  );
+  if (asList) {
+    return (
+      <View style={styles.list}>
+        {[...area.tables]
+          .sort((a, b) => a.row - b.row || a.col - b.col)
+          .map((table) => (
+            <View key={table.id}>{card(table)}</View>
+          ))}
+      </View>
+    );
+  }
+  const at = new Map(area.tables.map((t) => [`${t.row}:${t.col}`, t]));
+  return (
+    <View style={styles.grid}>
+      {Array.from({ length: maxRow + 1 }, (_, r) => {
+        const cells = Array.from({ length: cols }, (_, c) => at.get(`${r}:${c}`));
+        if (cells.every((cell) => !cell)) return null;
+        return (
+          <View key={r} style={styles.gridRow}>
+            {cells.map((table, c) => (
+              <View key={c} style={styles.gridCell}>
+                {table ? card(table) : null}
+              </View>
+            ))}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 export default function FloorScreen() {
   const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
   const { status, user, businesses, authedFetch } = useAuth();
   const business = businesses[0];
-  const allowed = can(business?.permissions ?? [], 'floor.view');
-  const canDeliver = can(business?.permissions ?? [], 'orders.deliver');
+  const permissions = business?.permissions ?? [];
+  const allowed = can(permissions, 'floor.view');
+  const canOrder = can(permissions, 'orders.open');
   const visible = useAppVisible();
-  const isWide = useMinWidth(NAV_SIDE_BREAKPOINT);
 
   const [focused, setFocused] = useState(false);
-  const [data, setData] = useState<FloorResponse | null>(null);
+  const [data, setData] = useState<FloorDashboard | null>(null);
   const [receivedAt, setReceivedAt] = useState<number | null>(null);
   const [problem, setProblem] = useState<'offline' | 'off' | 'failed' | null>(null);
-  const [hidden, setHidden] = useState<Set<number>>(new Set());
-  const [cardErrors, setCardErrors] = useState<Record<number, string>>({});
-  const [bar, setBar] = useState<Bar | null>(null);
-  const [showHandedOver, setShowHandedOver] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [tab, setTab] = useState<number | 'all'>('all');
+  const [selected, setSelected] = useState<Selected>(null);
   const businessId = business?.id;
 
   useFocusEffect(
@@ -74,16 +127,11 @@ export default function FloorScreen() {
   const load = useCallback(async () => {
     if (!businessId) return;
     try {
-      const res = await authedFetch<FloorResponse>(`/businesses/${businessId}/floor/`);
+      const res = await authedFetch<FloorDashboard>(`/businesses/${businessId}/floor/dashboard/`);
       setData(res);
       setReceivedAt(Date.now());
       setProblem(null);
-      // An order we hid is no longer "ready" on the server: forget it.
-      const stillReady = new Set(res.orders.filter((o) => o.group === 'ready').map((o) => o.id));
-      setHidden((current) => new Set([...current].filter((id) => stillReady.has(id))));
-      setReadyFromFloor(
-        res.orders.reduce((n, o) => n + o.tokens.filter((t) => t.status === 'ready').length, 0),
-      );
+      setReadyFromFloor(res.summary.ready_to_serve);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'KITCHEN_OFF') {
         setProblem('off');
@@ -99,6 +147,7 @@ export default function FloorScreen() {
   const loadRef = useRef(load);
   loadRef.current = load;
 
+  // Refresh every 10 seconds while the screen is showing, and straight away when it comes back.
   const active = focused && visible;
   useEffect(() => {
     if (!active || !allowed) return;
@@ -111,12 +160,6 @@ export default function FloorScreen() {
     };
   }, [active, allowed]);
 
-  useEffect(() => {
-    if (!bar) return;
-    const timer = setTimeout(() => setBar(null), BAR_MS);
-    return () => clearTimeout(timer);
-  }, [bar]);
-
   if (status === 'bootstrapping') {
     return (
       <View style={styles.loading}>
@@ -124,9 +167,7 @@ export default function FloorScreen() {
       </View>
     );
   }
-  if (status === 'signedOut' || !user) {
-    return <Redirect href="/login" />;
-  }
+  if (status === 'signedOut' || !user) return <Redirect href="/login" />;
   if (!business || !allowed) {
     return (
       <AppShell active="floor">
@@ -136,251 +177,140 @@ export default function FloorScreen() {
       </AppShell>
     );
   }
-  const bid = business.id;
 
-  function unhide(id: number) {
-    setHidden((current) => {
-      const next = new Set(current);
-      next.delete(id);
-      return next;
-    });
-  }
+  const wide = contentWidthFor(windowWidth) >= 600;
+  const areas = data?.areas ?? [];
+  const shown = tab === 'all' ? areas : areas.filter((a) => a.id === tab);
+  const summary = data?.summary;
 
-  async function deliver(order: FloorOrder) {
-    const readyTokens = order.tokens.filter((t) => t.status === 'ready');
-    if (readyTokens.length === 0) return;
-    setHidden((current) => new Set(current).add(order.id));
-    setCardErrors((current) => {
-      const { [order.id]: _drop, ...rest } = current;
-      return rest;
-    });
-    const done: number[] = [];
-    let alreadyBy: string | null = null;
-    let alreadySeen = false;
-    try {
-      for (const token of readyTokens) {
-        const result = await authedFetch<FloorTokenState>(
-          `/businesses/${bid}/floor/tokens/${token.id}/deliver/`,
-          { method: 'POST' },
-        );
-        if (result.already_delivered) {
-          alreadySeen = true;
-          alreadyBy = result.delivered_by_name;
-        } else {
-          done.push(token.id);
-        }
-      }
-      if (done.length === 0 && alreadySeen) {
-        setBar({ text: alreadyBy ? s.alreadyDoneBy(alreadyBy) : s.alreadyDone });
-      } else {
-        const names = readyTokens.map((t) => t.display).join(', ');
-        setBar({
-          text: s.deliveredMessage(names, order.order_type !== 'dine_in'),
-          undo: { ids: done },
-        });
-      }
-    } catch (err) {
-      // Anything delivered before the failure stays; the card comes back for the rest.
-      unhide(order.id);
-      setCardErrors((current) => ({
-        ...current,
-        [order.id]:
-          err instanceof ApiError && err.kind === 'server' && err.status === 400
-            ? err.message
-            : s.deliverFailed,
-      }));
+  const allTables = areas.flatMap((a) => a.tables);
+  const selectedOrders: DashOrder[] =
+    selected?.kind === 'table'
+      ? (allTables.find((t) => t.id === selected.id)?.orders ?? [])
+      : selected?.kind === 'counter'
+        ? (data?.counter ?? []).filter((o) => o.id === selected.id)
+        : [];
+  const selectedTitle =
+    selected?.kind === 'table'
+      ? (allTables.find((t) => t.id === selected.id)?.name ?? '')
+      : (selectedOrders[0]?.label ?? strings.order.defaultLabel);
+
+  function openTable(table: DashTable) {
+    if (table.orders.length === 0) {
+      if (canOrder) router.push(`/orders/new?table=${table.id}&returnTo=floor`);
+      return;
     }
-    void load();
-    void refreshFloorCount(bid, authedFetch);
+    setSelected({ kind: 'table', id: table.id });
   }
-
-  async function undo(ids: number[]) {
-    setBar(null);
-    try {
-      for (const id of ids) {
-        await authedFetch(`/businesses/${bid}/floor/tokens/${id}/undeliver/`, { method: 'POST' });
-      }
-    } catch {
-      setBar({ text: s.undoFailed });
-    }
-    void load();
-    void refreshFloorCount(bid, authedFetch);
-  }
-
-  const orders = data?.orders ?? [];
-  const ready = orders.filter((o) => o.group === 'ready' && !hidden.has(o.id));
-  const preparing = orders.filter((o) => o.group === 'preparing');
-  const handedOver = orders.filter((o) => o.group === 'delivered');
-  const readyTokenCount = ready.reduce(
-    (n, o) => n + o.tokens.filter((t) => t.status === 'ready').length,
-    0,
-  );
-  const serverNow = data ? Date.parse(data.server_time) : 0;
-  const elapsed = receivedAt === null ? 0 : now - receivedAt;
-  const minutesSince = (iso: string) =>
-    Math.max(0, Math.floor((serverNow + elapsed - Date.parse(iso)) / 60000));
-  const nothing = data !== null && ready.length + preparing.length + handedOver.length === 0;
-
-  const renderCard = (order: FloorOrder) => (
-    <OrderCard
-      key={order.id}
-      order={order}
-      minutes={minutesSince(order.created_at)}
-      canDeliver={canDeliver}
-      error={cardErrors[order.id]}
-      onDeliver={() => void deliver(order)}
-    />
-  );
 
   return (
     <AppShell active="floor">
-      <Screen maxWidth={FLOOR_MAX_WIDTH}>
+      <Screen maxWidth={WORK_MAX_WIDTH}>
         <View style={styles.page}>
-          <View>
-            <Heading level={1}>{s.title}</Heading>
-            <Small style={styles.muted}>
-              {s.summary(readyTokenCount, updatedText(receivedAt, now))}
-            </Small>
+          <View style={styles.top}>
+            <View style={styles.flex}>
+              <Heading level={1}>{strings.floor.title}</Heading>
+              {summary ? (
+                <Small style={styles.muted}>
+                  {s.summary(
+                    summary.tables_busy,
+                    summary.tables_total,
+                    formatRupees(summary.running_total),
+                    summary.ready_to_serve,
+                  )}
+                </Small>
+              ) : null}
+              <Small style={styles.muted}>{`${s.updated} ${updatedText(receivedAt, now)}`}</Small>
+            </View>
+            {canOrder ? (
+              <View style={styles.newOrder}>
+                <Button
+                  label={strings.openOrder.newOrder}
+                  variant="primary"
+                  onPress={() => router.push('/orders/new?returnTo=floor')}
+                />
+              </View>
+            ) : null}
           </View>
-
-          {can(business?.permissions ?? [], 'orders.open') ? (
-            <Button
-              label={strings.openOrder.newOrder}
-              variant="primary"
-              onPress={() => router.push('/orders/new')}
-            />
-          ) : null}
 
           {problem === 'offline' ? <Banner kind="warning">{s.offline}</Banner> : null}
           {problem === 'off' ? <Banner kind="error">{s.off}</Banner> : null}
           {problem === 'failed' && !data ? (
             <View style={styles.gap}>
               <Banner kind="error">{s.loadFailed}</Banner>
-              <Button label={s.retry} variant="secondary" onPress={() => void load()} />
+              <Button label={s.retry} variant="outline" onPress={() => void load()} />
             </View>
           ) : null}
 
-          {nothing ? (
-            <View style={styles.empty}>
-              <Icon name="floor" size={40} colour={colours.primary} />
-              <Heading level={3}>{s.emptyTitle}</Heading>
-              <Small style={styles.muted}>{s.emptyBody}</Small>
-            </View>
-          ) : null}
-
-          {ready.length > 0 ? (
+          {data && data.counter.length > 0 ? (
             <View style={styles.gap}>
-              <Heading level={3}>{s.groupReady}</Heading>
-              {ready.map(renderCard)}
+              <Small style={styles.sectionLabel}>{s.counterTitle}</Small>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.strip}>
+                  {data.counter.map((order) => (
+                    <CounterCard
+                      key={order.id}
+                      order={order}
+                      receivedAt={receivedAt}
+                      now={now}
+                      onPress={() => setSelected({ kind: 'counter', id: order.id })}
+                    />
+                  ))}
+                </View>
+              </ScrollView>
             </View>
           ) : null}
 
-          {preparing.length > 0 ? (
-            <View style={styles.gap}>
-              <Heading level={3}>{s.groupPreparing}</Heading>
-              {preparing.map(renderCard)}
-            </View>
+          {data && areas.length === 0 && data.counter.length === 0 ? (
+            <Body style={styles.muted}>{s.noAreas}</Body>
           ) : null}
 
-          {handedOver.length > 0 ? (
-            <View style={styles.gap}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setShowHandedOver((v) => !v)}
-                style={styles.groupToggle}
-              >
-                <Heading level={3}>{s.groupHandedOver}</Heading>
-                <Small style={styles.linkText}>
-                  {showHandedOver ? s.hideHandedOver : s.showHandedOver(handedOver.length)}
-                </Small>
-              </Pressable>
-              {showHandedOver ? handedOver.map(renderCard) : null}
-            </View>
+          {areas.length > 0 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={styles.tabs}>
+                {(['all', ...areas.map((a) => a.id)] as (number | 'all')[]).map((key) => (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: tab === key }}
+                    onPress={() => setTab(key)}
+                    style={[styles.tab, tab === key ? styles.tabOn : null]}
+                  >
+                    <Small style={tab === key ? styles.tabTextOn : styles.tabText}>
+                      {key === 'all' ? s.all : (areas.find((a) => a.id === key)?.name ?? '')}
+                    </Small>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
           ) : null}
+
+          {shown.map((area) => (
+            <View key={area.id} style={styles.gap}>
+              {tab === 'all' && areas.length > 1 ? (
+                <Small style={styles.sectionLabel}>{area.name}</Small>
+              ) : null}
+              <AreaBoard
+                area={area}
+                wide={wide}
+                receivedAt={receivedAt}
+                now={now}
+                onTable={openTable}
+              />
+            </View>
+          ))}
         </View>
       </Screen>
 
-      {bar ? (
-        <View style={[styles.bar, isWide ? null : styles.barAbovePhoneNav]}>
-          <Body style={styles.barText}>{bar.text}</Body>
-          {bar.undo && bar.undo.ids.length > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={s.undo}
-              onPress={() => void undo(bar.undo!.ids)}
-              style={styles.undoBtn}
-            >
-              <Body style={styles.undoText}>{s.undo}</Body>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
+      <OrderSheet
+        title={selectedTitle}
+        orders={selectedOrders}
+        receivedAt={receivedAt}
+        now={now}
+        onClose={() => setSelected(null)}
+        onChanged={() => void load()}
+      />
     </AppShell>
-  );
-}
-
-function OrderCard({
-  order,
-  minutes,
-  canDeliver,
-  error,
-  onDeliver,
-}: {
-  order: FloorOrder;
-  minutes: number;
-  canDeliver: boolean;
-  error?: string;
-  onDeliver: () => void;
-}) {
-  const isReady = order.group === 'ready';
-  const label = order.order_type === 'dine_in' ? s.delivered : s.handedOver;
-  const statusText =
-    order.group === 'ready'
-      ? s.statusReady
-      : order.group === 'preparing'
-        ? s.statusPreparing
-        : order.order_type === 'dine_in'
-          ? s.statusDelivered
-          : s.statusHandedOver;
-  const statusColour =
-    order.group === 'ready'
-      ? colours.success
-      : order.group === 'preparing'
-        ? colours.warning
-        : colours.muted;
-  return (
-    <View style={[styles.card, isReady ? styles.cardReady : null]}>
-      {/* Plain content, no tap action: Floor is for delivery, never a way into the billing pages. */}
-      <View style={styles.cardBody}>
-        <View style={styles.cardTop}>
-          <Body style={styles.tokens}>{order.tokens.map((t) => t.display).join(' · ')}</Body>
-          <View style={[styles.status, { borderColor: statusColour }]}>
-            <Small style={[styles.statusText, { color: statusColour }]}>{statusText}</Small>
-          </View>
-        </View>
-        <Body style={styles.label} numberOfLines={2}>
-          {order.label}
-        </Body>
-        <View style={styles.metaRow}>
-          <View style={styles.chip}>
-            <Small style={styles.chipText}>{s.types[order.order_type]}</Small>
-          </View>
-          <Small style={styles.muted}>{s.waiting(minutes)}</Small>
-          <Small style={styles.muted}>{formatRupees(order.total)}</Small>
-        </View>
-      </View>
-      {error ? <Small style={styles.errorText}>{error}</Small> : null}
-      {isReady && canDeliver ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${label} ${order.label}`}
-          onPress={onDeliver}
-          style={styles.deliverBtn}
-        >
-          <Body style={styles.deliverText}>{label}</Body>
-        </Pressable>
-      ) : null}
-    </View>
   );
 }
 
@@ -391,79 +321,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colours.background,
   },
-  page: { gap: spacing.lg },
-  gap: { gap: spacing.sm },
+  page: { gap: spacing.md },
+  top: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+  flex: { flex: 1, minWidth: 0 },
+  newOrder: { width: 160 },
   muted: { color: colours.muted },
-  empty: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xxl },
-  groupToggle: {
+  gap: { gap: spacing.sm },
+  sectionLabel: { color: colours.muted, fontFamily: fonts.bodyExtraBold },
+  strip: { flexDirection: 'row', gap: spacing.sm },
+  tabs: { flexDirection: 'row', gap: spacing.sm },
+  tab: {
     minHeight: MIN_TOUCH_TARGET,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
-  linkText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
-  card: {
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
     borderWidth: 2,
     borderColor: colours.mint,
-    borderRadius: radii.lg,
-    padding: spacing.md,
-    gap: spacing.sm,
+    borderRadius: radii.pill,
     backgroundColor: colours.card,
   },
-  cardReady: { borderColor: colours.success, backgroundColor: colours.mint },
-  cardBody: { gap: spacing.sm },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  tokens: { fontFamily: fonts.headingBold, fontSize: type.xl },
-  status: {
-    borderWidth: 2,
-    borderRadius: radii.pill,
-    paddingHorizontal: spacing.sm,
-    minHeight: 32,
-    justifyContent: 'center',
-  },
-  statusText: { fontFamily: fonts.bodyExtraBold },
-  label: { fontFamily: fonts.bodyExtraBold, fontSize: type.lg },
-  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
-  chip: {
-    minHeight: 28,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
-    borderRadius: radii.pill,
-    backgroundColor: colours.mint,
-  },
-  chipText: { fontFamily: fonts.bodyExtraBold, color: colours.text },
-  errorText: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
-  deliverBtn: {
-    minHeight: 56,
-    borderRadius: radii.md,
-    backgroundColor: colours.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deliverText: { color: colours.card, fontFamily: fonts.headingBold, fontSize: type.lg },
-  // On a phone the bottom tab bar sits at the foot of the screen: lift the message above it.
-  barAbovePhoneNav: { bottom: spacing.lg + 64 },
-  bar: {
-    position: 'absolute',
-    left: spacing.lg,
-    right: spacing.lg,
-    bottom: spacing.lg,
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    borderRadius: radii.md,
-    backgroundColor: colours.text,
-  },
-  barText: { color: colours.card, fontFamily: fonts.bodyExtraBold, flex: 1 },
-  undoBtn: {
-    minHeight: MIN_TOUCH_TARGET,
-    minWidth: MIN_TOUCH_TARGET,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
-  },
-  undoText: { color: colours.mint, fontFamily: fonts.headingBold, fontSize: type.md },
+  tabOn: { backgroundColor: colours.primary, borderColor: colours.primary },
+  tabText: { color: colours.text, fontFamily: fonts.bodyExtraBold },
+  tabTextOn: { color: colours.card, fontFamily: fonts.bodyExtraBold },
+  list: { gap: spacing.sm },
+  grid: { gap: spacing.sm },
+  gridRow: { flexDirection: 'row', gap: spacing.sm },
+  gridCell: { flex: 1, minWidth: 0 },
 });

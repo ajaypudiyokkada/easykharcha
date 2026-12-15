@@ -2,7 +2,7 @@ import { Redirect, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
-import { TablesSection } from '../../src/orders/TablesSection';
+import { FloorSetup } from '../../src/floor/FloorSetup';
 import { ApiError } from '../../src/api/client';
 import type { BusinessSettings } from '../../src/api/business';
 import { useAuth } from '../../src/auth/AuthContext';
@@ -268,7 +268,7 @@ export default function OrdersKitchenSettings() {
             />
           </View>
 
-          <TablesSection businessId={businessId} enabled={savedKitchenOn} />
+          <FloorSetup businessId={businessId} enabled={savedKitchenOn} />
 
           <Small style={styles.muted}>{s.included}</Small>
 

@@ -485,6 +485,7 @@ function OwnerHome() {
     if (running && running.orders.length > 0) {
       salesLines.push({
         text: strings.openOrder.runningHome(running.orders.length, formatRupees(running.total)),
+        onPress: () => router.push('/floor'),
       });
     }
   }
