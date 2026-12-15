@@ -172,6 +172,49 @@ async function main() {
         await page.close();
       }
     }
+    // Sheets and modals are not reachable by URL: open the ones the recent UI work touches and inspect
+    // them the same way. Each step is [page path, what to click (aria-label prefix), name].
+    const sheetSteps = [
+      { name: 'floor-table-sheet', path: '/floor', clicks: ['Table 1,'] },
+      { name: 'floor-cancel-sheet', path: '/floor', clicks: ['Table 1,', 'Cancel or reduce'] },
+      { name: 'order-cancel-sheet', path: `/orders/${orderId}`, clicks: ['Cancel or reduce'] },
+    ];
+    for (const size of SIZES) {
+      for (const step of sheetSteps) {
+        const page = await browser.newPage();
+        await page.setViewport({ width: size.width, height: size.height });
+        await page.evaluateOnNewDocument((a, r) => {
+          localStorage.setItem('easykharcha.access', a);
+          localStorage.setItem('easykharcha.refresh', r);
+        }, access, refresh);
+        await page.goto(`${APP}${step.path}`, { waitUntil: 'networkidle2', timeout: 120_000 }).catch(() => {});
+        await new Promise((r) => setTimeout(r, 2500));
+        let opened = true;
+        for (const label of step.clicks) {
+          const handle = await page.evaluateHandle((prefix) => {
+            const all = [...document.querySelectorAll('[aria-label]')];
+            return all.find((el) => el.getAttribute('aria-label').startsWith(prefix) && el.getBoundingClientRect().width > 0) ?? null;
+          }, label);
+          const el = handle.asElement();
+          if (!el) {
+            opened = false;
+            break;
+          }
+          await el.click();
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+        const issues = [];
+        if (!opened) issues.push('could not open it (control not found)');
+        const info = await inspect(page);
+        await page.screenshot({ path: join(SHOTS, `${step.name}-${size.name}.png`), fullPage: false });
+        if (info.scrollW > info.vw + 1) issues.push(`sideways scroll (${info.scrollW} > ${info.vw})`);
+        if (info.past.length) issues.push(`past the edge: ${info.past.join('; ')}`);
+        if (info.clipped.length) issues.push(`cut text: ${info.clipped.join('; ')}`);
+        console.log(`${issues.length ? 'ISSUE' : 'ok   '} ${size.name}px [sheet] ${step.name}${issues.length ? ' :: ' + issues.join(' | ') : ''}`);
+        if (issues.length) problems.push(`${size.name}px ${step.name}: ${issues.join(' | ')}`);
+        await page.close();
+      }
+    }
   } finally {
     await browser.close();
   }

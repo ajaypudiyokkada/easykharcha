@@ -137,25 +137,32 @@ export function OrderSheet({ title, orders, receivedAt, now, onClose, onChanged 
                   )}`}
                 </Small>
                 {order.items.map((item, i) => (
-                  <View key={i} style={styles.row}>
-                    <Body style={styles.flex}>
-                      {formatSoldQty(item.quantity)} × {item.name}
-                    </Body>
-                    <Small style={styles.muted}>
-                      {item.token_display && item.state
-                        ? `${item.token_display} · ${s.tokenState[item.state]}`
-                        : ''}
-                    </Small>
-                    {canCancel ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`${o.reduceItem} ${item.name}`}
-                        onPress={() => setCancelItem({ order, item })}
-                        style={styles.itemAction}
-                      >
-                        <Small style={styles.linkDanger}>{o.reduceItem}</Small>
-                      </Pressable>
-                    ) : null}
+                  // Two lines, so the name never gets squeezed: the name and amount, then the token
+                  // status with "Cancel or reduce" on the right.
+                  <View key={i} style={styles.itemBlock}>
+                    <View style={styles.row}>
+                      <Body style={styles.flex}>
+                        {formatSoldQty(item.quantity)} × {item.name}
+                      </Body>
+                      <Body style={styles.bold}>{formatRupees(item.amount)}</Body>
+                    </View>
+                    <View style={styles.row}>
+                      <Small style={[styles.muted, styles.flex]}>
+                        {item.token_display && item.state
+                          ? `${item.token_display} · ${s.tokenState[item.state]}`
+                          : ''}
+                      </Small>
+                      {canCancel ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${o.reduceItem} ${item.name}`}
+                          onPress={() => setCancelItem({ order, item })}
+                          style={styles.itemAction}
+                        >
+                          <Small style={styles.linkDanger}>{o.reduceItem}</Small>
+                        </Pressable>
+                      ) : null}
+                    </View>
                   </View>
                 ))}
                 <View style={styles.buttons}>
@@ -239,6 +246,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   buttons: { gap: spacing.sm, marginTop: spacing.sm },
+  itemBlock: { gap: 0 },
   itemAction: { minHeight: 44, justifyContent: 'center' },
   linkDanger: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
 });
