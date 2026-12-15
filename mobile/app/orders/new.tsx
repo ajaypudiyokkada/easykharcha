@@ -191,7 +191,8 @@ export default function NewOrder() {
     loadOrderPrefs(business.id).then((loaded) => {
       setPrefs(loaded);
       // A free table tapped on the Floor starts a dine-in order for that table.
-      setOrderType(presetTable !== null ? 'dine_in' : loaded.type);
+      // An existing order keeps its own type (set when it loads), never the last New order choice.
+      if (existingOrderId === null) setOrderType(presetTable !== null ? 'dine_in' : loaded.type);
       if (presetTable !== null) setTableId(presetTable);
     });
   }, [business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -210,7 +211,10 @@ export default function NewOrder() {
     authedFetch<OpenOrderDetail>(`/businesses/${business.id}/orders/${existingOrderId}/`)
       .then((detail) => {
         setOpenOrder(detail);
+        setOrderType(detail.order_type);
         if (!settleMode) return;
+        // A takeaway or delivery order was opened with a name: it is the customer's name on the bill.
+        if (detail.order_type !== 'dine_in' && detail.label) setName(detail.label);
         const merged = new Map<string, InvoiceLineDraft>();
         for (const item of detail.items) {
           if (item.status !== 'active') continue;

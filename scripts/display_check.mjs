@@ -138,6 +138,7 @@ async function main() {
     ['kitchen', '/kitchen'],
     ['order', `/orders/${orderId}`],
     ['order-new', '/orders/new'],
+    ['take-payment', `/orders/new?orderId=${orderId}&settle=1`],
     ['count', '/count'],
     ['settings', '/settings'],
     ['settings-floor', '/settings/floor'],

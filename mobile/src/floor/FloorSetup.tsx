@@ -304,6 +304,60 @@ function Link({ label, onPress }: { label: string; onPress: () => void }) {
   );
 }
 
+const SEAT_CHOICES = ['2', '4', '6', '8', '10'];
+
+/** Seats as choice chips (2 / 4 / 6 / 8 / 10) plus "Other" with a number box. A value that is not
+ * one of the chips (an older table with 12 seats, say) opens on "Other". Tapping the chosen chip
+ * again clears it, since seats are optional. */
+function SeatsPicker({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+  const [otherOpen, setOtherOpen] = useState(value !== '' && !SEAT_CHOICES.includes(value));
+  const other = otherOpen || (value !== '' && !SEAT_CHOICES.includes(value));
+  return (
+    <View style={styles.gap}>
+      <Small style={styles.muted}>{s.seats}</Small>
+      <View style={styles.chips}>
+        {SEAT_CHOICES.map((choice) => {
+          const on = !other && value === choice;
+          return (
+            <Pressable
+              key={choice}
+              accessibilityRole="button"
+              accessibilityLabel={s.seatsText(Number(choice))}
+              accessibilityState={{ selected: on }}
+              onPress={() => {
+                setOtherOpen(false);
+                onChange(on ? '' : choice);
+              }}
+              style={[styles.chip, on ? styles.chipOn : null]}
+            >
+              <Small style={styles.chipText}>{choice}</Small>
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: other }}
+          onPress={() => {
+            setOtherOpen(true);
+            if (SEAT_CHOICES.includes(value)) onChange('');
+          }}
+          style={[styles.chip, other ? styles.chipOn : null]}
+        >
+          <Small style={styles.chipText}>{s.seatsOther}</Small>
+        </Pressable>
+      </View>
+      {other ? (
+        <TextField
+          label={s.seatsOtherLabel}
+          value={value}
+          onChangeText={(t) => onChange(t.replace(/[^0-9]/g, '').slice(0, 2))}
+          keyboardType="number-pad"
+        />
+      ) : null}
+    </View>
+  );
+}
+
 /** "Add several tables" for one area: a name pattern, a from-to range and seats. They fill the next
  * free cells of that area. */
 function SeveralSheet({
@@ -365,12 +419,7 @@ function SeveralSheet({
           onChangeText={(t) => setLast(t.replace(/[^0-9]/g, '').slice(0, 3))}
           keyboardType="number-pad"
         />
-        <TextField
-          label={s.seats}
-          value={seats}
-          onChangeText={(t) => setSeats(t.replace(/[^0-9]/g, '').slice(0, 2))}
-          keyboardType="number-pad"
-        />
+        <SeatsPicker key={area?.id ?? 0} value={seats} onChange={setSeats} />
         {valid ? (
           <Small style={styles.muted}>{s.preview(`${prefix}${from}`, `${prefix}${to}`)}</Small>
         ) : null}
@@ -512,11 +561,10 @@ function TableSheet({
     >
       <View style={styles.gap}>
         <TextField label={s.tableName} value={name} onChangeText={setName} maxLength={30} />
-        <TextField
-          label={s.seats}
+        <SeatsPicker
+          key={editing?.kind === 'edit' ? `t${editing.table.id}` : 'new'}
           value={seats}
-          onChangeText={(text) => setSeats(text.replace(/[^0-9]/g, '').slice(0, 2))}
-          keyboardType="number-pad"
+          onChange={setSeats}
         />
         <Small style={styles.muted}>{s.shape}</Small>
         <View style={styles.chips}>
