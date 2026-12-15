@@ -105,6 +105,9 @@ export type InvoiceSettings = {
   /** Read-only here; changed in Orders & Kitchen settings. */
   kitchen_tokens_enabled?: boolean;
   show_token_on_bill?: boolean;
+  /** Open orders: the switch, and how a new order starts (prepaid, open or ask). */
+  open_orders_enabled?: boolean;
+  default_order_mode?: 'prepaid' | 'open' | 'ask';
   /** Step F3: print sizes (changed in Settings, Printing). */
   kitchen_slip_size?: '58' | '80';
   bill_print_size?: '58' | '80' | 'a5' | 'a4';

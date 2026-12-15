@@ -5,7 +5,7 @@ import { colours, fonts, radii, spacing, type } from '../theme/tokens';
 import { CONTROL_HEIGHT } from './constants';
 import { Body } from './Text';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'link';
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'link';
 
 type Props = {
   label: string;
@@ -108,11 +108,13 @@ const styles = StyleSheet.create({
 const variantStyles = StyleSheet.create({
   primary: { backgroundColor: colours.primary },
   secondary: { backgroundColor: colours.card, borderColor: colours.secondary },
+  outline: { backgroundColor: colours.card, borderColor: colours.primary },
   link: { backgroundColor: 'transparent' },
 });
 
 const textStyles = StyleSheet.create({
   primary: { color: colours.card },
   secondary: { color: colours.text },
+  outline: { color: colours.text },
   link: { color: colours.primary },
 });

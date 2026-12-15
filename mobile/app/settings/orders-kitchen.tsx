@@ -58,6 +58,8 @@ export default function OrdersKitchenSettings() {
   // What the server has saved: the tables calls work only once Kitchen tokens is saved on.
   const [savedKitchenOn, setSavedKitchenOn] = useState(false);
   const [billToken, setBillToken] = useState(true);
+  const [openOrders, setOpenOrders] = useState(false);
+  const [orderMode, setOrderMode] = useState<'prepaid' | 'open' | 'ask'>('prepaid');
   const [amber, setAmber] = useState('');
   const [red, setRed] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -69,6 +71,8 @@ export default function OrdersKitchenSettings() {
     setKitchenOn(row.kitchen_tokens_enabled);
     setSavedKitchenOn(row.kitchen_tokens_enabled);
     setBillToken(row.show_token_on_bill);
+    setOpenOrders(row.open_orders_enabled);
+    setOrderMode(row.default_order_mode);
     setAmber(String(row.wait_amber_minutes));
     setRed(String(row.wait_red_minutes));
   }
@@ -129,6 +133,9 @@ export default function OrdersKitchenSettings() {
         body: {
           kitchen_tokens_enabled: kitchenOn,
           show_token_on_bill: billToken,
+          open_orders_enabled: openOrders,
+          // Pay later needs the switch; without it every order starts prepaid.
+          default_order_mode: openOrders ? orderMode : 'prepaid',
           wait_amber_minutes: parseMinutes(amber),
           wait_red_minutes: parseMinutes(red),
         },
@@ -184,31 +191,39 @@ export default function OrdersKitchenSettings() {
           {dependent ? <Small style={styles.muted}>{s.dependsNote}</Small> : null}
 
           <Toggle
-            value={false}
-            onChange={() => {}}
+            value={openOrders}
+            onChange={(value) => {
+              setOpenOrders(value);
+              if (!value) setOrderMode('prepaid');
+              edited();
+            }}
             title={s.openOrdersTitle}
             helpText={s.openOrdersHelp}
-            disabled
+            disabled={dependent}
           />
-          <Small style={styles.muted}>{s.prepaidNote}</Small>
 
           <View style={[styles.group, dependent ? styles.dimmed : null]}>
             <Body style={styles.groupTitle}>{s.modeHeading}</Body>
             {(['prepaid', 'open', 'ask'] as const).map((mode) => {
-              // Only Prepaid exists today; the other two are shown but cannot be picked yet.
-              const available = mode === 'prepaid';
+              // Pay later and Ask every time need the Open orders switch.
+              const available = mode === 'prepaid' || openOrders;
+              const selected = (openOrders ? orderMode : 'prepaid') === mode;
               return (
-                <View
+                <Pressable
                   key={mode}
-                  accessible
                   accessibilityRole="radio"
                   accessibilityLabel={s.modes[mode]}
-                  accessibilityState={{ selected: available, disabled: !available }}
-                  style={[styles.modeRow, available ? styles.modeOn : styles.modeOff]}
+                  accessibilityState={{ selected, disabled: !available }}
+                  disabled={!available}
+                  onPress={() => {
+                    setOrderMode(mode);
+                    edited();
+                  }}
+                  style={[styles.modeRow, selected ? styles.modeOn : styles.modeOff]}
                 >
-                  <Body style={available ? styles.modeLabelOn : styles.muted}>{s.modes[mode]}</Body>
-                  {available ? null : <Small style={styles.muted}>{s.modeComingSoon}</Small>}
-                </View>
+                  <Body style={selected ? styles.modeLabelOn : styles.muted}>{s.modes[mode]}</Body>
+                  {available ? null : <Small style={styles.muted}>{s.modeNeedsOpen}</Small>}
+                </Pressable>
               );
             })}
           </View>

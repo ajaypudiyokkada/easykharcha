@@ -16,3 +16,12 @@ class OrderRuleError(APIException):
     status_code = 400
     default_detail = "This can't be done."
     default_code = "ORDER_RULE"
+
+
+class TokensStillOpen(APIException):
+    """409: a kitchen token on this order is not done yet. The app asks "Bill anyway?" and sends the
+    request again with confirm_open_tokens."""
+
+    status_code = 409
+    default_detail = "A token is still in the kitchen. Bill anyway?"
+    default_code = "TOKENS_OPEN"

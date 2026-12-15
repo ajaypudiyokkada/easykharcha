@@ -39,6 +39,8 @@ def serialize_team_member(access: Access) -> dict:
         "role": access.role,
         # Owner and Manager always have the Kitchen board; the flag is what Head chef/Helper need.
         "can_use_kitchen": access.can_use_kitchen,
+        # Open orders: may cancel sent items and bill and take payment (Owner and Manager always can).
+        "can_take_payment": access.can_take_payment,
         "last_login_at": access.user.last_login.isoformat() if access.user.last_login else None,
         "added_at": access.created_at.isoformat(),
     }
@@ -213,6 +215,21 @@ class TeamMemberDetailView(APIView):
                 business=business,
                 access_id=access.id,
                 can_use_kitchen=flag,
+            )
+            return Response(serialize_team_member(access))
+
+        if "can_take_payment" in request.data and "role" not in request.data:
+            flag = request.data["can_take_payment"]
+            if not isinstance(flag, bool):
+                raise ValidationError({"can_take_payment": "Choose on or off."})
+            access.can_take_payment = flag
+            access.save(update_fields=["can_take_payment"])
+            log_action(
+                user=request.user,
+                action="team.take_payment_access",
+                business=business,
+                access_id=access.id,
+                can_take_payment=flag,
             )
             return Response(serialize_team_member(access))
 

@@ -7,6 +7,8 @@ import { useKitchenOn } from '../src/invoices/useKitchenOn';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
 import { formatDate, formatDateTime, formatRupees, formatSoldQty } from '../src/format';
+import { RunningOrdersList } from '../src/orders/RunningOrdersList';
+import { useRunningOrders } from '../src/orders/useRunningOrders';
 import { OrderCard } from '../src/sales/OrderCard';
 import { strings } from '../src/strings';
 import { colours, fonts, radii, spacing } from '../src/theme/tokens';
@@ -49,6 +51,7 @@ export default function Sales() {
   const params = useLocalSearchParams<{ saved?: string; date?: string }>();
   const { status, user, businesses, authedFetch } = useAuth();
   const kitchenOn = useKitchenOn();
+  const running = useRunningOrders(kitchenOn);
   const business = businesses[0];
   const permissions = business?.permissions ?? [];
   const timezone = business?.timezone ?? 'Asia/Kolkata';
@@ -214,6 +217,14 @@ export default function Sales() {
               <Heading level={3}>{formatRupees(data.summary.tips_total ?? '0')}</Heading>
             </Card>
           </View>
+        ) : null}
+
+        {running ? (
+          <RunningOrdersList
+            data={running}
+            canAdd={can(permissions, 'orders.open')}
+            canBill={can(permissions, 'orders.settle')}
+          />
         ) : null}
 
         <View style={styles.dateSwitcher}>

@@ -2,6 +2,7 @@ from datetime import date
 
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -11,7 +12,7 @@ from audit.log import jsonable, log_action
 from businesses.access import owner_access_or_403
 from businesses.gst import resolve_gst_rate
 from businesses.models import Business
-from businesses.permissions import require_permission
+from businesses.permissions import access_or_403, permissions_for, require_permission
 from businesses.plans import plan_def
 from sales.service import business_today
 
@@ -125,7 +126,9 @@ class InvoiceSettingsView(APIView):
 
     def get(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
-        require_permission(business, request.user, "sales.create")
+        access = access_or_403(business, request.user)
+        if not {"sales.create", "orders.open"} & permissions_for(access):
+            raise PermissionDenied()
         return Response(self._data(business.settings))
 
     def patch(self, request, business_id):
@@ -169,6 +172,9 @@ class InvoiceSettingsView(APIView):
             row.kitchen_tokens_enabled and plan_def(row.business).kitchen
         )
         data["show_token_on_bill"] = row.show_token_on_bill
+        # New order reads how an order starts: Prepaid, Open order or Ask every time.
+        data["open_orders_enabled"] = row.open_orders_enabled
+        data["default_order_mode"] = row.default_order_mode
         return data
 
 

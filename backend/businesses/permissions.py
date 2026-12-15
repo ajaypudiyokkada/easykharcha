@@ -50,6 +50,9 @@ ALL_PERMISSIONS: frozenset[str] = frozenset(
         "kitchen.use",
         "floor.view",
         "orders.deliver",
+        "orders.open",
+        "orders.cancel",
+        "orders.settle",
     }
 )
 
@@ -77,6 +80,9 @@ _LOWER_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "kitchen.use",
             "floor.view",
             "orders.deliver",
+            "orders.open",
+            "orders.cancel",
+            "orders.settle",
         }
     ),
     AccessRole.HEAD_CHEF: frozenset(
@@ -97,7 +103,7 @@ _LOWER_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
     ),
     # Service staff: front of house. Sees the Floor and marks orders delivered. No billing (no
     # sales.create), no stock, no settings. kitchen.use only through the per-person flag.
-    AccessRole.SERVICE: frozenset({"floor.view", "orders.deliver"}),
+    AccessRole.SERVICE: frozenset({"floor.view", "orders.deliver", "orders.open"}),
 }
 
 for _role, _perms in _LOWER_ROLE_PERMISSIONS.items():
@@ -122,6 +128,8 @@ def permissions_for(access: Access | None) -> frozenset[str]:
         perms = perms | {"floor.view", "orders.deliver"}
     if access.can_use_kitchen:
         perms = perms | {KITCHEN_PERMISSION}
+    if access.can_take_payment:
+        perms = perms | {"orders.cancel", "orders.settle"}
     return perms
 
 

@@ -38,7 +38,11 @@ def next_token_number(business: Business, now: datetime | None = None) -> tuple[
 
 
 def create_token_for_order(
-    order: Order, items: list[OrderItem], created_by, is_addon: bool = False
+    order: Order,
+    items: list[OrderItem],
+    created_by,
+    is_addon: bool = False,
+    idempotency_key: str | None = None,
 ) -> Token:
     """Sends `items` (active, not yet on a token, all on this open order) to the kitchen as one new
     token. Everything happens in one transaction (nests inside the caller's)."""
@@ -67,6 +71,7 @@ def create_token_for_order(
             business_day=day,
             is_addon=is_addon,
             created_by=created_by,
+            idempotency_key=idempotency_key,
         )
         OrderItem.objects.filter(id__in=wanted).update(token=token)
     return token

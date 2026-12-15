@@ -133,6 +133,22 @@ export default function KitchenBoardScreen() {
     }
   }, [authedFetch, businessId, board]);
 
+  async function dismissCancelled(id: number) {
+    const bid = businessId;
+    if (!bid) return;
+    // Gone at once; the next refresh confirms it.
+    setBoard((current) =>
+      current
+        ? { ...current, notices: (current.notices ?? []).filter((n) => n.id !== id) }
+        : current,
+    );
+    try {
+      await authedFetch(`/businesses/${bid}/kitchen/notices/${id}/dismiss/`, { method: 'POST' });
+    } catch {
+      void load();
+    }
+  }
+
   const loadRef = useRef(load);
   loadRef.current = load;
 
@@ -268,6 +284,18 @@ export default function KitchenBoardScreen() {
             </View>
           ) : null}
 
+          {(board?.notices ?? []).map((notice) => (
+            <View key={notice.id} style={styles.noticeRow} accessibilityLiveRegion="polite">
+              <Icon name="warning" size={20} colour={colours.danger} />
+              <Body style={styles.noticeText}>{notice.text}</Body>
+              <Button
+                label={strings.openOrder.dismissNotice}
+                variant="secondary"
+                onPress={() => void dismissCancelled(notice.id)}
+              />
+            </View>
+          ))}
+
           {board && tokens.length === 0 ? (
             <View style={styles.empty}>
               <Icon name="kitchen" size={40} colour={colours.primary} />
@@ -393,6 +421,17 @@ function TokenCard({
 }
 
 const styles = StyleSheet.create({
+  noticeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderWidth: 2,
+    borderColor: colours.danger,
+    borderRadius: radii.md,
+    backgroundColor: colours.card,
+  },
+  noticeText: { flex: 1, minWidth: 0, fontFamily: fonts.bodyExtraBold },
   loading: {
     flex: 1,
     alignItems: 'center',

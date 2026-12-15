@@ -78,10 +78,19 @@ class Order(models.Model):
         related_name="orders_closed",
     )
     cancel_reason = models.CharField(max_length=200, blank=True, default="")
+    # Open orders: a retry of the same "Send to kitchen" tap never makes a second order.
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
         ordering = ("-opened_at", "-id")
         indexes = [models.Index(fields=["business", "status", "-opened_at"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "idempotency_key"],
+                condition=models.Q(idempotency_key__isnull=False),
+                name="unique_order_idempotency_key",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"Order {self.id} ({self.status})"
@@ -130,13 +139,20 @@ class Token(models.Model):
         blank=True,
         related_name="tokens_delivered",
     )
+    # Add-on tokens: a retry of the same "Send to kitchen" tap never makes a second token.
+    idempotency_key = models.CharField(max_length=64, null=True, blank=True)
 
     class Meta:
         ordering = ("created_at", "id")
         constraints = [
             models.UniqueConstraint(
                 fields=["business", "business_day", "number"], name="unique_token_number_per_day"
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["business", "idempotency_key"],
+                condition=models.Q(idempotency_key__isnull=False),
+                name="unique_token_idempotency_key",
+            ),
         ]
         indexes = [models.Index(fields=["business", "status"])]
 
@@ -190,6 +206,36 @@ class OrderItem(models.Model):
     )
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.CharField(max_length=200, blank=True, default="")
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="order_items_cancelled",
+    )
 
     class Meta:
         ordering = ("id",)
+
+
+class KitchenNotice(models.Model):
+    """A short "Cancelled: 1 x Paneer tikka (T-012)" line on the Kitchen board that a cook can dismiss.
+    Only raised while the token is still being cooked; the cancelled item itself is kept on the order
+    with its reason, who and when."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="kitchen_notices")
+    token = models.ForeignKey(Token, on_delete=models.CASCADE, related_name="notices")
+    text = models.CharField(max_length=200)
+    created_at = models.DateTimeField(auto_now_add=True)
+    dismissed_at = models.DateTimeField(null=True, blank=True)
+    dismissed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="kitchen_notices_dismissed",
+    )
+
+    class Meta:
+        ordering = ("created_at", "id")
+        indexes = [models.Index(fields=["business", "dismissed_at"])]

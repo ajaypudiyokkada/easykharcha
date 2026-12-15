@@ -536,7 +536,7 @@ class SellItemListView(APIView):
         access = access_or_403(business, request.user)
         permissions = permissions_for(access)
         can_manage = "sellitems.manage" in permissions
-        can_record_sales = "sales.view" in permissions or "sales.create" in permissions
+        can_record_sales = bool({"sales.view", "sales.create", "orders.open"} & permissions)
         if not (can_manage or can_record_sales):
             raise PermissionDenied()
 

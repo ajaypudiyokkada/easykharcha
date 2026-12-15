@@ -111,7 +111,10 @@ export default function MemberDetail() {
     setMembers((current) => current?.map((row) => (row.id === updated.id ? updated : row)) ?? null);
   }
 
-  async function saveKitchen(value: boolean) {
+  async function saveKitchen(
+    value: boolean,
+    field: 'can_use_kitchen' | 'can_take_payment' = 'can_use_kitchen',
+  ) {
     if (!business || !member) return;
     setKitchenSaving(true);
     setKitchenSaved(false);
@@ -119,7 +122,7 @@ export default function MemberDetail() {
     try {
       const updated = await authedFetch<TeamMember>(
         `/businesses/${business.id}/team/${member.id}/`,
-        { method: 'PATCH', body: { can_use_kitchen: value } },
+        { method: 'PATCH', body: { [field]: value } },
       );
       updateMember(updated);
       setKitchenSaved(true);
@@ -199,6 +202,15 @@ export default function MemberDetail() {
                         helpText={s.kitchenHelp}
                         disabled={kitchenSaving}
                       />
+                      {member.role === 'service' ? (
+                        <Toggle
+                          value={member.can_take_payment === true}
+                          onChange={(value) => saveKitchen(value, 'can_take_payment')}
+                          title={strings.openOrder.canTakePaymentTitle}
+                          helpText={strings.openOrder.canTakePaymentHelp}
+                          disabled={kitchenSaving}
+                        />
+                      ) : null}
                       {kitchenError ? <Banner kind="error">{kitchenError}</Banner> : null}
                       {kitchenSaved && member.can_use_kitchen ? (
                         <Small style={styles.meta}>{s.kitchenSaved(member.name)}</Small>
