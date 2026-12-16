@@ -219,6 +219,9 @@ export default function OrdersKitchenSettings() {
                 >
                   <Body style={selected ? styles.modeLabelOn : styles.muted}>{s.modes[mode]}</Body>
                   {available ? null : <Small style={styles.muted}>{s.modeNeedsOpen}</Small>}
+                  {available && mode === 'ask' ? (
+                    <Small style={styles.muted}>{s.modeAskHelp}</Small>
+                  ) : null}
                 </Pressable>
               );
             })}

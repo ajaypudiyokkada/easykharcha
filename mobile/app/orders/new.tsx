@@ -1,5 +1,5 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -157,7 +157,6 @@ export default function NewOrder() {
   const [splitTotal, setSplitTotal] = useState(0);
   const [splitErrors, setSplitErrors] = useState<SplitErrors>({ lines: {} });
   const [stage, setStage] = useState<Stage>({ kind: 'form' });
-  const [chosenFlow, setChosenFlow] = useState<'prepaid' | 'open' | null>(null);
   const [openOrder, setOpenOrder] = useState<OpenOrderDetail | null>(null);
   const [tokenWarn, setTokenWarn] = useState<string | null>(null);
   const settleStarted = useRef(false);
@@ -312,14 +311,12 @@ export default function NewOrder() {
     ? 'prepaid'
     : addonMode
       ? 'open'
-      : (chosenFlow ?? (presetTable !== null && openAllowed ? 'open' : derivedFlow));
-  const needsChoice =
-    !settleMode &&
-    !addonMode &&
-    presetTable === null &&
-    askMode &&
-    chosenFlow === null &&
-    !!settings;
+      : presetTable !== null && openAllowed && !askMode
+        ? 'open'
+        : derivedFlow;
+  // "Ask every time": no question up front. The order screen ends with both buttons and the cashier
+  // picks pay now or pay later there.
+  const bothMode = askMode && !settleMode && !addonMode;
   const amounts = lines.map((line) => lineAmount(line) ?? 0);
   const gst = useMemo(
     () =>
@@ -700,7 +697,6 @@ export default function NewOrder() {
   }
 
   function startAnother() {
-    setChosenFlow(null);
     setLines([]);
     setTapHistory([]);
     setLabel('');
@@ -717,35 +713,6 @@ export default function NewOrder() {
     refusedSig.current = null;
     setKey(newIdempotencyKey());
     setStage({ kind: 'form' });
-  }
-
-  if (needsChoice) {
-    return (
-      <Screen>
-        <View style={styles.page}>
-          <Header title={s.title} onBack={() => router.replace(hubPath as never)} />
-          <Heading level={2}>{o.chooseTitle}</Heading>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={o.payNow}
-            onPress={() => setChosenFlow('prepaid')}
-            style={styles.choiceBtn}
-          >
-            <Body style={styles.bold}>{o.payNow}</Body>
-            <Small style={styles.muted}>{o.payNowHint}</Small>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={o.payLater}
-            onPress={() => setChosenFlow('open')}
-            style={styles.choiceBtn}
-          >
-            <Body style={styles.bold}>{o.payLater}</Body>
-            <Small style={styles.muted}>{o.payLaterHint}</Small>
-          </Pressable>
-        </View>
-      </Screen>
-    );
   }
 
   if (stage.kind === 'sent') {
@@ -1031,9 +998,51 @@ export default function NewOrder() {
 
   // Pay now takes payment first; an open order is sent to the kitchen and billed later.
   const sendMode = flow === 'open';
-  const primaryLabel = sendMode ? (saving ? o.sending : o.sendToKitchen) : s.takePayment;
+  const sendLabel = saving ? o.sending : o.sendToKitchen;
+  const primaryLabel = sendMode ? sendLabel : s.takePayment;
   const primaryAction = sendMode ? sendToKitchen : takePayment;
   const primaryDisabled = lines.length === 0 || saving;
+  // With both choices open, a table order leads with Send to kitchen and a counter order with Take
+  // payment. The two buttons show once there is an item.
+  const showBoth = bothMode && lines.length > 0;
+  const sendFirst = tableMode;
+  const actionButtons = (afterPress?: () => void) => {
+    const press = (fn: () => void) => () => {
+      afterPress?.();
+      fn();
+    };
+    if (!showBoth) {
+      return (
+        <Button
+          label={bothMode ? s.takePayment : primaryLabel}
+          variant="primary"
+          onPress={press(bothMode ? takePayment : primaryAction)}
+          disabled={primaryDisabled}
+        />
+      );
+    }
+    const send = (
+      <View key="send" style={styles.actionCell}>
+        <Button
+          label={sendLabel}
+          variant={sendFirst ? 'primary' : 'outline'}
+          onPress={press(sendToKitchen)}
+          disabled={saving}
+        />
+      </View>
+    );
+    const pay = (
+      <View key="pay" style={styles.actionCell}>
+        <Button
+          label={s.takePayment}
+          variant={sendFirst ? 'outline' : 'primary'}
+          onPress={press(takePayment)}
+          disabled={saving}
+        />
+      </View>
+    );
+    return <View style={styles.actionRow}>{sendFirst ? [send, pay] : [pay, send]}</View>;
+  };
 
   // Order type and table (or name): inline on wide screens, in a small sheet on a phone.
   const setupBlock = (
@@ -1162,13 +1171,10 @@ export default function NewOrder() {
       {orderLinesBlock}
       <Button label={inv.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
       {totalsBlock}
-      <Small style={styles.muted}>{sendMode ? o.openLine : s.prepaidLine}</Small>
-      <Button
-        label={primaryLabel}
-        variant="primary"
-        onPress={primaryAction}
-        disabled={primaryDisabled}
-      />
+      {bothMode ? null : (
+        <Small style={styles.muted}>{sendMode ? o.openLine : s.prepaidLine}</Small>
+      )}
+      {actionButtons()}
       <Button label={s.cancel} variant="secondary" onPress={cancel} />
     </>
   );
@@ -1197,10 +1203,9 @@ export default function NewOrder() {
                   ? strings.order.tap.noneYet
                   : `${strings.order.tap.items(itemCount)} · ${formatPaise(totals.total)}`
               }
-              label={primaryLabel}
-              disabled={primaryDisabled}
+              actions={actionButtons()}
+              stacked={showBoth}
               onOpen={() => setOrderOpen(true)}
-              onPay={primaryAction}
             />
           </>
         )
@@ -1208,10 +1213,14 @@ export default function NewOrder() {
     >
       <View style={styles.page}>
         <Header title={addonMode ? o.addItemsTitle(effectiveLabel) : s.title} onBack={cancel} />
-        {wide ? <Small style={styles.muted}>{sendMode ? o.subtitle : s.subtitle}</Small> : null}
+        {wide ? (
+          <Small style={styles.muted}>
+            {bothMode ? o.askSubtitle : sendMode ? o.subtitle : s.subtitle}
+          </Small>
+        ) : null}
         {itemsFailed ? <Banner kind="error">{inv.errors.loadItems}</Banner> : null}
-        {sendMode && refusal ? <Banner kind="error">{refusal}</Banner> : null}
-        {sendMode && failedText ? <Banner kind="error">{failedText}</Banner> : null}
+        {(sendMode || bothMode) && refusal ? <Banner kind="error">{refusal}</Banner> : null}
+        {(sendMode || bothMode) && failedText ? <Banner kind="error">{failedText}</Banner> : null}
         {!canTakePay && settings && !openAllowed ? (
           <Banner kind="warning">{o.offNote}</Banner>
         ) : null}
@@ -1275,15 +1284,7 @@ export default function NewOrder() {
         <View style={styles.gap}>
           {orderLinesBlock}
           {totalsBlock}
-          <Button
-            label={primaryLabel}
-            variant="primary"
-            onPress={() => {
-              setOrderOpen(false);
-              primaryAction();
-            }}
-            disabled={primaryDisabled}
-          />
+          {actionButtons(() => setOrderOpen(false))}
         </View>
       </Sheet>
 
@@ -1335,20 +1336,24 @@ export default function NewOrder() {
 /** Phone only: always visible at the bottom. The left part opens the order; the button takes payment. */
 function OrderBar({
   summary,
-  label,
-  disabled,
+  actions,
+  stacked,
   onOpen,
-  onPay,
 }: {
   summary: string;
-  label: string;
-  disabled: boolean;
+  actions: ReactNode;
+  stacked: boolean;
   onOpen: () => void;
-  onPay: () => void;
 }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.stickyBar, { paddingBottom: spacing.sm + insets.bottom }]}>
+    <View
+      style={[
+        styles.stickyBar,
+        stacked ? styles.stickyStacked : null,
+        { paddingBottom: spacing.sm + insets.bottom },
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={summary}
@@ -1360,9 +1365,7 @@ function OrderBar({
         </Body>
         <Icon name="chevronDown" size={20} colour={colours.muted} />
       </Pressable>
-      <View style={styles.stickyButton}>
-        <Button label={label} variant="primary" onPress={onPay} disabled={disabled} />
-      </View>
+      <View style={stacked ? styles.stickyButtonFull : styles.stickyButton}>{actions}</View>
     </View>
   );
 }
@@ -1512,16 +1515,6 @@ const styles = StyleSheet.create({
     backgroundColor: colours.background,
   },
   page: { gap: spacing.md },
-  choiceBtn: {
-    minHeight: 88,
-    justifyContent: 'center',
-    gap: spacing.xs,
-    padding: spacing.lg,
-    borderWidth: 2,
-    borderColor: colours.mint,
-    borderRadius: radii.md,
-    backgroundColor: colours.card,
-  },
   panels: { flex: 1, flexDirection: 'row', gap: spacing.lg, minHeight: 0 },
   panelContent: { gap: spacing.md, paddingBottom: spacing.md },
   side: { minHeight: 0, gap: spacing.md },
@@ -1556,6 +1549,10 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   stickyButton: { flexShrink: 0 },
+  stickyStacked: { flexDirection: 'column', alignItems: 'stretch' },
+  stickyButtonFull: { alignSelf: 'stretch' },
+  actionRow: { flexDirection: 'row', gap: spacing.sm },
+  actionCell: { flex: 1, minWidth: 0 },
   wideForm: { flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start' },
   wideItems: { flex: 1, minWidth: 0 },
   widePanel: { gap: spacing.md },

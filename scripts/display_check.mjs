@@ -90,7 +90,16 @@ async function inspect(page) {
       const style = getComputedStyle(el);
       if (style.visibility === 'hidden' || style.display === 'none') continue;
       const text = (el.innerText || '').trim().slice(0, 40);
-      if (r.right > vw + 1 && out.past.length < 6) out.past.push(`${text || el.tagName} (right ${Math.round(r.right)})`);
+      // A chip row meant to scroll sideways (LAYOUT.md) may run past the edge inside its own scroller.
+      let inScroller = false;
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+        const ox = getComputedStyle(p).overflowX;
+        if ((ox === 'auto' || ox === 'scroll') && p.scrollWidth > p.clientWidth + 1) {
+          inScroller = true;
+          break;
+        }
+      }
+      if (!inScroller && r.right > vw + 1 && out.past.length < 6) out.past.push(`${text || el.tagName} (right ${Math.round(r.right)})`);
       const scrollable = ['hidden', 'clip'].includes(style.overflowX);
       if (scrollable && el.scrollWidth > el.clientWidth + 1 && text && out.clipped.length < 6) {
         out.clipped.push(`${text} (${el.scrollWidth}>${el.clientWidth})`);
@@ -195,6 +204,19 @@ async function main() {
       { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
       { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
       { name: 'order-cancel-sheet', path: `/orders/${orderId}`, clicks: ['Cancel or reduce'] },
+      // The order screen with items (a leading "?" skips a click when the control isn't there).
+      { name: 'order-table-1item', path: '/orders/new', clicks: ['Add Butter naan'] },
+      { name: 'order-table-long', path: '/orders/new', clicks: Array(60).fill('Add Butter naan') },
+      {
+        name: 'order-counter-1item',
+        path: '/orders/new',
+        clicks: ['?Order type and table', 'Takeaway', '?Done', 'Add Butter naan'],
+      },
+      {
+        name: 'order-counter-long',
+        path: '/orders/new',
+        clicks: ['?Order type and table', 'Takeaway', '?Done', ...Array(60).fill('Add Butter naan')],
+      },
     ];
     for (const size of SIZES) {
       for (const step of sheetSteps) {
@@ -207,7 +229,9 @@ async function main() {
         await page.goto(`${APP}${step.path}`, { waitUntil: 'networkidle2', timeout: 120_000 }).catch(() => {});
         await new Promise((r) => setTimeout(r, 2500));
         let opened = true;
-        for (const label of step.clicks) {
+        for (const rawLabel of step.clicks) {
+          const optional = rawLabel.startsWith('?');
+          const label = optional ? rawLabel.slice(1) : rawLabel;
           const handle = await page.evaluateHandle((prefix) => {
             const visible = (el) => el.getBoundingClientRect().width > 0;
             const byLabel = [...document.querySelectorAll('[aria-label]')].find(
@@ -223,11 +247,12 @@ async function main() {
           }, label);
           const el = handle.asElement();
           if (!el) {
+            if (optional) continue;
             opened = false;
             break;
           }
           await el.click();
-          await new Promise((r) => setTimeout(r, 1200));
+          await new Promise((r) => setTimeout(r, step.clicks.length > 10 ? 150 : 1200));
         }
         const issues = [];
         if (!opened) issues.push('could not open it (control not found)');
