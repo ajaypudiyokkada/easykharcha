@@ -76,6 +76,8 @@ export type EkSetupResult = {
 export type EkSetupRun = {
   id: number;
   status: EkSetupRunStatus;
+  /** Which part a running job is in; empty until it starts. */
+  stage?: 'reading' | 'best_sellers' | 'recipes' | 'ingredients' | '';
   error_code?: string;
 } & Partial<EkSetupResult>;
 

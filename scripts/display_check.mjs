@@ -108,6 +108,9 @@ async function main() {
   const seeded = seedOut.match(/SEED OK (\d+) (\d+)/);
   if (!seeded) throw new Error(`seed failed:\n${seedOut}`);
   const orderId = seeded[2];
+  const scans = seedOut.match(/SCANS (\d+) (\d+)/);
+  const reviewScan = scans?.[1];
+  const ekScan = scans?.[2];
 
   start(PYTHON, ['manage.py', 'runserver', '127.0.0.1:8000', '--noreload'], { cwd: BACKEND_DIR, env: ENV });
   await waitFor(`${API}/health/`, 'backend');
@@ -146,6 +149,10 @@ async function main() {
     ['order-new', '/orders/new'],
     ['take-payment', `/orders/new?orderId=${orderId}&settle=1`],
     ['count', '/count'],
+    ['what-you-buy', '/settings/stock'],
+    ['what-you-sell', '/settings/sell'],
+    ...(reviewScan ? [['menu-review', `/menu-scan/review?businessId=${bid}&scanId=${reviewScan}&returnTo=settings`]] : []),
+    ...(ekScan ? [['ek-progress', `/menu-scan/ek?businessId=${bid}&scanId=${ekScan}&returnTo=settings`]] : []),
     ['settings', '/settings'],
     ['settings-floor', '/settings/floor'],
     ['orders-kitchen', '/settings/orders-kitchen'],
@@ -185,6 +192,8 @@ async function main() {
     const sheetSteps = only.length ? [] : [
       { name: 'floor-table-sheet', path: '/floor', clicks: ['Table 1,'] },
       { name: 'floor-cancel-sheet', path: '/floor', clicks: ['Table 1,', 'Cancel or reduce'] },
+      { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
+      { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
       { name: 'order-cancel-sheet', path: `/orders/${orderId}`, clicks: ['Cancel or reduce'] },
     ];
     for (const size of SIZES) {
@@ -200,8 +209,17 @@ async function main() {
         let opened = true;
         for (const label of step.clicks) {
           const handle = await page.evaluateHandle((prefix) => {
-            const all = [...document.querySelectorAll('[aria-label]')];
-            return all.find((el) => el.getAttribute('aria-label').startsWith(prefix) && el.getBoundingClientRect().width > 0) ?? null;
+            const visible = (el) => el.getBoundingClientRect().width > 0;
+            const byLabel = [...document.querySelectorAll('[aria-label]')].find(
+              (el) => el.getAttribute('aria-label').startsWith(prefix) && visible(el),
+            );
+            if (byLabel) return byLabel;
+            // A button with visible text only (no aria-label): match its text.
+            return (
+              [...document.querySelectorAll('[role="button"]')].find(
+                (el) => (el.textContent ?? '').trim().startsWith(prefix) && visible(el),
+              ) ?? null
+            );
           }, label);
           const el = handle.asElement();
           if (!el) {

@@ -171,4 +171,25 @@ for table in ("Table 6",):
         {"confirm_open_tokens": True, "payment": {"lines": [{"mode": "cash", "amount": "360"}]}},
         format="json",
     )
+# Setup-flow screens: a finished menu scan (long dish names, to see the review rows) and a second scan
+# whose EK setup run is "running" in the recipes stage (to see the progress lines).
+from ai.models import EkSetupRun, EkSetupRunStatus, MenuScan
+
+_long_menu = {
+    "is_menu": True,
+    "sections": [
+        {
+            "name": "Burgers & Rolls",
+            "dishes": [
+                {"name": "Crispy Fried Veg Burger With Cheese", "price": 149, "confidence": 0.95, "kind": "dish", "note": "", "variants": [], "existing": False},
+                {"name": "Classic Fries", "price": 99, "confidence": 0.7, "kind": "dish", "note": "", "variants": [], "existing": False},
+                {"name": "Crispy Veg Roll", "price": 89, "confidence": 0.9, "kind": "dish", "note": "", "variants": [], "existing": False},
+            ],
+        }
+    ],
+}
+_scan = MenuScan.objects.create(business=business, created_by=owner, status="done", temp_dir="x", result=_long_menu)
+_scan2 = MenuScan.objects.create(business=business, created_by=owner, status="done", temp_dir="y", result=_long_menu)
+EkSetupRun.objects.create(business=business, menu_scan=_scan2, status=EkSetupRunStatus.RUNNING, stage="recipes")
+print("SCANS", _scan.id, _scan2.id)
 print("SEED OK", business.id, t1["order_id"])

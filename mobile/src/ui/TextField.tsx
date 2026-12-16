@@ -42,6 +42,9 @@ export type TextFieldProps = {
    * box and keeps focus (and the keyboard) in it. Hidden when the box is empty. */
   clearable?: boolean;
   clearLabel?: string;
+  /** A name that may be long (a dish): the text wraps over two lines instead of being cut off. Still
+   * one line of data — Enter never adds a line break. */
+  wrap?: boolean;
 };
 
 /**
@@ -70,6 +73,7 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
     accessibilityLabel,
     clearable,
     clearLabel = 'Clear search',
+    wrap,
   },
   ref,
 ) {
@@ -103,7 +107,9 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
         <TextInput
           ref={setRefs}
           value={value}
-          onChangeText={onChangeText}
+          onChangeText={wrap ? (text) => onChangeText(text.replace(/\n/g, ' ')) : onChangeText}
+          multiline={wrap}
+          numberOfLines={wrap ? 2 : undefined}
           placeholder={placeholder}
           placeholderTextColor={colours.muted}
           secureTextEntry={secureTextEntry}
@@ -117,7 +123,7 @@ export const TextField = React.forwardRef<TextInput, TextFieldProps>(function Te
             setFocused(false);
             onBlur?.();
           }}
-          style={styles.input}
+          style={wrap ? [styles.input, styles.inputWrap2] : styles.input}
           accessibilityLabel={accessibilityLabel ?? label}
           // Cross-platform aria-* prop aliases (RN 0.71+): map to the real DOM attribute on web, and
           // to the native accessibility description on iOS/Android.
@@ -185,6 +191,11 @@ const styles = StyleSheet.create({
     borderColor: colours.mint,
     borderRadius: radii.md,
     overflow: 'hidden',
+  },
+  inputWrap2: {
+    minHeight: 64,
+    paddingVertical: spacing.sm,
+    textAlignVertical: 'top',
   },
   input: {
     flex: 1,

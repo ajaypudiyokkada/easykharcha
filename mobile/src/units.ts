@@ -215,3 +215,14 @@ export function parseDecimalInput(raw: string): number | null {
   if (!/^\d+(\.\d+)?$/.test(normalised)) return null;
   return Number(normalised);
 }
+
+/** The kind (Count / Weight / Volume) the unit picker shows. It follows the unit only when the unit's
+ * own kind changed (a name guess, an item loading); a tap on a kind chip is kept even though the
+ * unit still belongs to the old kind until a new one is chosen. */
+export function nextPickerFamily<T extends string>(
+  chosen: T | null,
+  previousValueFamily: T | null,
+  valueFamily: T | null,
+): T | null {
+  return valueFamily !== previousValueFamily && valueFamily ? valueFamily : chosen;
+}

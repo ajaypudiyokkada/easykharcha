@@ -311,7 +311,7 @@ export default function Count() {
           ) : undefined
         }
       >
-        <Heading level={1}>{countTitle}</Heading>
+        <Heading level={1}>{bothDone ? s.todaysCountsTitle : countTitle}</Heading>
 
         {failed ? (
           <ReadError onRetry={load} loading={loading} />

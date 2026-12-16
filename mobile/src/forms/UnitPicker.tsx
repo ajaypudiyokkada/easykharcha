@@ -6,7 +6,7 @@ import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Small } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
-import { unitFamily } from '../units';
+import { nextPickerFamily, unitFamily } from '../units';
 
 const s3 = strings.setup.step3;
 const FAMILIES: PickerFamily[] = ['count', 'weight', 'volume'];
@@ -26,9 +26,15 @@ export function UnitPicker({ value, onChange, error }: Props) {
   const [family, setFamily] = useState<PickerFamily | null>(
     value ? (unitFamily(value) as PickerFamily) : null,
   );
-  // A name guess elsewhere can change `value` from outside — follow it.
+  // A change of `value` from outside (a name guess, loading an item) moves the kind with it. Tapping
+  // a kind chip alone does not change `value`, so the value must not override it.
   const valueFamily = value ? (unitFamily(value) as PickerFamily) : null;
-  const shownFamily = valueFamily && valueFamily !== family ? valueFamily : family;
+  const [seenValueFamily, setSeenValueFamily] = useState(valueFamily);
+  const shownFamily = nextPickerFamily(family, seenValueFamily, valueFamily);
+  if (seenValueFamily !== valueFamily) {
+    setSeenValueFamily(valueFamily);
+    setFamily(shownFamily);
+  }
 
   const listed: readonly string[] = shownFamily ? PICKER_UNITS[shownFamily] : [];
   const legacy = value && shownFamily === valueFamily && !listed.includes(value) ? [value] : [];

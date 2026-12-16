@@ -444,6 +444,7 @@ export const strings = {
     title: 'Count stock',
     startingStockTitle: 'Starting stock',
     openingTitle: 'Opening count',
+    todaysCountsTitle: "Today's counts",
     closingTitle: 'Closing count',
     startingStockIntro:
       'This is your starting point. Count what you can and skip the rest. You can count the ' +
@@ -2461,6 +2462,12 @@ export const strings = {
       progress: {
         title: 'EK is setting up your kitchen...',
         takingAWhile: 'This is taking longer than usual. You can wait.',
+        stages: {
+          reading: 'Reading dishes\u2026',
+          best_sellers: 'Choosing your best sellers\u2026',
+          recipes: 'Writing recipes\u2026',
+          ingredients: 'Matching ingredients\u2026',
+        },
         stuckBanner: 'This is taking longer than usual.',
         tryAgain: 'Try again',
         continueWithout: 'Continue without EK suggestions',
@@ -2472,14 +2479,17 @@ export const strings = {
         incompleteNotice: (n: number) =>
           `EK could not suggest for ${n} dish${n === 1 ? '' : 'es'}. You can add them later.`,
       },
-      stepHeader: (step: number) => `Step ${step} of 4`,
+      stepHeader: (step: number) => `Kitchen setup: ${step} of 4`,
       batches: {
         title: 'Things you make in batches',
         subtitle: 'EK suggests these — check them before you rely on them.',
         usedInDishes: (n: number) => `Used in ${n} dish${n === 1 ? '' : 'es'}`,
         keep: 'Keep',
+        kept: '\u2713 Kept',
+        removed: 'Removed',
         remove: 'Remove',
-        addOwn: '+ Add my own',
+        addOwn: 'Add my own',
+        addOwnLink: 'Add my own',
         addOwnTitle: 'Name your batch',
         addOwnPlaceholder: 'e.g. Onion-tomato masala',
         whatGoesIn: 'What goes into 1 kg / 1 L',

@@ -70,9 +70,12 @@ export function QuantityInput({
   const allUnits = Object.keys(entryUnitsFor(stockItem)).sort();
   // An item with a named pack offers that pack ("crates") and its own unit ("cans") only.
   const packName = stockItem.pack_size_base_qty ? stockItem.pack_name : undefined;
-  const units = packName
+  const offered = packName
     ? allUnits.filter((unit) => !PACK_ENTRY_UNITS.has(unit) || unit === packName)
     : allUnits;
+  // "tonne" is no longer offered as a choice (nobody enters a recipe in tonnes); it still converts
+  // correctly for a line that already uses it.
+  const units = offered.filter((unit) => unit !== 'tonne' || entryUnit === 'tonne');
   const selected = entryUnit || stockItem.unit;
   const showPackSizePrompt =
     missingPackSizeHint &&
