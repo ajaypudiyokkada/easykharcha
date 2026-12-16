@@ -71,6 +71,9 @@ class EkSetupRun(models.Model):
     heartbeat = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     error = models.CharField(max_length=40, blank=True, default="")
+    # Which stage a running job is in (reading / best_sellers / recipes / ingredients) — only so the
+    # app can show real progress lines instead of a bare spinner.
+    stage = models.CharField(max_length=20, blank=True, default="")
     # Step EK-4a2: the last failure's own detail (stage, exception class/message, HTTP status) for
     # diagnosing an "ai_provider_error"/"worker_error" code after the fact — internal only, never
     # returned to the owner (see views._ek_setup_payload), never the API key or prompt/response text.

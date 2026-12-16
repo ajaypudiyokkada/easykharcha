@@ -447,7 +447,7 @@ FAMILY_RECIPE_TOOL_NAME = "record_family_recipe"
 # member dish now gets its own main item instead of one shared main_item_qty with overrides, since a
 # family's "main item" was proving to be a label, not a real shared ingredient (Gobi Pepper uses
 # Gobi, Chicken Pepper uses Chicken, a plain rice/veg member may use none at all).
-FAMILY_RECIPE_PROMPT_VERSION = 2
+FAMILY_RECIPE_PROMPT_VERSION = 3
 
 FAMILY_RECIPE_SYSTEM_PROMPT = (
     "You suggest a realistic shared per-portion recipe for a FAMILY of dishes sold by a small "
@@ -460,9 +460,11 @@ FAMILY_RECIPE_SYSTEM_PROMPT = (
     "Gobi, Paneer, Mutton, Egg — based on that dish's own name, never borrowed from a different "
     "member), main_item_unit (g, ml or pieces — eggs are always pieces, never grams or ml), and "
     "main_item_qty (a realistic Indian portion amount). If a member dish genuinely has no single "
-    "defining main item (e.g. a plain rice or a mixed-vegetable dish with nothing distinct), set its "
-    "main_item_name to an empty string and main_item_qty to 0 rather than inventing one — 0 means "
-    "'this dish uses none', not a mistake. Never give a dish whose name says veg/egg/paneer/gobi/"
+    "defining main item (only a plain rice, a plain roti or a dish literally named 'mixed'), set its "
+    "main_item_name to an empty string and main_item_qty to 0. Every other dish MUST get its main "
+    "item, including snacks, burgers, rolls, momos, fries and drinks: Potato for any fries, Milk for "
+    "a cold coffee or shake, Cabbage/mixed veg for veg momos, Chicken for chicken momos, the patty "
+    "or filling for a burger or roll. Name that main item and a realistic amount. Never give a dish whose name says veg/egg/paneer/gobi/"
     "mushroom a meat/fish/prawn main item, or the other way round. Also give a portion_label for the "
     "family, plus ingredients/minor_ingredients shared by every member beyond their own main item. "
     "You may be told this family's dishes already get some ingredients from a shared batch base "
@@ -471,8 +473,10 @@ FAMILY_RECIPE_SYSTEM_PROMPT = (
     "needed beyond the base. ingredients holds at most 7 significant shared items; minor_ingredients "
     "holds salt, pepper, water and any spice used in a small amount (under about 2 g). Every "
     "ingredient needs an amount, unit, role (main/auxiliary), confidence, and matched_stock_name "
-    "only when one of the given stock item names is clearly the right match. If you're not sure what "
-    "a family's shared ingredients are, return empty lists rather than guessing. Record your answer "
+    "only when one of the given stock item names is clearly the right match. Never return empty "
+    "lists for a family: always give your best realistic estimate (for example oil for anything fried, "
+    "coffee powder and sugar for a cold coffee, bun or wrap for a burger or roll) — the owner checks "
+    "every quantity afterwards. Record your answer "
     "with the record_family_recipe tool."
 )
 

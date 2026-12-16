@@ -10,6 +10,7 @@ this function created, scoped to this one run, so a repeated call for the same r
 own earlier work instead of duplicating it (rule D) — a plain retry creates nothing new; a dish
 still UNCONFIRMED gets its rows replaced (never a dish the owner already confirmed, rule C)."""
 
+import re
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -53,8 +54,145 @@ def _quantity(value, field: str) -> Decimal:
     return quantity
 
 
+# Setup flow fix 8: an item EK creates gets a stock group so the count is not one big "Ungrouped"
+# list. Whole-word keywords, first match wins (sauces and bakery before the plain ingredient they
+# are made from); the names are the shared group names the app already offers, plus Bakery / Sauces.
+_GROUP_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
+    (
+        "Beverages",
+        ("coke", "cola", "pepsi", "sprite", "soda", "juice", "water", "tea", "coffee", "drink"),
+    ),
+    (
+        "Sauces",
+        ("sauce", "ketchup", "mayonnaise", "mayo", "vinegar", "mustard", "chutney", "dressing"),
+    ),
+    (
+        "Bakery",
+        (
+            "bun",
+            "buns",
+            "bread",
+            "pav",
+            "roll",
+            "rolls",
+            "wrap",
+            "wraps",
+            "tortilla",
+            "pizza",
+            "base",
+            "cake",
+            "biscuit",
+            "biscuits",
+            "crumbs",
+        ),
+    ),
+    ("Dairy", ("milk", "curd", "paneer", "cheese", "butter", "ghee", "cream", "yogurt", "yoghurt")),
+    (
+        "Meat & eggs",
+        (
+            "chicken",
+            "mutton",
+            "fish",
+            "prawn",
+            "egg",
+            "eggs",
+            "beef",
+            "pork",
+            "meat",
+            "bacon",
+            "sausage",
+        ),
+    ),
+    (
+        "Vegetables",
+        (
+            "onion",
+            "tomato",
+            "potato",
+            "carrot",
+            "cabbage",
+            "chilli",
+            "chili",
+            "garlic",
+            "ginger",
+            "spinach",
+            "capsicum",
+            "mushroom",
+            "corn",
+            "peas",
+            "beans",
+            "lettuce",
+            "cucumber",
+            "coriander",
+            "mint",
+            "lemon",
+            "gobi",
+            "cauliflower",
+            "vegetable",
+            "vegetables",
+            "veg",
+        ),
+    ),
+    (
+        "Packaging",
+        (
+            "box",
+            "boxes",
+            "bag",
+            "bags",
+            "foil",
+            "container",
+            "containers",
+            "napkin",
+            "napkins",
+            "tissue",
+            "straw",
+            "cover",
+            "covers",
+        ),
+    ),
+    (
+        "Groceries & dry goods",
+        (
+            "rice",
+            "atta",
+            "maida",
+            "flour",
+            "dal",
+            "oil",
+            "sugar",
+            "salt",
+            "spice",
+            "masala",
+            "pepper",
+            "noodles",
+            "pasta",
+            "cornflour",
+            "besan",
+            "sooji",
+        ),
+    ),
+]
+_OTHER_GROUP = "Other"
+
+
+def guess_stock_group(name: str) -> str:
+    """A best-guess stock group for an item name — never blank ("Other" when nothing matches)."""
+    words = set(re.findall(r"[a-z]+", name.lower()))
+    for group, keywords in _GROUP_KEYWORDS:
+        if words.intersection(keywords):
+            return group
+    return _OTHER_GROUP
+
+
 def _low_stock_category(value) -> str:
     return value if value in LowStockCategory.values else LowStockCategory.DRY_STAPLES
+
+
+def _group_for(business, name: str, known_groups: dict[str, str]) -> str:
+    """The guessed group, spelt like the business's own existing group when it has one."""
+    guess = guess_stock_group(name)
+    return known_groups.setdefault(guess.lower(), guess)
 
 
 def apply_ek_setup(run, payload: dict, user) -> dict:
@@ -137,6 +275,10 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
 
     with transaction.atomic():
         stock_item_by_key: dict[str, StockItem] = {}
+        known_groups = {
+            g.lower(): g
+            for g in business.stock_items.exclude(group="").values_list("group", flat=True)
+        }
         created_items: list[StockItem] = []
         linked_count = 0
 
@@ -166,6 +308,7 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
                     name=row["name"],
                     unit=unit,
                     unit_family=stock_unit_family(unit),
+                    group=_group_for(business, row["name"], known_groups),
                     low_stock_category=_low_stock_category(row.get("low_stock_category")),
                     pack_size_base_qty=Decimal(str(pack_size)) if pack_size else None,
                     created_by=user,

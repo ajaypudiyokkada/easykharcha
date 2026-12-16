@@ -67,6 +67,8 @@ const STUCK_AFTER_MS = Number(process.env.EXPO_PUBLIC_EK_SETUP_STUCK_AFTER_MS) |
 
 type Phase = 'starting' | 'progress' | 'ready';
 
+const STAGE_ORDER = ['reading', 'best_sellers', 'recipes', 'ingredients'] as const;
+
 export default function MenuScanEk() {
   const router = useRouter();
   const { status, businesses, authedFetch, refreshMe } = useAuth();
@@ -309,6 +311,22 @@ export default function MenuScanEk() {
           <Heading level={2} style={styles.title}>
             {sek.progress.title}
           </Heading>
+          <View style={styles.stageList}>
+            {STAGE_ORDER.map((stage, index) => {
+              const current = Math.max(0, STAGE_ORDER.indexOf(run?.stage || 'reading'));
+              const state = index < current ? 'done' : index === current ? 'now' : 'later';
+              return (
+                <Small
+                  key={stage}
+                  style={state === 'now' ? styles.stageNow : styles.stageOther}
+                  accessibilityLabel={sek.progress.stages[stage]}
+                >
+                  {state === 'done' ? '\u2713 ' : ''}
+                  {sek.progress.stages[stage]}
+                </Small>
+              );
+            })}
+          </View>
           {elapsedMs >= SLOW_AFTER_MS ? (
             <Small style={styles.muted}>{sek.progress.takingAWhile}</Small>
           ) : null}
@@ -347,7 +365,7 @@ export default function MenuScanEk() {
           <Button label={sek.batches.continueLabel} onPress={() => update((d) => setStep(d, 2))} />
         }
       >
-        <StepHeader current={1} total={4} />
+        <StepHeader current={1} total={4} label={sek.stepHeader(1)} />
         <Heading level={1}>{sek.batches.title}</Heading>
         <Small style={styles.muted}>{sek.batches.subtitle}</Small>
         {incompleteNotice ? <Banner kind="info">{incompleteNotice}</Banner> : null}
@@ -388,7 +406,7 @@ export default function MenuScanEk() {
             style={styles.addButton}
           >
             <Icon name="plus" size={18} colour={colours.primary} />
-            <Body style={styles.addButtonText}>{sek.batches.addOwn}</Body>
+            <Body style={styles.addButtonText}>{sek.batches.addOwnLink}</Body>
           </Pressable>
         )}
 
@@ -461,16 +479,23 @@ function BatchRow({
         {preview ? <Small style={styles.batchMeta}>{preview}</Small> : null}
         <Small style={styles.batchMeta}>{sek.batches.usedInDishes(base.dishes.length)}</Small>
       </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${base.keep ? sek.batches.remove : sek.batches.keep} ${base.name}`}
-        onPress={onToggleKeep}
-        style={[styles.keepChip, base.keep ? styles.keepChipOn : styles.keepChipOff]}
-      >
-        <Small style={base.keep ? styles.keepChipTextOn : styles.keepChipTextOff}>
-          {base.keep ? sek.batches.keep : sek.batches.remove}
-        </Small>
-      </Pressable>
+      <View style={styles.keepBox}>
+        <View style={[styles.keepChip, base.keep ? styles.keepChipOn : styles.keepChipOff]}>
+          <Small style={base.keep ? styles.keepChipTextOn : styles.keepChipTextOff}>
+            {base.keep ? sek.batches.kept : sek.batches.removed}
+          </Small>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${base.keep ? sek.batches.remove : sek.batches.keep} ${base.name}`}
+          onPress={onToggleKeep}
+          style={styles.keepLinkTap}
+        >
+          <Small style={base.keep ? styles.removeLink : styles.keepLink}>
+            {base.keep ? sek.batches.remove : sek.batches.keep}
+          </Small>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -762,7 +787,7 @@ function BestSellersStep({
 
   return (
     <Screen bottomBar={<Button label={sek.bestSellers.continueLabel} onPress={onFinish} />}>
-      <StepHeader current={2} total={4} onBack={onBack} />
+      <StepHeader current={2} total={4} label={sek.stepHeader(2)} onBack={onBack} />
       <Heading level={1}>{sek.bestSellers.title}</Heading>
       <Small style={styles.muted}>{sek.bestSellers.subtitle}</Small>
       <Body style={styles.counter}>{sek.bestSellers.selectedCount(selectedCount)}</Body>
@@ -829,7 +854,7 @@ function RecipesStep({
 
   return (
     <Screen bottomBar={<Button label={sek.recipes.continueLabel} onPress={onFinish} />}>
-      <StepHeader current={3} total={4} onBack={onBack} />
+      <StepHeader current={3} total={4} label={sek.stepHeader(3)} onBack={onBack} />
       <Heading level={1}>{sek.recipes.title}</Heading>
       <Small style={styles.muted}>{sek.recipes.subtitle}</Small>
 
@@ -1207,6 +1232,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colours.background,
   },
+  stageList: {
+    gap: spacing.xs,
+    alignItems: 'flex-start',
+  },
+  stageNow: {
+    fontFamily: fonts.bodyExtraBold,
+    color: colours.text,
+  },
+  stageOther: {
+    color: colours.muted,
+  },
   centre: {
     alignItems: 'center',
     gap: spacing.md,
@@ -1273,8 +1309,26 @@ const styles = StyleSheet.create({
   batchMeta: {
     color: colours.muted,
   },
-  keepChip: {
+  keepBox: {
+    alignItems: 'center',
+  },
+  keepLinkTap: {
     minHeight: MIN_TOUCH_TARGET,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+  },
+  keepLink: {
+    color: colours.primary,
+    fontFamily: fonts.bodyExtraBold,
+    textDecorationLine: 'underline',
+  },
+  removeLink: {
+    color: colours.danger,
+    fontFamily: fonts.bodyExtraBold,
+    textDecorationLine: 'underline',
+  },
+  keepChip: {
+    minHeight: 32,
     minWidth: 84,
     paddingHorizontal: spacing.md,
     alignItems: 'center',
@@ -1287,7 +1341,7 @@ const styles = StyleSheet.create({
     backgroundColor: colours.mint,
   },
   keepChipOff: {
-    borderColor: colours.danger,
+    borderColor: colours.muted,
     backgroundColor: colours.card,
   },
   keepChipTextOn: {
@@ -1295,7 +1349,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bodyExtraBold,
   },
   keepChipTextOff: {
-    color: colours.danger,
+    color: colours.muted,
     fontFamily: fonts.bodyExtraBold,
   },
   addButton: {

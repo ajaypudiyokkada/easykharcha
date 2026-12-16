@@ -94,10 +94,14 @@ def process_ek_setup_run(run_id: int) -> None:
     run.status = EkSetupRunStatus.RUNNING
     run.started_at = timezone.now()
     run.heartbeat = run.started_at
-    run.save(update_fields=["status", "started_at", "heartbeat"])
+    run.stage = "reading"
+    run.save(update_fields=["status", "started_at", "heartbeat", "stage"])
 
-    def _touch_heartbeat() -> None:
-        EkSetupRun.objects.filter(id=run.id).update(heartbeat=timezone.now())
+    def _touch_heartbeat(stage: str = "") -> None:
+        changes = {"heartbeat": timezone.now()}
+        if stage:
+            changes["stage"] = stage
+        EkSetupRun.objects.filter(id=run.id).update(**changes)
 
     try:
         dishes, dish_id_by_norm = build_dish_input(run.business)

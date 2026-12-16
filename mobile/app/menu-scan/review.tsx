@@ -576,6 +576,7 @@ function DishRowView({
               value={dish.name}
               onChangeText={onNameChange}
               error={dish.error}
+              wrap
             />
           </View>
           <View style={styles.rowPrice}>
@@ -641,16 +642,20 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: spacing.xs,
   },
+  // The name gets the full line on a phone (price drops below) so a long dish name is never cut.
   rowFieldsLine: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
   },
   rowName: {
-    flex: 2,
+    flexGrow: 2,
+    flexBasis: 220,
     minWidth: 0,
   },
   rowPrice: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 90,
     minWidth: 0,
   },
   rowDelete: {

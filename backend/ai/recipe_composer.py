@@ -1079,9 +1079,9 @@ def suggest_setup(
     so the worker's stuck-job sweep (10 minutes since the last heartbeat) doesn't kill a run that's
     still genuinely making progress through a menu with many distinct recipe families."""
 
-    def _progress() -> None:
+    def _progress(stage: str = "") -> None:
         if on_progress is not None:
-            on_progress()
+            on_progress(stage) if stage else on_progress()
 
     # discover_bases does its own daily/monthly limit gating around the (only) real classify call —
     # call it FIRST so classify_dishes below (same dish set) is always a cache hit, never a second
@@ -1101,14 +1101,17 @@ def suggest_setup(
             )
         ]
 
+    _progress("best_sellers")
     best_sellers_data = pick_best_sellers(
         dishes, classifications, sector, business, pick_fn=pick_fn
     )
     _progress()
     families = build_families(dishes, classifications)
+    _progress("recipes")
     family_data = compose_family_recipes(
         families, bases, sector, stock_items, business, compose_fn=compose_fn, on_progress=_progress
     )
+    _progress("ingredients")
     ingredients = resolve_ingredients(
         family_data["families"], bases, business, sector=sector, merge_fn=merge_fn
     )

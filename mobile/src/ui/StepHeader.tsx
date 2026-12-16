@@ -12,11 +12,13 @@ type Props = {
   total: number;
   onBack?: () => void;
   onSaveForLater?: () => void;
+  /** Overrides "Step n of N" — the kitchen-setup part names itself so it is not read as a restart. */
+  label?: string;
 };
 
 /** `.stepper` in the kit: back button, "Step n of N", a dynamic progress bar, and a text link —
  * not a full-width button, the kit's `.save-link` is a plain `<a>`. */
-export function StepHeader({ current, total, onBack, onSaveForLater }: Props) {
+export function StepHeader({ current, total, onBack, onSaveForLater, label }: Props) {
   const percent = total > 0 ? Math.min(100, Math.max(0, (current / total) * 100)) : 0;
 
   return (
@@ -35,9 +37,7 @@ export function StepHeader({ current, total, onBack, onSaveForLater }: Props) {
         ) : null}
 
         <View style={styles.copy}>
-          <Text style={styles.stepText}>
-            Step {current} of {total}
-          </Text>
+          <Text style={styles.stepText}>{label ?? `Step ${current} of ${total}`}</Text>
         </View>
 
         {onSaveForLater ? (

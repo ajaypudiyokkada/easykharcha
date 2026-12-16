@@ -164,6 +164,8 @@ class MenuScanDetailView(APIView):
 
 def _ek_setup_payload(run: EkSetupRun) -> dict:
     data = {"id": run.id, "status": run.status}
+    if run.status in (EkSetupRunStatus.QUEUED, EkSetupRunStatus.RUNNING):
+        data["stage"] = run.stage
     if run.status == EkSetupRunStatus.DONE:
         data.update(run.result)
     elif run.status == EkSetupRunStatus.FAILED:
