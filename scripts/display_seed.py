@@ -20,7 +20,12 @@ from stock.models import SellItem, StockItem
 from wastage.models import WastageEntry
 
 owner = User.objects.create_user(mobile="9100009999", name="Display Owner", password="Disp-Check-1")
+# A counts-only login for DISPLAY_AS=chef: mobile 9100009998, PIN 4829 (test database only).
+chef = User.objects.create_user(mobile="9100009998", name="Display Chef", password="4829")
 business = create_business(user=owner, name="Display Cafe", business_type="cafe")
+from businesses.models import Access, AccessRole
+
+Access.objects.create(user=chef, business=business, role=AccessRole.HEAD_CHEF)
 Business.objects.filter(pk=business.pk).update(plan="pro")
 business.refresh_from_db()
 row = business.settings

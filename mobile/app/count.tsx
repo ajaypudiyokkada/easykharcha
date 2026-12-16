@@ -114,7 +114,12 @@ export default function Count() {
           : { ...emptyLine(), entryUnit: defaultEntryUnit(item) };
       }
       setLines(initial);
-      setResumedDraft(Boolean(draft));
+      // Only worth saying when the restored draft really has a number in it.
+      setResumedDraft(
+        Boolean(
+          draft?.lines.some((l: CountDraftLine) => l.state !== 'skipped' && l.countedQty.trim()),
+        ),
+      );
       hydrated.current = true;
     } catch {
       setFailed(true);
@@ -190,6 +195,13 @@ export default function Count() {
   }
 
   const isFirstCount = Boolean(today?.is_first_count);
+  const canReview = can(permissions, 'counts.review');
+  const canEditStock = can(permissions, 'stockitems.manage');
+  const countTitle = isFirstCount
+    ? s.startingStockTitle
+    : countType === 'closing'
+      ? s.closingTitle
+      : s.openingTitle;
   const handCounted = items.filter((item) => isCounted(lines[item.id] ?? emptyLine())).length;
   const canSave = handCounted >= 1;
   async function submit(extraConfirmIds?: Set<number>) {
@@ -257,8 +269,8 @@ export default function Count() {
             <View style={styles.savedIcon}>
               <Icon name="success" size={32} colour={colours.card} />
             </View>
-            <Heading level={1}>{s.savedTitle}</Heading>
-            <Body style={styles.savedBody}>{s.savedBody}</Body>
+            <Heading level={1}>{s.savedTitle(countTitle)}</Heading>
+            <Body style={styles.savedBody}>{canReview ? s.savedBodyReviewer : s.savedBody}</Body>
             <Button
               label={s.backToToday}
               variant="primary"
@@ -276,7 +288,8 @@ export default function Count() {
   const guardUnit = guardLine?.entryUnit || guardItem?.unit || '';
 
   const showForm = !failed && !loading && !bothDone && !locked;
-  const needsPackSizes = items.some((item) => !item.pack_size_base_qty);
+  // Setup links are for the people who run the setup: a counts-only role just types numbers.
+  const needsPackSizes = canEditStock && items.some((item) => !item.pack_size_base_qty);
 
   function openImport() {
     if (handCounted > 0) setDiscardVisible(true);
@@ -298,7 +311,7 @@ export default function Count() {
           ) : undefined
         }
       >
-        <Heading level={1}>{isFirstCount ? s.startingStockTitle : s.title}</Heading>
+        <Heading level={1}>{countTitle}</Heading>
 
         {failed ? (
           <ReadError onRetry={load} loading={loading} />
@@ -337,7 +350,7 @@ export default function Count() {
             <View style={styles.topLine}>
               <Body style={styles.subtitle}>{s.helper}</Body>
               <View style={styles.links}>
-                {isFirstCount && canImport ? (
+                {isFirstCount && canImport && canReview ? (
                   <Pressable accessibilityRole="link" onPress={openImport} style={styles.link}>
                     <Small style={styles.linkText}>{s.importLink}</Small>
                   </Pressable>

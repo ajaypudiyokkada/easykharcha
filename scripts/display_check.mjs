@@ -117,7 +117,11 @@ async function main() {
   const login = await (await fetch(`${API}/auth/login/`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ mobile: '9100009999', secret: 'Disp-Check-1' }),
+    body: JSON.stringify(
+      process.env.DISPLAY_AS === 'chef'
+        ? { mobile: '9100009998', secret: '4829' }
+        : { mobile: '9100009999', secret: 'Disp-Check-1' },
+    ),
   })).json();
   const access = login.access ?? login.tokens?.access;
   const refresh = login.refresh ?? login.tokens?.refresh;

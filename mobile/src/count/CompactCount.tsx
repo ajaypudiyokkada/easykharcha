@@ -3,13 +3,13 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import type { CountFormItem } from '../api/counts';
 import { defaultEntryUnit } from '../forms/QuantityInput';
-import { formatQty } from '../format';
+import { formatIndianNumber } from '../format';
 import { useMinWidth } from '../hooks/useMinWidth';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing, type as typeScale } from '../theme/tokens';
 import { Icon, Small, TextField } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
-import { pluralUnit } from '../units';
+import { displayQuantity, pluralUnit } from '../units';
 
 const s = strings.count;
 
@@ -110,6 +110,12 @@ export function CompactCount({ items, lines, onChange }: Props) {
   );
 }
 
+/** "last: 48 cans", "1 can", "1.5 kg": the stock unit, rolled up, in its plural unless it is 1. */
+function lastText(quantity: string, unit: string): string {
+  const [value, shown] = displayQuantity(Number(quantity), unit);
+  return `${formatIndianNumber(value)} ${value === 1 ? shown : pluralUnit(shown)}`;
+}
+
 function CountRow({
   item,
   line,
@@ -134,7 +140,7 @@ function CountRow({
       <View style={styles.nameCol}>
         <Small style={styles.name}>{item.name}</Small>
         {item.last_qty ? (
-          <Small style={styles.muted}>{s.lastCount(formatQty(item.last_qty, item.unit))}</Small>
+          <Small style={styles.muted}>{s.lastCount(lastText(item.last_qty, item.unit))}</Small>
         ) : null}
         {packName ? (
           <View style={styles.packToggle}>
@@ -185,7 +191,7 @@ function CountRow({
           <Icon name="plus" size={16} colour={colours.text} />
         </Pressable>
         <Small style={styles.unit} numberOfLines={1}>
-          {unit}
+          {pluralUnit(unit)}
         </Small>
       </View>
     </View>
@@ -266,7 +272,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   input: {
-    width: 64,
+    width: 56,
     height: 40,
     textAlign: 'center',
     borderWidth: 2,
@@ -278,5 +284,5 @@ const styles = StyleSheet.create({
     fontSize: typeScale.md,
     paddingHorizontal: spacing.xs,
   },
-  unit: { width: 40, color: colours.muted, fontFamily: fonts.bodyExtraBold },
+  unit: { width: 58, color: colours.muted, fontFamily: fonts.bodyExtraBold },
 });
