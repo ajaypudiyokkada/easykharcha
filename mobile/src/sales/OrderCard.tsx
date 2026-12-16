@@ -81,6 +81,8 @@ export function OrderCard({
                 )}
                 warn
               />
+            ) : order.payment_status === 'on_tab' ? (
+              <Chip text={strings.tabs.onTab} warn />
             ) : (
               <Chip text={strings.invoice.payment.unpaid} warn />
             )

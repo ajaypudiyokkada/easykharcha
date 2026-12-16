@@ -27,6 +27,8 @@ class PaymentStatus(models.TextChoices):
     PAID = "paid", "Paid"
     # Step P2: some payment lines, adding up to less than the total (the rest is a balance due).
     PART_PAID = "part_paid", "Part paid"
+    # Guest tabs: billed to a guest's tab, nothing paid yet.
+    ON_TAB = "on_tab", "On tab"
 
 
 class PaymentMode(models.TextChoices):
@@ -150,6 +152,11 @@ class Invoice(models.Model):
     # Payment is a label on the invoice only: it never changes sales or stock maths. Step P1: the
     # payment lines (InvoicePayment) are the truth; `payment_mode` and `proof` below are legacy columns,
     # still readable, no longer written (the API derives the mode from the lines).
+    # Guest tabs: the tab this bill sits on (null for an ordinary bill), and what has been paid on it.
+    tab = models.ForeignKey(
+        "tabs.Tab", on_delete=models.SET_NULL, null=True, blank=True, related_name="invoices"
+    )
+    amount_paid = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     payment_status = models.CharField(
         max_length=10, choices=PaymentStatus.choices, default=PaymentStatus.UNPAID
     )

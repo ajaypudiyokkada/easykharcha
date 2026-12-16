@@ -49,7 +49,9 @@ export function InvoiceStatusChip({ invoice }: { invoice: Invoice }) {
           ? pay.paid
           : partPaid
             ? pay.split.partPaidChip(formatPaise(duePaise))
-            : pay.pillUnpaid}
+            : invoice.payment_status === 'on_tab'
+              ? strings.tabs.onTab
+              : pay.pillUnpaid}
       </Small>
     </View>
   );

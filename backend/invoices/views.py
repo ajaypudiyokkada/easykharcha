@@ -1,5 +1,6 @@
 from datetime import date
 
+from django.db.models import Q
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied
@@ -59,7 +60,22 @@ class InvoiceListCreateView(APIView):
             # Step P2: bills that still owe something (unpaid or part paid), not void.
             qs = qs.filter(
                 status=InvoiceStatus.POSTED,
-                payment_status__in=[PaymentStatus.UNPAID, PaymentStatus.PART_PAID],
+                payment_status__in=[
+                    PaymentStatus.UNPAID,
+                    PaymentStatus.PART_PAID,
+                    PaymentStatus.ON_TAB,
+                ],
+            )
+        query = (params.get("q") or "").strip()
+        if query:
+            # Search bills: invoice number, customer name or mobile, or the guest's room.
+            qs = qs.filter(
+                Q(number__icontains=query)
+                | Q(customer_name__icontains=query)
+                | Q(customer_phone__icontains=query)
+                | Q(tab__guest__name__icontains=query)
+                | Q(tab__guest__mobile__icontains=query)
+                | Q(tab__guest__room_ref__icontains=query)
             )
         if params.get("status"):
             if params["status"] not in InvoiceStatus.values:
@@ -108,8 +124,12 @@ class InvoiceVoidView(APIView):
 
     def post(self, request, business_id, iid):
         business = get_object_or_404(Business, id=business_id)
-        require_permission(business, request.user, "sales.delete")
         invoice = get_object_or_404(Invoice, id=iid, business=business)
+        if invoice.tab_id and invoice.payment_status == PaymentStatus.ON_TAB:
+            # An unpaid bill on a guest's tab can be voided by the Owner or Manager.
+            require_permission(business, request.user, "tabs.manage")
+        else:
+            require_permission(business, request.user, "sales.delete")
         reason = str(request.data.get("reason", "")).strip()
         if len(reason) > 200:
             raise InvoiceValidationError({"reason": "Keep the reason under 200 characters."})
@@ -172,6 +192,7 @@ class InvoiceSettingsView(APIView):
             row.kitchen_tokens_enabled and plan_def(row.business).kitchen
         )
         data["show_token_on_bill"] = row.show_token_on_bill
+        data["guest_tabs_enabled"] = row.guest_tabs_enabled
         # New order reads how an order starts: Prepaid, Open order or Ask every time.
         data["open_orders_enabled"] = row.open_orders_enabled
         data["default_order_mode"] = row.default_order_mode

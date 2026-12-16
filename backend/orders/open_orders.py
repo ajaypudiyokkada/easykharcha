@@ -16,6 +16,7 @@ from invoices.models import Invoice
 from invoices.payment import parse_payment
 from invoices.service import _clean_lines, create_invoice_from_lines
 from sales.service import business_today
+from tabs.service import parse_tab
 
 from .exceptions import OrderRuleError, TokensStillOpen
 from .models import (
@@ -395,6 +396,11 @@ def settle_order(*, business: Business, user, order: Order, data) -> dict:
             field_errors[name] = "Enter a valid amount."
     payment, payment_errors = parse_payment(business, data.get("payment"))
     field_errors.update(payment_errors)
+    try:
+        tab = parse_tab(business, data.get("tab"), payment)
+    except InvoiceValidationError as exc:
+        field_errors.update(exc.field_errors)
+        tab = None
     if field_errors:
         raise InvoiceValidationError(field_errors)
 
@@ -429,6 +435,7 @@ def settle_order(*, business: Business, user, order: Order, data) -> dict:
             customer_phone=customer_phone,
             client_totals=client_totals,
             payment=payment,
+            tab=tab,
             allow_balance=True,
             idempotency_key=key,
         )

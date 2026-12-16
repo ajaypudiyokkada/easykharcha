@@ -142,7 +142,7 @@ def build_day(business: Business, day: date) -> dict:
         invoice = _invoice_of(sale)
         if invoice is not None and invoice.status != InvoiceStatus.POSTED:
             continue
-        if invoice is not None and invoice.payment_status == "unpaid":
+        if invoice is not None and invoice.payment_status in ("unpaid", "on_tab"):
             unpaid_total += sale.amount
         if invoice is not None:
             key = ("i", invoice.id)

@@ -56,6 +56,7 @@ export default function OrdersKitchenSettings() {
   const [kitchenOn, setKitchenOn] = useState(false);
   const [billToken, setBillToken] = useState(true);
   const [openOrders, setOpenOrders] = useState(false);
+  const [guestTabs, setGuestTabs] = useState(false);
   const [orderMode, setOrderMode] = useState<'prepaid' | 'open' | 'ask'>('prepaid');
   const [amber, setAmber] = useState('');
   const [red, setRed] = useState('');
@@ -68,6 +69,7 @@ export default function OrdersKitchenSettings() {
     setKitchenOn(row.kitchen_tokens_enabled);
     setBillToken(row.show_token_on_bill);
     setOpenOrders(row.open_orders_enabled);
+    setGuestTabs(row.guest_tabs_enabled === true);
     setOrderMode(row.default_order_mode);
     setAmber(String(row.wait_amber_minutes));
     setRed(String(row.wait_red_minutes));
@@ -130,6 +132,7 @@ export default function OrdersKitchenSettings() {
           kitchen_tokens_enabled: kitchenOn,
           show_token_on_bill: billToken,
           open_orders_enabled: openOrders,
+          guest_tabs_enabled: guestTabs,
           // Pay later needs the switch; without it every order starts prepaid.
           default_order_mode: openOrders ? orderMode : 'prepaid',
           wait_amber_minutes: parseMinutes(amber),
@@ -196,6 +199,16 @@ export default function OrdersKitchenSettings() {
             title={s.openOrdersTitle}
             helpText={s.openOrdersHelp}
             disabled={dependent}
+          />
+
+          <Toggle
+            value={guestTabs}
+            onChange={(value) => {
+              setGuestTabs(value);
+              edited();
+            }}
+            title={strings.tabs.settingLabel}
+            helpText={strings.tabs.settingHelp}
           />
 
           <View style={[styles.group, dependent ? styles.dimmed : null]}>

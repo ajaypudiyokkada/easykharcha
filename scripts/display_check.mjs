@@ -119,6 +119,7 @@ async function main() {
   const orderId = seeded[2];
   const scans = seedOut.match(/SCANS (\d+) (\d+)/);
   const reviewScan = scans?.[1];
+  const tabId = seedOut.match(/TAB (\d+)/)?.[1];
   const ekScan = scans?.[2];
 
   start(PYTHON, ['manage.py', 'runserver', '127.0.0.1:8000', '--noreload'], { cwd: BACKEND_DIR, env: ENV });
@@ -158,6 +159,7 @@ async function main() {
     ['order-new', '/orders/new'],
     ['take-payment', `/orders/new?orderId=${orderId}&settle=1`],
     ['count', '/count'],
+    ...(tabId ? [['tabs', '/tabs'], ['tab', `/tabs/${tabId}`]] : []),
     ['what-you-buy', '/settings/stock'],
     ['what-you-sell', '/settings/sell'],
     ...(reviewScan ? [['menu-review', `/menu-scan/review?businessId=${bid}&scanId=${reviewScan}&returnTo=settings`]] : []),
@@ -203,6 +205,9 @@ async function main() {
       { name: 'floor-cancel-sheet', path: '/floor', clicks: ['Table 1,', 'Cancel or reduce'] },
       { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
       { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
+      { name: 'add-to-tab-sheet', path: `/orders/new?orderId=${orderId}&settle=1`, clicks: ['Add to tab'] },
+      { name: 'tab-pay-part-sheet', path: `/tabs/${tabId}`, clicks: ['Pay part'] },
+      { name: 'tab-settle-sheet', path: `/tabs/${tabId}`, clicks: ['Settle full'] },
       { name: 'order-cancel-sheet', path: `/orders/${orderId}`, clicks: ['Cancel or reduce'] },
       // The order screen with items (a leading "?" skips a click when the control isn't there).
       { name: 'order-table-1item', path: '/orders/new', clicks: ['Add Butter naan'] },

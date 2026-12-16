@@ -104,6 +104,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
     lines = InvoiceLineSerializer(many=True, read_only=True)
     payments = InvoicePaymentSerializer(many=True, read_only=True)
     payment_mode = serializers.SerializerMethodField()
+    tab_info = serializers.SerializerMethodField()
     paid_total = serializers.SerializerMethodField()
     balance_due = serializers.SerializerMethodField()
     date_is_old = serializers.SerializerMethodField()
@@ -138,6 +139,7 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "void_reason",
             "payment_status",
             "payment_mode",
+            "tab_info",
             "payments",
             "paid_total",
             "balance_due",
@@ -211,6 +213,24 @@ class InvoiceSerializer(serializers.ModelSerializer):
         """There was a proof, but the retention period ended and it was purged."""
         proof = first_proof(obj)
         return proof is not None and proof.removed_at is not None
+
+    def get_tab_info(self, obj):
+        """Guest tabs: which tab this bill is on, and (once paid through it) when it was settled."""
+        if not obj.tab_id:
+            return None
+        tab = obj.tab
+        settled = None
+        if obj.payment_status == "paid":
+            last = obj.tab_allocations.order_by("-id").select_related("tab_payment").first()
+            if last:
+                settled = last.tab_payment.created_at.date().isoformat()
+        return {
+            "id": tab.id,
+            "number": tab.number,
+            "guest_name": tab.guest.name,
+            "room_ref": tab.guest.room_ref,
+            "settled_on": settled,
+        }
 
     def get_paid_total(self, obj) -> str:
         return str(paid_total(obj).quantize(Decimal("0.01")))

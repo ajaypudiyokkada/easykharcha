@@ -260,6 +260,8 @@ class BusinessSettings(models.Model):
         max_length=10, choices=OrderMode.choices, default=OrderMode.PREPAID
     )
     show_token_on_bill = models.BooleanField(default=True)
+    # Guest tabs (homestays, resorts): pay-later bills on a guest's tab. Off hides everything.
+    guest_tabs_enabled = models.BooleanField(default=False)
     # Step F3: print sizes. The Kitchen slip prints on a 58 or 80 mm roll; the Bill on a roll or on A5/A4.
     kitchen_slip_size = models.CharField(
         max_length=4, choices=[("58", "58 mm"), ("80", "80 mm")], default="80"
