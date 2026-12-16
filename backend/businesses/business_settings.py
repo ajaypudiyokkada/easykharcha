@@ -28,6 +28,7 @@ FIELDS = (
     "open_orders_enabled",
     "default_order_mode",
     "show_token_on_bill",
+    "guest_tabs_enabled",
     "wait_amber_minutes",
     "wait_red_minutes",
 )
@@ -109,7 +110,11 @@ class BusinessSettingsView(APIView):
 
     def patch(self, request, business_id):
         business = get_object_or_404(Business, id=business_id)
-        require_permission(business, request.user, "settings.manage")
+        # The Guest tabs switch alone can also be changed by a Manager.
+        only_tabs = set(request.data.keys()) == {"guest_tabs_enabled"}
+        require_permission(
+            business, request.user, "tabs.manage" if only_tabs else "settings.manage"
+        )
 
         settings_row = business.settings
         serializer = BusinessSettingsSerializer(settings_row, data=request.data, partial=True)

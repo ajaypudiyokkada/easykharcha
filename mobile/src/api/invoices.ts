@@ -42,7 +42,15 @@ export type Invoice = {
   created_at: string;
   voided_at: string | null;
   void_reason: string;
-  payment_status: 'paid' | 'unpaid' | 'part_paid';
+  payment_status: 'paid' | 'unpaid' | 'part_paid' | 'on_tab';
+  /** Guest tabs: the tab this bill sits on, and when it was settled through it. */
+  tab_info?: {
+    id: number;
+    number: string;
+    guest_name: string;
+    room_ref: string;
+    settled_on: string | null;
+  } | null;
   /** Step P2: what is paid so far and what is still owed (0 for a void invoice). */
   paid_total?: string;
   balance_due?: string;
@@ -104,6 +112,7 @@ export type InvoiceSettings = {
   require_payment_proof?: boolean;
   /** Read-only here; changed in Orders & Kitchen settings. */
   kitchen_tokens_enabled?: boolean;
+  guest_tabs_enabled?: boolean;
   show_token_on_bill?: boolean;
   /** Open orders: the switch, and how a new order starts (prepaid, open or ask). */
   open_orders_enabled?: boolean;

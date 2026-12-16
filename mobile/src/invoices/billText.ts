@@ -22,7 +22,7 @@ export type BillInvoice = {
   tax_rate: string;
   tax_amount: string;
   total: string;
-  payment_status: 'paid' | 'unpaid' | 'part_paid';
+  payment_status: 'paid' | 'unpaid' | 'part_paid' | 'on_tab';
   payment_mode: string;
   /** Step P2: shown as "Paid ₹X · Balance due ₹Y" while part paid. Never the tip. */
   paid_total?: string;
@@ -91,6 +91,7 @@ function receivedNote(line: { cash_received?: string | null; change_given?: stri
  * several, "Payment: Unpaid", and "Balance due ₹X" on a part-paid bill. `withReceived` (the printed bill
  * only) adds "(received ₹500, change ₹200)". Never the word "split", never the tip. */
 function paymentLines(invoice: BillInvoice, withReceived = false): string[] {
+  if (invoice.payment_status === 'on_tab') return ['Payment: On tab'];
   if (invoice.payment_status === 'unpaid') return ['Payment: Unpaid'];
   const partPaid = invoice.payment_status === 'part_paid';
   const due = partPaid ? [`Balance due ${money(invoice.balance_due ?? '0')}`] : [];

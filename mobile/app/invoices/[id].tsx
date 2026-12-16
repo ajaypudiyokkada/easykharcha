@@ -295,7 +295,15 @@ export default function InvoiceDetail() {
   const actions: ActionItem[] = [];
   if (invoice && !voided) {
     const canShare = invoice.source !== 'imported';
-    if (invoice.payment_status !== 'paid') {
+    // Guest tabs: a bill that sits on a tab is paid from the tab, never on its own.
+    const onTab = Boolean(invoice.tab_info) && invoice.payment_status !== 'paid';
+    if (onTab) {
+      actions.push({
+        key: 'partOfTab',
+        label: strings.tabs.partOfTab,
+        onPress: () => router.push(`/tabs/${invoice.tab_info?.id}` as never),
+      });
+    } else if (invoice.payment_status !== 'paid') {
       actions.push({ key: 'record', label: pay.split.recordPayment, onPress: openRecord });
     }
     if (canShare) {
@@ -307,7 +315,9 @@ export default function InvoiceDetail() {
       });
       actions.push({ key: 'print', label: s.print, onPress: share.onPrint, disabled: share.busy });
     }
-    if (invoice.payment_status === 'unpaid') {
+    if (onTab) {
+      // Nothing else to do with the payment here: the tab takes it.
+    } else if (invoice.payment_status === 'unpaid') {
       actions.push({
         key: 'markPaid',
         label: pay.markPaid,
@@ -328,7 +338,10 @@ export default function InvoiceDetail() {
         },
       });
     }
-    if (isOwner) {
+    if (
+      isOwner ||
+      (invoice.payment_status === 'on_tab' && can(business?.permissions ?? [], 'tabs.manage'))
+    ) {
       actions.push({
         key: 'void',
         label: s.voidButton,

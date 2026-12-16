@@ -350,7 +350,9 @@ function InvoiceRow({
                 ? strings.invoice.payment.split.partPaidChip(
                     formatPaise(parseScaled(invoice.balance_due ?? '0', 2) ?? 0),
                   )
-                : strings.invoice.payment.unpaid}
+                : invoice.payment_status === 'on_tab'
+                  ? strings.tabs.onTab
+                  : strings.invoice.payment.unpaid}
           </Small>
         </View>
       </View>
