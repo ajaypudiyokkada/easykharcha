@@ -47,6 +47,10 @@ import {
 import { bodySignature, refusalMessage } from '../../src/invoices/refusal';
 import { normaliseIndianMobile, quantityMilli, ratePaise } from '../../src/invoices/validate';
 import { useSlipPrinter } from '../../src/orders/useSlipPrinter';
+import type { TabSpec } from '../../src/api/tabs';
+import { TabAddedLine } from '../../src/tabs/TabAddedLine';
+import { useGuestTabsOn } from '../../src/tabs/useGuestTabsOn';
+import { WhoseTabSheet } from '../../src/tabs/WhoseTabSheet';
 import { TablePickerSheet } from '../../src/orders/TablePickerSheet';
 import { getSessionTable, setSessionTable } from '../../src/orders/sessionTable';
 import type { DiningTable } from '../../src/api/tables';
@@ -160,6 +164,10 @@ export default function NewOrder() {
   const [chosenFlow, setChosenFlow] = useState<'prepaid' | 'open' | null>(null);
   const [openOrder, setOpenOrder] = useState<OpenOrderDetail | null>(null);
   const [tokenWarn, setTokenWarn] = useState<string | null>(null);
+  // Guest tabs: "Add to tab" saves the bill unpaid on a guest's tab instead of taking payment.
+  const guestTabsOn = useGuestTabsOn();
+  const [tabSheet, setTabSheet] = useState(false);
+  const pendingTab = useRef<TabSpec | null>(null);
   const settleStarted = useRef(false);
   const [errors, setErrors] = useState<Errors>(NO_ERRORS);
   const [sellItems, setSellItems] = useState<SellItem[] | null>(null);
@@ -522,13 +530,17 @@ export default function NewOrder() {
     return true;
   }
 
-  async function placeOrder(confirmOpenTokens = false) {
+  async function placeOrder(confirmOpenTokens = false, tabSpec: TabSpec | null = null) {
     if (savingRef.current) return;
-    const found = validatePayment();
-    setErrors(found);
-    const foundSplit = validateSplit(totals.total, split, requireProof, splitWords);
-    setSplitErrors(foundSplit);
-    if (hasErrors(found) || hasSplitErrors(foundSplit)) return;
+    const onTab = tabSpec ?? (confirmOpenTokens ? pendingTab.current : null);
+    pendingTab.current = onTab;
+    if (!onTab) {
+      const found = validatePayment();
+      setErrors(found);
+      const foundSplit = validateSplit(totals.total, split, requireProof, splitWords);
+      setSplitErrors(foundSplit);
+      if (hasErrors(found) || hasSplitErrors(foundSplit)) return;
+    }
     savingRef.current = true;
     setSaving(true);
     setFailedText(null);
@@ -557,7 +569,7 @@ export default function NewOrder() {
         subtotal: paiseToDecimal(totals.subtotal),
         tax_amount: paiseToDecimal(totals.tax),
         total: paiseToDecimal(totals.total),
-        payment: paymentBody(split),
+        ...(onTab ? { tab: onTab } : { payment: paymentBody(split) }),
       };
       // A retry of the same body reuses the key (so a lost reply can never make a second order); a
       // body changed after a refusal gets a new key.
@@ -795,6 +807,15 @@ export default function NewOrder() {
           }}
           onCancel={() => setTokenWarn(null)}
         />
+        <WhoseTabSheet
+          visible={tabSheet}
+          busy={saving}
+          onClose={() => setTabSheet(false)}
+          onConfirm={(spec) => {
+            setTabSheet(false);
+            void placeOrder(false, spec);
+          }}
+        />
         {refusal ? (
           <View style={styles.failBox}>
             <Banner kind="error">{refusal}</Banner>
@@ -807,7 +828,7 @@ export default function NewOrder() {
             <Button
               label={s.tryAgain}
               variant="secondary"
-              onPress={() => placeOrder()}
+              onPress={() => placeOrder(false, pendingTab.current)}
               disabled={saving}
             />
           </View>
@@ -836,6 +857,14 @@ export default function NewOrder() {
           onPress={() => placeOrder()}
           disabled={saving || !isFullyPaid(totals.total, split)}
         />
+        {guestTabsOn ? (
+          <Button
+            label={strings.tabs.addToTab}
+            variant="outline"
+            onPress={() => setTabSheet(true)}
+            disabled={saving}
+          />
+        ) : null}
         <Button label={s.back} variant="secondary" onPress={backFromPayment} disabled={saving} />
       </>
     );
@@ -1473,6 +1502,7 @@ function SuccessView({
       {placed.order_label ? <Body style={styles.bold}>{placed.order_label}</Body> : null}
       <Body style={styles.muted}>{placed.token_id ? s.placedBody : o.billedBody}</Body>
       {billFailed ? <Banner kind="warning">{s.billLoadFailed}</Banner> : null}
+      {invoice?.tab_info ? <TabAddedLine invoice={invoice} /> : null}
       {invoice ? <InvoiceActions invoice={invoice} /> : null}
       {slipError ? <Banner kind="error">{slipError}</Banner> : null}
       {placed.token_id ? (

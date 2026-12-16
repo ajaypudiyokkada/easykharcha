@@ -225,6 +225,7 @@ def _set_status_from_lines(invoice: Invoice, user) -> None:
     """Paid when the lines equal the total, Part paid when they are less (and there is at least
     one), Unpaid when there are none. Saves the status fields."""
     paid = paid_total(invoice)
+    invoice.amount_paid = paid
     if paid >= invoice.total:
         invoice.payment_status = PaymentStatus.PAID
         if invoice.paid_at is None:
@@ -235,10 +236,11 @@ def _set_status_from_lines(invoice: Invoice, user) -> None:
         invoice.paid_at = None
         invoice.paid_by = None
     else:
-        invoice.payment_status = PaymentStatus.UNPAID
+        # A bill on a guest's tab with nothing paid yet is "On tab", not plain unpaid.
+        invoice.payment_status = PaymentStatus.ON_TAB if invoice.tab_id else PaymentStatus.UNPAID
         invoice.paid_at = None
         invoice.paid_by = None
-    invoice.save(update_fields=["payment_status", "paid_at", "paid_by"])
+    invoice.save(update_fields=["payment_status", "paid_at", "paid_by", "amount_paid"])
 
 
 def _check_balance_needs_customer(invoice: Invoice) -> None:
@@ -322,6 +324,12 @@ def log_paid(*, user, invoice: Invoice) -> None:
     )
 
 
+def refuse_if_on_tab(invoice: Invoice) -> None:
+    """A bill that sits on a guest's tab is paid through the tab, never on its own."""
+    if invoice.tab_id and invoice.payment_status != PaymentStatus.PAID:
+        raise InvoiceValidationError({"tab": "This bill is part of a tab. Pay it from the tab."})
+
+
 def mark_paid(*, invoice: Invoice, user, raw) -> tuple[Invoice, bool]:
     """Returns (invoice, changed). Already paid the same single way: unchanged. Paid a different way:
     409. A void invoice can't be marked paid."""
@@ -335,6 +343,7 @@ def mark_paid(*, invoice: Invoice, user, raw) -> tuple[Invoice, bool]:
         locked = Invoice.objects.select_for_update().get(id=invoice.id)
         if locked.status == InvoiceStatus.VOID:
             raise InvoiceValidationError({"status": "A void invoice can't be marked paid."})
+        refuse_if_on_tab(locked)
         if locked.payment_status == PaymentStatus.PAID:
             if legacy and derived_mode(locked) == mode:
                 return locked, False
@@ -489,6 +498,7 @@ def record_payment(*, invoice: Invoice, user, raw, key: str | None = None) -> tu
                 return locked, False
             if locked.status == InvoiceStatus.VOID:
                 raise InvoiceValidationError({"status": "A void invoice can't take a payment."})
+            refuse_if_on_tab(locked)
             if balance_due(locked) <= ZERO:
                 raise InvoiceValidationError({"payments": "This invoice has no balance due."})
             _append_line(locked, business, user, body, key)

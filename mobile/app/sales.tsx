@@ -17,6 +17,7 @@ import { contentWidthFor } from '../src/orders/orderLayout';
 import { RunningOrdersList } from '../src/orders/RunningOrdersList';
 import { useRunningOrders } from '../src/orders/useRunningOrders';
 import { OrderCard } from '../src/sales/OrderCard';
+import { SalesTop } from '../src/tabs/SalesTop';
 import { strings } from '../src/strings';
 import { colours, fonts, radii, spacing, type } from '../src/theme/tokens';
 import {
@@ -179,6 +180,8 @@ export default function Sales() {
                 <Heading level={1}>{s.title}</Heading>
                 <Body style={styles.subtitle}>{s.subtitle}</Body>
               </View>
+
+              {canRecord ? <SalesTop timezone={timezone} /> : null}
 
               {canRecord ? (
                 <View style={styles.newBill}>
@@ -360,6 +363,8 @@ export default function Sales() {
               <Heading level={1}>{s.title}</Heading>
               <Body style={styles.subtitle}>{s.subtitle}</Body>
             </View>
+
+            {canRecord ? <SalesTop timezone={timezone} /> : null}
 
             {canRecord ? (
               <View style={styles.newBill}>

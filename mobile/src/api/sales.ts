@@ -37,7 +37,7 @@ export type SaleOrder = {
   time: string;
   document: 'tax_invoice' | 'bill_of_supply' | 'bill' | null;
   source: 'created' | 'imported' | null;
-  payment_status: 'paid' | 'unpaid' | 'part_paid' | null;
+  payment_status: 'paid' | 'unpaid' | 'part_paid' | 'on_tab' | null;
   payment_mode: string | null;
   payment_proof_attached: boolean;
   /** Step P1: the payment lines of an invoice, and its tip. */

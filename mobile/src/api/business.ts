@@ -77,6 +77,7 @@ export type BusinessSettings = {
   /** Orders & Kitchen add-on (Step 3). */
   kitchen_tokens_enabled: boolean;
   open_orders_enabled: boolean;
+  guest_tabs_enabled: boolean;
   default_order_mode: 'open' | 'prepaid' | 'ask';
   show_token_on_bill: boolean;
   wait_amber_minutes: number;

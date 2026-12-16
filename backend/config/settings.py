@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "sales",
     "invoices",
     "orders",
+    "tabs",
     "countimport",
     "alerts",
     "reports",

@@ -30,6 +30,7 @@ ALL_PERMISSIONS: frozenset[str] = frozenset(
         "sellitems.manage",
         "business.manage",
         "settings.manage",
+        "tabs.manage",
         "team.manage",
         "team.view",
         "counts.create",
@@ -83,6 +84,7 @@ _LOWER_ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
             "orders.open",
             "orders.cancel",
             "orders.settle",
+            "tabs.manage",
         }
     ),
     AccessRole.HEAD_CHEF: frozenset(

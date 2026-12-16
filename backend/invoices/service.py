@@ -13,6 +13,7 @@ from businesses.gst import resolve_gst_rate
 from businesses.models import Business
 from sales.models import Sale, SaleSource
 from sales.service import MAX_LINES, business_today, record_sales, row_errors_from
+from tabs.service import attach_invoice, parse_tab, refresh_tab
 
 from .exceptions import GstRateMissing, GstSetupIncomplete, InvoiceValidationError
 from .models import (
@@ -155,6 +156,11 @@ def create_invoice(*, business: Business, user, data) -> tuple[Invoice, bool]:
     # nothing at all is created.
     payment, payment_errors = parse_payment(business, data.get("payment"))
     field_errors.update(payment_errors)
+    try:
+        tab = parse_tab(business, data.get("tab"), payment)
+    except InvoiceValidationError as exc:
+        field_errors.update(exc.field_errors)
+        tab = None
 
     sale_date = header.get("sale_date")
     if sale_date and sale_date > business_today(business):
@@ -171,6 +177,7 @@ def create_invoice(*, business: Business, user, data) -> tuple[Invoice, bool]:
         customer_name=header.get("customer_name", ""),
         customer_phone=header.get("customer_phone", ""),
         payment=payment,
+        tab=tab,
         idempotency_key=key,
         client_totals={name: header.get(name) for name in ("subtotal", "tax_amount", "total")},
         field_errors=field_errors,
@@ -188,6 +195,7 @@ def create_invoice_from_lines(
     customer_phone: str = "",
     payment: dict | None = None,
     allow_balance: bool = True,
+    tab: dict | None = None,
     idempotency_key: str | None = None,
     client_totals: dict | None = None,
     field_errors: dict | None = None,
@@ -305,6 +313,9 @@ def create_invoice_from_lines(
                     payment=payment,
                     allow_balance=allow_balance,
                 )
+            if tab and not payment:
+                # Guest tabs: the bill is saved unpaid on the guest's tab, inside this transaction.
+                attach_invoice(invoice, tab)
             # Sale.amount is the line amount BEFORE tax: tax is never counted as sales.
             sales = record_sales(
                 business=business,
@@ -384,6 +395,8 @@ def void_invoice(*, invoice: Invoice, user, reason: str) -> Invoice:
         locked.voided_at = now
         locked.void_reason = reason
         locked.save(update_fields=["status", "voided_by", "voided_at", "void_reason"])
+        if locked.tab_id:
+            refresh_tab(locked.tab)
 
     log_action(
         user=user,

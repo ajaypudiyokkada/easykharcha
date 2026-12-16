@@ -192,4 +192,27 @@ _scan = MenuScan.objects.create(business=business, created_by=owner, status="don
 _scan2 = MenuScan.objects.create(business=business, created_by=owner, status="done", temp_dir="y", result=_long_menu)
 EkSetupRun.objects.create(business=business, menu_scan=_scan2, status=EkSetupRunStatus.RUNNING, stage="recipes")
 print("SCANS", _scan.id, _scan2.id)
+# Guest tabs: the switch on, one guest with two bills on an open tab.
+row.guest_tabs_enabled = True
+row.save(update_fields=["guest_tabs_enabled"])
+_dish = SellItem.objects.filter(business=business).first()
+_tab_id = 0
+_guest = {"guest": {"name": "Asha Verma", "mobile": "9876543210", "room_ref": "Room 104"}}
+for _n in range(2):
+    _made = api.post(
+        biz + "invoices/",
+        {
+            "sale_date": timezone.localdate().isoformat(),
+            "lines": [{"sell_item": _dish.id, "quantity": "2", "rate": str(_dish.selling_price)}],
+            "idempotency_key": f"disp-tab-{_n}",
+            "tab": _guest if _n == 0 else {"guest_id": _tab_guest},
+        },
+        format="json",
+    )
+    _tab_id = _made.json()["tab_info"]["id"]
+    if _n == 0:
+        from tabs.models import Tab
+
+        _tab_guest = Tab.objects.get(id=_tab_id).guest_id
+print("TAB", _tab_id)
 print("SEED OK", business.id, t1["order_id"])
