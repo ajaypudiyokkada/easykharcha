@@ -18,6 +18,9 @@ type Props = {
   colour?: string;
   /** Pairs with `colour` — the text/spinner colour that reads clearly on it (see bestTextOn). */
   textColour?: string;
+  /** Half-width use (two buttons side by side): tighter padding and a slightly smaller label, and it
+   * fills the height of its cell so a pair stays the same height. */
+  compact?: boolean;
 };
 
 /**
@@ -33,6 +36,7 @@ export function Button({
   loading = false,
   colour,
   textColour,
+  compact = false,
 }: Props) {
   const isDisabled = disabled || loading;
   const colourOverride = variant === 'primary' && colour ? { backgroundColor: colour } : null;
@@ -46,6 +50,7 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.base,
+        compact ? styles.compact : null,
         variantStyles[variant],
         colourOverride,
         isDisabled && variant !== 'link' ? styles.disabled : null,
@@ -69,6 +74,7 @@ export function Button({
       <Body
         style={[
           styles.label,
+          compact ? styles.labelCompact : null,
           textStyles[variant],
           textColourOverride,
           isDisabled && variant !== 'link' ? styles.disabledLabel : null,
@@ -93,6 +99,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.sm,
   },
+  compact: { paddingHorizontal: spacing.sm, flexGrow: 1 },
   pressed: {
     opacity: 0.85,
   },
@@ -103,6 +110,7 @@ const styles = StyleSheet.create({
   disabledLabel: {
     color: colours.muted,
   },
+  labelCompact: { fontSize: type.sm },
   label: {
     fontFamily: fonts.bodyExtraBold,
     fontSize: type.md,
