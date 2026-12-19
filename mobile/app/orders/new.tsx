@@ -1541,16 +1541,21 @@ function SuccessView({
       <View style={styles.successIcon}>
         <Icon name="success" size={32} colour={colours.card} />
       </View>
-      <Heading level={2}>{placed.token_id ? s.placed : o.billedTitle}</Heading>
+      <Heading level={2}>
+        {invoice?.tab_info ? strings.tabs.addedTitle : placed.token_id ? s.placed : o.billedTitle}
+      </Heading>
       {placed.token_id ? (
         <Body style={styles.tokenNumber} accessibilityLabel={placed.token_display}>
           {placed.token_display}
         </Body>
       ) : null}
       {placed.order_label ? <Body style={styles.bold}>{placed.order_label}</Body> : null}
-      <Body style={styles.muted}>{placed.token_id ? s.placedBody : o.billedBody}</Body>
+      {invoice?.tab_info ? (
+        <TabAddedLine invoice={invoice} />
+      ) : (
+        <Body style={styles.muted}>{placed.token_id ? s.placedBody : o.billedBody}</Body>
+      )}
       {billFailed ? <Banner kind="warning">{s.billLoadFailed}</Banner> : null}
-      {invoice?.tab_info ? <TabAddedLine invoice={invoice} /> : null}
       {invoice ? <InvoiceActions invoice={invoice} /> : null}
       {slipError ? <Banner kind="error">{slipError}</Banner> : null}
       {placed.token_id ? (

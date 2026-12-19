@@ -149,5 +149,5 @@ export function formatDuration(minutes: number): string {
   const m = Math.max(0, Math.floor(minutes));
   if (m < 60) return strings.floorBoard.durationMin(m);
   if (m < 1440) return strings.floorBoard.durationHour(Math.floor(m / 60), m % 60);
-  return strings.floorBoard.durationDay(Math.floor(m / 1440));
+  return strings.floorBoard.durationDay(Math.floor(m / 1440), Math.floor((m % 1440) / 60));
 }

@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
+import { StyleSheet } from 'react-native';
 
 import type { Invoice } from '../api/invoices';
 import type { TabDetail } from '../api/tabs';
 import { useAuth } from '../auth/AuthContext';
 import { formatRupees } from '../format';
 import { strings } from '../strings';
-import { Banner } from '../ui';
+import { colours } from '../theme/tokens';
+import { Body } from '../ui';
 
-/** Success line for a bill saved on a tab: "Added to Asha's tab (Room 104) · Tab total ₹850". */
+/** Subtitle for a bill saved on a tab: "Not paid yet · Asha's tab (Room 104) · Tab total ₹850". */
 export function TabAddedLine({ invoice }: { invoice: Invoice }) {
   const { authedFetch, businesses } = useAuth();
   const businessId = businesses[0]?.id;
@@ -21,10 +23,14 @@ export function TabAddedLine({ invoice }: { invoice: Invoice }) {
   }, [authedFetch, businessId, info]);
   if (!info) return null;
   return (
-    <Banner kind="success">
-      {strings.tabs
-        .addedTo(info.guest_name, info.room_ref, total === null ? '' : formatRupees(total))
-        .replace(/ · Tab total $/, '')}
-    </Banner>
+    <Body style={styles.muted}>
+      {strings.tabs.addedSubtitle(
+        info.guest_name,
+        info.room_ref,
+        total === null ? '' : formatRupees(total),
+      )}
+    </Body>
   );
 }
+
+const styles = StyleSheet.create({ muted: { color: colours.muted } });

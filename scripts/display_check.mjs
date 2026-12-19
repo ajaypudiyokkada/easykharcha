@@ -230,6 +230,13 @@ async function main() {
       // The order screen with items (a leading "?" skips a click when the control isn't there).
       { name: 'order-table-1item', path: '/orders/new', clicks: ['Add Butter naan'] },
       { name: 'order-table-long', path: '/orders/new', clicks: Array(60).fill('Add Butter naan') },
+      // Guest tabs: Sales search results with their badges, and the success screen after Add to tab.
+      { name: 'tabs-sales-search', path: '/sales', clicks: ['On tab'] },
+      {
+        name: 'tabs-added-success',
+        path: '/orders/new',
+        clicks: ['Add Butter naan', 'Take payment', 'Add to tab', 'Asha Verma'],
+      },
       { name: 'order-table-6items', path: '/orders/new', clicks: SIX_ITEMS },
       {
         name: 'order-counter-6items',
@@ -270,7 +277,7 @@ async function main() {
             if (byLabel) return byLabel;
             // A button with visible text only (no aria-label): match its text.
             return (
-              [...document.querySelectorAll('[role="button"]')].find(
+              [...document.querySelectorAll('[role="button"],[role="radio"]')].find(
                 (el) => (el.textContent ?? '').trim().startsWith(prefix) && visible(el),
               ) ?? null
             );

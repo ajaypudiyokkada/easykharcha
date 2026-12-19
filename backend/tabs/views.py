@@ -1,3 +1,4 @@
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
@@ -6,7 +7,8 @@ from rest_framework.views import APIView
 
 from businesses.models import Business
 from businesses.permissions import access_or_403, permissions_for
-from invoices.exceptions import InvoiceValidationError
+from invoices.exceptions import InvoiceValidationError, ProofNotAvailable, ProofRemoved
+from invoices.images import absolute_path
 from invoices.models import InvoiceStatus
 from invoices.payment import balance_due
 
@@ -116,6 +118,31 @@ class TabDetailView(APIView):
             for p in tab.payments.select_related("received_by")
         ]
         return Response(data)
+
+
+class TabPaymentProofView(APIView):
+    """Streams the proof photo of one tab payment, only to Owner/Manager. Served through Django and
+    never cached, like an invoice's payment proof."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, business_id, tab_id, payment_id):
+        business = _business(request, business_id, any_of=("tabs.manage",))
+        tab = get_object_or_404(Tab, id=tab_id, business=business)
+        payment = get_object_or_404(tab.payments.select_related("proof"), id=payment_id)
+        proof = payment.proof
+        if proof is None:
+            raise ProofNotAvailable()
+        if proof.removed_at is not None:
+            raise ProofRemoved()
+        try:
+            handle = absolute_path(proof).open("rb")
+        except (FileNotFoundError, ValueError, OSError):
+            raise ProofRemoved() from None
+        response = FileResponse(handle, content_type="image/jpeg")
+        response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
 
 class TabPaymentView(APIView):
