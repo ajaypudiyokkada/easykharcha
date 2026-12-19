@@ -1249,3 +1249,4 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Guest tabs (switch in Orders & Kitchen): Guest/Tab/TabPayment models (tabs app, migrations tabs 0001, invoices 0012-0013, businesses 0022), Add to tab on Take payment and Bill & pay, Open tabs list and Tab screen with Settle full / Pay part (oldest bill first), visible bill search on Sales. display_check opens the new screens and sheets.
 - Order bar: Send to kitchen always left, Take payment right (style follows order type), equal height; laptop panel pins total + buttons.
 - Laptop order screen: panel runs full height; compact one-row items (tap to open Rate/note/Remove).
+- Guest tabs polish: Added-to-tab success text, Part paid left, proof thumbnails (Owner/Manager), search badges, durations.

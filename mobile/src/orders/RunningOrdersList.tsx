@@ -3,7 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { RunningOrders } from '../api/orders';
-import { formatRupees } from '../format';
+import { formatDuration, formatRupees } from '../format';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Body, Button, Small } from '../ui';
@@ -45,7 +45,10 @@ export function RunningOrdersList({ data, canAdd, canBill, showEmpty }: Props) {
             <Body style={styles.name}>{order.label || strings.order.defaultLabel}</Body>
             <Small style={styles.meta}>
               {[
-                s.openFor(Math.floor(order.open_seconds / 60)),
+                s.openFor(
+                  Math.floor(order.open_seconds / 60),
+                  formatDuration(Math.floor(order.open_seconds / 60)),
+                ),
                 s.runningItems(order.items_count),
                 order.tokens_in_kitchen > 0 ? s.inKitchen(order.tokens_in_kitchen) : null,
               ]

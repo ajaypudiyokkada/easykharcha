@@ -107,6 +107,24 @@ class TabTests(TestCase):
         proof = self.proof()
         self.pay(tab, {"mode": "upi", "amount": "100", "reference": "UTR1", "proof_id": proof.id})
 
+    def test_the_payment_proof_is_for_the_owner_only_and_needs_a_proof(self):
+        _, _, _, tab = self.three_bills()
+        cash = self.pay(tab, {"mode": "cash", "amount": "50"})
+        proof = self.proof()
+        upi = self.pay(
+            tab, {"mode": "upi", "amount": "100", "reference": "UTR1", "proof_id": proof.id}
+        )
+        url = self.base + f"tabs/{tab.id}/payments/%s/proof/"
+        # A cash payment has no proof.
+        self.assertEqual(self.api.get(url % cash["payment_id"]).status_code, 404)
+        # The owner is allowed (the stored file is a stub here, so it reports it as gone).
+        self.assertNotEqual(self.api.get(url % upi["payment_id"]).status_code, 403)
+        # Someone who is not on this business is refused.
+        stranger = User.objects.create_user(mobile="9100007001", name="S", password="x-Pass-1")
+        other = APIClient()
+        other.force_authenticate(stranger)
+        self.assertEqual(other.get(url % upi["payment_id"]).status_code, 403)
+
     def test_tab_bills_cannot_be_paid_on_their_own(self):
         first, _, _, _ = self.three_bills()
         res = self.api.post(

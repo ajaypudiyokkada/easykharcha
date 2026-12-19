@@ -10,6 +10,7 @@ import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Banner, Body, Icon, Small, TextField } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
+import { PaymentBadge } from './PaymentBadge';
 import { ChoiceChips } from './Chips';
 import { useGuestTabsOn } from './useGuestTabsOn';
 
@@ -107,15 +108,12 @@ export function SalesTop({ timezone }: { timezone: string }) {
                 <View style={styles.rowText}>
                   <Body style={styles.bold}>{invoice.number}</Body>
                   <Small style={styles.muted}>
-                    {[
-                      invoice.customer_name,
-                      invoice.tab_info?.room_ref,
-                      invoice.payment_status === 'on_tab' ? s.onTab : '',
-                    ]
+                    {[invoice.customer_name, invoice.tab_info?.room_ref]
                       .filter(Boolean)
                       .join(' · ')}
                   </Small>
                 </View>
+                <PaymentBadge status={invoice.payment_status} balance={invoice.balance_due} />
                 <Body style={styles.bold}>{formatRupees(invoice.total)}</Body>
               </Pressable>
             ))}

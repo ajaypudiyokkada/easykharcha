@@ -90,7 +90,7 @@ export function TabPaymentSheet({
         />
         <TextField
           label={s.amount}
-          value={amount}
+          value={full ? formatRupees(tab.balance) : amount}
           onChangeText={setAmount}
           keyboardType="decimal-pad"
           editable={!full}

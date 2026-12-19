@@ -5,6 +5,8 @@ import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-n
 import type { TabDetail } from '../../src/api/tabs';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
+import { PaymentBadge } from '../../src/tabs/PaymentBadge';
+import { ProofThumb } from '../../src/tabs/ProofThumb';
 import { formatDate, formatRupees } from '../../src/format';
 import { printReceipt } from '../../src/invoices/print';
 import { strings } from '../../src/strings';
@@ -30,12 +32,6 @@ import { contentWidthFor, WORK_TWO_PANEL_MIN } from '../../src/orders/orderLayou
 import { useWindowDimensions } from 'react-native';
 
 const s = strings.tabs;
-const STATUS_LABEL: Record<string, string> = {
-  paid: 'Paid',
-  part_paid: 'Part paid',
-  on_tab: s.onTab,
-  unpaid: 'Unpaid',
-};
 
 /** One guest's tab: every bill, the totals, the payment history, and the two ways to pay. */
 export default function TabScreen() {
@@ -45,6 +41,7 @@ export default function TabScreen() {
   const { width } = useWindowDimensions();
   const business = businesses[0];
   const allowed = Boolean(business && can(business.permissions ?? [], 'sales.create'));
+  const canSeeProof = Boolean(business && can(business.permissions ?? [], 'tabs.manage'));
   const { on: tabsOn, loaded: tabsLoaded } = useGuestTabs(allowed);
   const [tab, setTab] = useState<TabDetail | null>(null);
   const [failed, setFailed] = useState(false);
@@ -154,9 +151,7 @@ export default function TabScreen() {
             <Body style={styles.bold}>{inv.number}</Body>
             <Small style={styles.muted}>{formatDate(inv.sale_date, business.timezone)}</Small>
           </View>
-          <View style={styles.badge}>
-            <Small style={styles.badgeText}>{STATUS_LABEL[inv.payment_status]}</Small>
-          </View>
+          <PaymentBadge status={inv.payment_status} balance={inv.balance} />
           <Body style={styles.bold}>{formatRupees(inv.total)}</Body>
         </Pressable>
       ))}
@@ -169,7 +164,10 @@ export default function TabScreen() {
       {tab.payments.length === 0 ? <Small style={styles.muted}>{s.noPayments}</Small> : null}
       {tab.payments.map((p) => (
         <View key={p.id} style={styles.totalRow}>
-          <Small style={styles.muted}>
+          {canSeeProof && p.mode !== 'cash' && p.proof_available ? (
+            <ProofThumb tabId={tab.id} paymentId={p.id} />
+          ) : null}
+          <Small style={[styles.muted, styles.flex]}>
             {[
               formatDate(p.created_at, business.timezone),
               strings.invoice.payment.modes[p.mode as keyof typeof strings.invoice.payment.modes] ??
@@ -329,6 +327,7 @@ const styles = StyleSheet.create({
     backgroundColor: colours.mint,
   },
   badgeText: { color: colours.text, fontFamily: fonts.bodyExtraBold },
+  flex: { flex: 1, minWidth: 0 },
   bold: { fontFamily: fonts.bodyExtraBold },
   muted: { color: colours.muted },
 });
