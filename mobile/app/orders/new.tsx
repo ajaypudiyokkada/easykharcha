@@ -25,6 +25,7 @@ import { gstSplit } from '../../src/invoices/gstMath';
 import { AddItemSheet } from '../../src/invoices/AddItemSheet';
 import {
   LineCard,
+  WideLineRow,
   SummaryRow,
   TotalsBlock,
   lineAmount,
@@ -174,6 +175,8 @@ export default function NewOrder() {
   const [settings, setSettings] = useState<InvoiceSettings | null>(null);
   const [addVisible, setAddVisible] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
+  // Laptop order panel: the one item row that is open (Rate, note, Remove).
+  const [openRow, setOpenRow] = useState<number | null>(null);
   const [orderOpen, setOrderOpen] = useState(false);
   const [discardVisible, setDiscardVisible] = useState(false);
   const [removed, setRemoved] = useState<{ line: InvoiceLineDraft; index: number } | null>(null);
@@ -1144,7 +1147,7 @@ export default function NewOrder() {
 
   // The order's lines (and Undo last, only when there is something to undo), used beside the tiles on
   // wide screens and inside the order sheet on a phone.
-  const orderLinesBlock = (
+  const buildLinesBlock = (wideRows: boolean) => (
     <>
       {lines.length === 0 ? (
         <View style={[styles.card, styles.emptyCard]}>
@@ -1157,19 +1160,35 @@ export default function NewOrder() {
           </Small>
         </View>
       ) : (
-        lines.map((line, index) => (
-          <LineCard
-            key={line.sellItemId}
-            line={line}
-            amount={amounts[index]}
-            errors={errors.rows[index]}
-            onRate={(value) => updateLine(index, { rate: value })}
-            onQuantity={(value) => updateLine(index, { quantity: value })}
-            onStep={(delta) => step(index, delta)}
-            onRemove={() => removeWithUndo(index)}
-            onNote={(value) => updateLine(index, { note: value })}
-          />
-        ))
+        lines.map((line, index) =>
+          wideRows ? (
+            <WideLineRow
+              key={line.sellItemId}
+              line={line}
+              amount={amounts[index]}
+              errors={errors.rows[index]}
+              expanded={openRow === line.sellItemId}
+              onToggle={() => setOpenRow(openRow === line.sellItemId ? null : line.sellItemId)}
+              onRate={(value) => updateLine(index, { rate: value })}
+              onQuantity={(value) => updateLine(index, { quantity: value })}
+              onStep={(delta) => step(index, delta)}
+              onRemove={() => removeWithUndo(index)}
+              onNote={(value) => updateLine(index, { note: value })}
+            />
+          ) : (
+            <LineCard
+              key={line.sellItemId}
+              line={line}
+              amount={amounts[index]}
+              errors={errors.rows[index]}
+              onRate={(value) => updateLine(index, { rate: value })}
+              onQuantity={(value) => updateLine(index, { quantity: value })}
+              onStep={(delta) => step(index, delta)}
+              onRemove={() => removeWithUndo(index)}
+              onNote={(value) => updateLine(index, { note: value })}
+            />
+          ),
+        )
       )}
       {removed ? (
         <View style={styles.undoBar}>
@@ -1182,6 +1201,9 @@ export default function NewOrder() {
       ) : null}
     </>
   );
+
+  const orderLinesBlock = buildLinesBlock(false);
+  const wideLinesBlock = buildLinesBlock(true);
 
   const totalsBlock =
     lines.length > 0 ? (
@@ -1200,7 +1222,7 @@ export default function NewOrder() {
   const orderPanelBody = (
     <>
       <Heading level={3}>{inv.itemsTitle}</Heading>
-      {orderLinesBlock}
+      {wideLinesBlock}
       <Button label={inv.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
       {totalsBlock}
       {bothMode ? null : (
@@ -1232,6 +1254,21 @@ export default function NewOrder() {
     tableMode ? (selectedTable?.name ?? s.noTable) : effectiveLabel
   }`;
 
+  const pageHead = (
+    <>
+      <Header title={addonMode ? o.addItemsTitle(effectiveLabel) : s.title} onBack={cancel} />
+      {wide ? (
+        <Small style={styles.muted}>
+          {bothMode ? o.askSubtitle : sendMode ? o.subtitle : s.subtitle}
+        </Small>
+      ) : null}
+      {itemsFailed ? <Banner kind="error">{inv.errors.loadItems}</Banner> : null}
+      {(sendMode || bothMode) && refusal ? <Banner kind="error">{refusal}</Banner> : null}
+      {(sendMode || bothMode) && failedText ? <Banner kind="error">{failedText}</Banner> : null}
+      {!canTakePay && settings && !openAllowed ? <Banner kind="warning">{o.offNote}</Banner> : null}
+    </>
+  );
+
   // --- the form ---
   const screen = (
     <Screen
@@ -1256,38 +1293,28 @@ export default function NewOrder() {
       }
     >
       <View style={[styles.page, wide ? styles.pageFit : null]}>
-        <Header title={addonMode ? o.addItemsTitle(effectiveLabel) : s.title} onBack={cancel} />
-        {wide ? (
-          <Small style={styles.muted}>
-            {bothMode ? o.askSubtitle : sendMode ? o.subtitle : s.subtitle}
-          </Small>
-        ) : null}
-        {itemsFailed ? <Banner kind="error">{inv.errors.loadItems}</Banner> : null}
-        {(sendMode || bothMode) && refusal ? <Banner kind="error">{refusal}</Banner> : null}
-        {(sendMode || bothMode) && failedText ? <Banner kind="error">{failedText}</Banner> : null}
-        {!canTakePay && settings && !openAllowed ? (
-          <Banner kind="warning">{o.offNote}</Banner>
-        ) : null}
+        {wide ? null : pageHead}
 
         {wide ? (
-          <>
-            {addonMode ? null : setupBlock}
-            <View style={styles.wideForm}>
+          <View style={styles.wideForm}>
+            <View style={styles.wideLeft}>
+              {pageHead}
+              {addonMode ? null : setupBlock}
               <ScrollView style={styles.wideItems}>{picker}</ScrollView>
-              <View
-                style={[
-                  styles.widePanel,
-                  { width: layout === 'three' ? ORDER_PANEL_THREE : ORDER_PANEL_TWO },
-                ]}
-              >
-                {toastView}
-                <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
-                  {orderPanelBody}
-                </ScrollView>
-                <View style={styles.panelFooter}>{orderPanelFooter}</View>
-              </View>
             </View>
-          </>
+            <View
+              style={[
+                styles.widePanel,
+                { width: layout === 'three' ? ORDER_PANEL_THREE : ORDER_PANEL_TWO },
+              ]}
+            >
+              {toastView}
+              <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
+                {orderPanelBody}
+              </ScrollView>
+              <View style={styles.panelFooter}>{orderPanelFooter}</View>
+            </View>
+          </View>
         ) : (
           <>
             {addonMode ? null : (
@@ -1602,6 +1629,7 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: 'row', gap: spacing.sm },
   actionCell: { flex: 1, minWidth: 0 },
   wideForm: { flex: 1, minHeight: 0, flexDirection: 'row', gap: spacing.lg },
+  wideLeft: { flex: 1, minWidth: 0, minHeight: 0, gap: spacing.md },
   wideItems: { flex: 1, minWidth: 0 },
   widePanel: { gap: spacing.md, minHeight: 0 },
   pageFit: { flex: 1, minHeight: 0 },

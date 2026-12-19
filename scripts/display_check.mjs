@@ -27,10 +27,24 @@ const SHOTS = join(WORK, 'shots');
 mkdirSync(SHOTS);
 const DB_URL = `sqlite:///${join(WORK, 'check.sqlite3').replaceAll('\\', '/')}`;
 const ENV = { ...process.env, DATABASE_URL: DB_URL, DJANGO_SETTINGS_MODULE: 'config.settings' };
+// Six different items: Popular has two; the rest come from their categories.
+const SIX_ITEMS = [
+  'Add Butter naan',
+  'Add Paneer tikka',
+  'Mains',
+  'Add Chicken biryani',
+  'Drinks',
+  'Add Mango lassi',
+  'Add Masala chai',
+  'Desserts',
+  'Add Gulab jamun',
+];
 const SIZES = [
   { name: '375', width: 375, height: 800 },
   { name: '1366', width: 1366, height: 768 },
   // DISPLAY_320=1 adds the smallest phone width.
+  // DISPLAY_1000=1 adds a small laptop window.
+  ...(process.env.DISPLAY_1000 ? [{ name: '1000', width: 1000, height: 700 }] : []),
   ...(process.env.DISPLAY_320 ? [{ name: '320', width: 320, height: 700 }] : []),
 ];
 
@@ -216,6 +230,12 @@ async function main() {
       // The order screen with items (a leading "?" skips a click when the control isn't there).
       { name: 'order-table-1item', path: '/orders/new', clicks: ['Add Butter naan'] },
       { name: 'order-table-long', path: '/orders/new', clicks: Array(60).fill('Add Butter naan') },
+      { name: 'order-table-6items', path: '/orders/new', clicks: SIX_ITEMS },
+      {
+        name: 'order-counter-6items',
+        path: '/orders/new',
+        clicks: ['?Order type and table', 'Takeaway', '?Done', ...SIX_ITEMS],
+      },
       {
         name: 'order-counter-1item',
         path: '/orders/new',

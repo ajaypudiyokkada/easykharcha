@@ -103,6 +103,125 @@ export function TotalsBlock({
   );
 }
 
+/** Laptop order panel: one row per item (name, - qty +, amount). Tapping the row opens Rate, the note
+ * and Remove; the screen keeps only one row open at a time. */
+export function WideLineRow({
+  line,
+  amount,
+  errors,
+  expanded,
+  onToggle,
+  onRate,
+  onQuantity,
+  onStep,
+  onRemove,
+  onNote,
+}: {
+  line: InvoiceLineDraft;
+  amount: number;
+  errors?: { quantity?: string; rate?: string };
+  expanded: boolean;
+  onToggle: () => void;
+  onRate: (value: string) => void;
+  onQuantity: (value: string) => void;
+  onStep: (delta: number) => void;
+  onRemove: () => void;
+  onNote: (value: string) => void;
+}) {
+  const hasNote = (line.note ?? '') !== '';
+  return (
+    <View style={[styles.wideRow, expanded || errors ? styles.wideRowOpen : null]}>
+      <View style={styles.wideRowTop}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={line.name}
+          accessibilityState={{ expanded }}
+          onPress={onToggle}
+          style={styles.wideName}
+        >
+          <Body style={styles.lineName} numberOfLines={2}>
+            {line.name}
+          </Body>
+          {hasNote && !expanded ? (
+            <Small style={styles.muted} numberOfLines={1}>
+              {line.note}
+            </Small>
+          ) : null}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={s.decrease}
+          onPress={() => onStep(-1)}
+          style={styles.wideStep}
+        >
+          <Icon name="minus" size={16} colour={colours.primary} />
+        </Pressable>
+        <TextInput
+          accessibilityLabel={`${s.quantityLabel} ${line.name}`}
+          value={line.quantity}
+          onChangeText={(text) => onQuantity(text.replace(/[^0-9]/g, ''))}
+          keyboardType="number-pad"
+          maxLength={6}
+          style={[styles.wideQty, errors?.quantity ? styles.compactInputError : null]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={s.increase}
+          onPress={() => onStep(1)}
+          style={styles.wideStep}
+        >
+          <Icon name="plus" size={16} colour={colours.primary} />
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={onToggle} style={styles.wideAmount}>
+          <Body style={styles.lineName} numberOfLines={1}>
+            {formatPaise(amount)}
+          </Body>
+        </Pressable>
+      </View>
+      {errors?.quantity ? <Small style={styles.errorText}>{errors.quantity}</Small> : null}
+      {expanded ? (
+        <View style={styles.wideDetail}>
+          <View style={styles.wideDetailRow}>
+            <Small style={styles.muted}>{s.rateLabel}</Small>
+            <View style={[styles.wideRate, errors?.rate ? styles.compactInputError : null]}>
+              <Small style={styles.muted}>₹</Small>
+              <TextInput
+                accessibilityLabel={`${s.rateLabel} ${line.name}`}
+                value={line.rate}
+                onChangeText={(text) => onRate(text.replace(/[^0-9.]/g, ''))}
+                keyboardType="decimal-pad"
+                maxLength={11}
+                style={styles.compactRateInput}
+              />
+            </View>
+            <View style={styles.flex} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={s.removeItem}
+              onPress={onRemove}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              style={styles.compactRemove}
+            >
+              <Icon name="delete" size={18} colour={colours.danger} />
+              <Small style={styles.removeText}>{s.removeItem}</Small>
+            </Pressable>
+          </View>
+          {errors?.rate ? <Small style={styles.errorText}>{errors.rate}</Small> : null}
+          <TextInput
+            accessibilityLabel={`${s.noteLabel} ${line.name}`}
+            value={line.note ?? ''}
+            onChangeText={onNote}
+            placeholder={s.addNote}
+            placeholderTextColor={colours.muted}
+            maxLength={120}
+            style={styles.noteInput}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export function LineCard({
   line,
   amount,
@@ -244,6 +363,54 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     padding: spacing.md,
     gap: spacing.sm,
+    backgroundColor: colours.card,
+  },
+  wideRow: {
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    gap: spacing.xs,
+    backgroundColor: colours.card,
+  },
+  wideRowOpen: { borderColor: colours.primary },
+  wideRowTop: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 40 },
+  wideName: { flex: 1, minWidth: 0, justifyContent: 'center', minHeight: 40 },
+  wideStep: {
+    width: 32,
+    height: 32,
+    borderRadius: radii.pill,
+    backgroundColor: colours.mint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  wideQty: {
+    width: 44,
+    height: 32,
+    textAlign: 'center',
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+    color: colours.text,
+    fontFamily: fonts.bodyExtraBold,
+    fontSize: type.sm,
+    backgroundColor: colours.card,
+    padding: 0,
+  },
+  wideAmount: { minWidth: 64, alignItems: 'flex-end', justifyContent: 'center', minHeight: 40 },
+  wideDetail: { gap: spacing.xs, paddingBottom: spacing.xs },
+  wideDetailRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  wideRate: {
+    width: 110,
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
     backgroundColor: colours.card,
   },
   compactBlock: { gap: 0 },
