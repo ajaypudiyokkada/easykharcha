@@ -1057,6 +1057,7 @@ export default function NewOrder() {
           variant={sendFirst ? 'primary' : 'outline'}
           onPress={press(sendToKitchen)}
           disabled={saving}
+          compact
         />
       </View>
     );
@@ -1067,10 +1068,11 @@ export default function NewOrder() {
           variant={sendFirst ? 'outline' : 'primary'}
           onPress={press(takePayment)}
           disabled={saving}
+          compact
         />
       </View>
     );
-    return <View style={styles.actionRow}>{sendFirst ? [send, pay] : [pay, send]}</View>;
+    return <View style={styles.actionRow}>{[send, pay]}</View>;
   };
 
   // Order type and table (or name): inline on wide screens, in a small sheet on a phone.
@@ -1194,7 +1196,8 @@ export default function NewOrder() {
       </View>
     ) : null;
 
-  const orderPanel = (
+  // Laptop: the items scroll; the count/total line and the buttons stay pinned at the bottom.
+  const orderPanelBody = (
     <>
       <Heading level={3}>{inv.itemsTitle}</Heading>
       {orderLinesBlock}
@@ -1203,6 +1206,17 @@ export default function NewOrder() {
       {bothMode ? null : (
         <Small style={styles.muted}>{sendMode ? o.openLine : s.prepaidLine}</Small>
       )}
+    </>
+  );
+  const orderPanelFooter = (
+    <>
+      <View style={styles.footerSummary}>
+        <Body style={styles.bold}>
+          {lines.length === 0
+            ? strings.order.tap.noneYet
+            : `${strings.order.tap.items(itemCount)} · ${formatPaise(totals.total)}`}
+        </Body>
+      </View>
       {actionButtons()}
       <Button label={s.cancel} variant="secondary" onPress={cancel} />
     </>
@@ -1221,6 +1235,7 @@ export default function NewOrder() {
   // --- the form ---
   const screen = (
     <Screen
+      fit={wide}
       maxWidth={wide ? WIDE_MAX_WIDTH : undefined}
       bottomBar={
         wide ? undefined : (
@@ -1240,7 +1255,7 @@ export default function NewOrder() {
         )
       }
     >
-      <View style={styles.page}>
+      <View style={[styles.page, wide ? styles.pageFit : null]}>
         <Header title={addonMode ? o.addItemsTitle(effectiveLabel) : s.title} onBack={cancel} />
         {wide ? (
           <Small style={styles.muted}>
@@ -1258,7 +1273,7 @@ export default function NewOrder() {
           <>
             {addonMode ? null : setupBlock}
             <View style={styles.wideForm}>
-              <View style={styles.wideItems}>{picker}</View>
+              <ScrollView style={styles.wideItems}>{picker}</ScrollView>
               <View
                 style={[
                   styles.widePanel,
@@ -1266,7 +1281,10 @@ export default function NewOrder() {
                 ]}
               >
                 {toastView}
-                {orderPanel}
+                <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
+                  {orderPanelBody}
+                </ScrollView>
+                <View style={styles.panelFooter}>{orderPanelFooter}</View>
               </View>
             </View>
           </>
@@ -1583,9 +1601,17 @@ const styles = StyleSheet.create({
   stickyButtonFull: { alignSelf: 'stretch' },
   actionRow: { flexDirection: 'row', gap: spacing.sm },
   actionCell: { flex: 1, minWidth: 0 },
-  wideForm: { flexDirection: 'row', gap: spacing.lg, alignItems: 'flex-start' },
+  wideForm: { flex: 1, minHeight: 0, flexDirection: 'row', gap: spacing.lg },
   wideItems: { flex: 1, minWidth: 0 },
-  widePanel: { gap: spacing.md },
+  widePanel: { gap: spacing.md, minHeight: 0 },
+  pageFit: { flex: 1, minHeight: 0 },
+  panelFooter: {
+    gap: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 2,
+    borderTopColor: colours.mint,
+  },
+  footerSummary: { flexDirection: 'row', justifyContent: 'space-between' },
   toast: {
     marginHorizontal: spacing.sm,
     marginTop: spacing.sm,

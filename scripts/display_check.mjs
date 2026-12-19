@@ -30,6 +30,8 @@ const ENV = { ...process.env, DATABASE_URL: DB_URL, DJANGO_SETTINGS_MODULE: 'con
 const SIZES = [
   { name: '375', width: 375, height: 800 },
   { name: '1366', width: 1366, height: 768 },
+  // DISPLAY_320=1 adds the smallest phone width.
+  ...(process.env.DISPLAY_320 ? [{ name: '320', width: 320, height: 700 }] : []),
 ];
 
 const children = [];
@@ -200,7 +202,9 @@ async function main() {
     }
     // Sheets and modals are not reachable by URL: open the ones the recent UI work touches and inspect
     // them the same way. Each step is [page path, what to click (aria-label prefix), name].
-    const sheetSteps = only.length ? [] : [
+    // DISPLAY_SHEETS=order runs only the sheet steps whose name contains it (with DISPLAY_ONLY=none).
+    const sheetFilter = process.env.DISPLAY_SHEETS ?? '';
+    const allSheetSteps = only.length && !sheetFilter ? [] : [
       { name: 'floor-table-sheet', path: '/floor', clicks: ['Table 1,'] },
       { name: 'floor-cancel-sheet', path: '/floor', clicks: ['Table 1,', 'Cancel or reduce'] },
       { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
@@ -223,6 +227,7 @@ async function main() {
         clicks: ['?Order type and table', 'Takeaway', '?Done', ...Array(60).fill('Add Butter naan')],
       },
     ];
+    const sheetSteps = allSheetSteps.filter((step) => sheetFilter.split(',').some((f) => step.name.includes(f)));
     for (const size of SIZES) {
       for (const step of sheetSteps) {
         const page = await browser.newPage();
