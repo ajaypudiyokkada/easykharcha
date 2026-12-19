@@ -45,6 +45,13 @@ const SIZES = [
   // DISPLAY_320=1 adds the smallest phone width.
   // DISPLAY_1000=1 adds a small laptop window.
   ...(process.env.DISPLAY_1000 ? [{ name: '1000', width: 1000, height: 700 }] : []),
+  // DISPLAY_TABLET=1 adds the two tablet sizes (landscape and portrait).
+  ...(process.env.DISPLAY_TABLET
+    ? [
+        { name: '1280x800', width: 1280, height: 800 },
+        { name: '800x1280', width: 800, height: 1280 },
+      ]
+    : []),
   ...(process.env.DISPLAY_320 ? [{ name: '320', width: 320, height: 700 }] : []),
 ];
 
@@ -133,10 +140,11 @@ async function main() {
   const seeded = seedOut.match(/SEED OK (\d+) (\d+)/);
   if (!seeded) throw new Error(`seed failed:\n${seedOut}`);
   const orderId = seeded[2];
-  const scans = seedOut.match(/SCANS (\d+) (\d+)/);
+  const scans = seedOut.match(/SCANS (\d+) (\d+) (\d+)/);
   const reviewScan = scans?.[1];
   const tabId = seedOut.match(/TAB (\d+)/)?.[1];
   const ekScan = scans?.[2];
+  const ekDoneScan = scans?.[3];
 
   start(PYTHON, ['manage.py', 'runserver', '127.0.0.1:8000', '--noreload'], { cwd: BACKEND_DIR, env: ENV });
   await waitFor(`${API}/health/`, 'backend');
@@ -237,6 +245,24 @@ async function main() {
         path: '/orders/new',
         clicks: ['Add Butter naan', 'Take payment', 'Add to tab', 'Asha Verma'],
       },
+      // Barn fixes: Check recipes steps and the Edit dish "Add a stock item" form.
+      ...(ekDoneScan
+        ? [
+            // The seeded run has no batches, so the screen opens on Check recipes.
+            ['ek-recipes', []],
+            ['ek-recipes-main', ['+ Add main item']],
+            ['ek-summary', ['Continue']],
+          ].map(([name, clicks]) => ({
+            name,
+            path: `/menu-scan/ek?businessId=${bid}&scanId=${ekDoneScan}&returnTo=settings`,
+            clicks,
+          }))
+        : []),
+      {
+        name: 'sell-dish-add-stock',
+        path: '/settings/sell',
+        clicks: ['Add item', 'We make it', '+ Add ingredient', '+ Add a new item'],
+      },
       { name: 'order-table-6items', path: '/orders/new', clicks: SIX_ITEMS },
       {
         name: 'order-counter-6items',
@@ -289,7 +315,7 @@ async function main() {
             break;
           }
           await el.click();
-          await new Promise((r) => setTimeout(r, step.clicks.length > 10 ? 150 : 1200));
+          await new Promise((r) => setTimeout(r, step.clicks.length > 10 ? 150 : step.path.includes('/menu-scan/ek') ? 3000 : 1200));
         }
         const issues = [];
         if (!opened) issues.push('could not open it (control not found)');

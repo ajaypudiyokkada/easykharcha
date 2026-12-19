@@ -20,6 +20,17 @@ import { colours } from '../src/theme/tokens';
 const s = strings.app;
 
 export default function RootLayout() {
+  // Android Chrome: when the on-screen keyboard opens, shrink the layout (not just the visual
+  // viewport) so a pinned bottom bar (Continue, Save) stays above the keyboard.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const meta = document.querySelector('meta[name="viewport"]');
+    const content = meta?.getAttribute('content') ?? '';
+    if (meta && !content.includes('interactive-widget')) {
+      meta.setAttribute('content', `${content}, interactive-widget=resizes-content`);
+    }
+  }, []);
+
   // Bundled via expo-font + @expo-google-fonts, never a CDN — the page must render correctly with
   // no network access at all, which a <link> to Google Fonts would not survive.
   const [fontsLoaded] = useFonts({

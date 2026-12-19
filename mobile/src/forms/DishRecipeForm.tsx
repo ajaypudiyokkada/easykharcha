@@ -1,7 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View, type TextInput } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+  type TextInput,
+} from 'react-native';
 
 import type { Base } from '../api/bases';
+import { ApiError } from '../api/client';
 import type { SellItem, StockItem } from '../api/stock';
 import type { UnitValue } from '../constants/units';
 import { sectorCopyFor } from '../sectorCopy';
@@ -9,6 +17,7 @@ import { strings } from '../strings';
 import { Banner, Body, Button, Icon, Small, TextField, Toggle } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
+import { scrollToFirstError } from '../ui/scrollToError';
 import { displayQuantity, parseDecimalInput, unitFamily } from '../units';
 import { groupItems } from './groupItems';
 import { FoodMark } from '../orders/FoodMark';
@@ -266,6 +275,30 @@ export function DishRecipeForm({
   );
   const [newItemError, setNewItemError] = useState<string | null>(null);
   const [savingNewItem, setSavingNewItem] = useState(false);
+  // The existing item a typed-in "new" name clashes with, so "Use existing item" can link it.
+  const [duplicateItem, setDuplicateItem] = useState<StockItem | null>(null);
+  // The ingredient row just added: scrolled into view with its Amount box focused (web).
+  const [justAdded, setJustAdded] = useState<{ key: string; message?: string } | null>(null);
+
+  useEffect(() => {
+    if (!justAdded || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const timer = setTimeout(() => {
+      const el = document.getElementById(`ing-${justAdded.key}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      (el?.querySelector('input') as HTMLInputElement | null)?.focus();
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [justAdded]);
+
+  function findStockItemByName(name: string): StockItem | null {
+    const key = name.trim().replace(/\s+/g, ' ').toLowerCase();
+    if (!key) return null;
+    return (
+      (stockItems ?? []).find(
+        (item) => item.name.trim().replace(/\s+/g, ' ').toLowerCase() === key,
+      ) ?? null
+    );
+  }
 
   const stockItemsById = useMemo(() => {
     const map = new Map<number, StockItem>();
@@ -286,11 +319,13 @@ export function DishRecipeForm({
     onChange({ ingredients: rows });
   }
 
-  function addIngredientRow(stockItem: StockItem) {
+  function addIngredientRow(stockItem: StockItem, message?: string) {
+    const key = newRowKey();
+    setJustAdded({ key, message });
     setRows([
       ...value.ingredients,
       {
-        key: newRowKey(),
+        key,
         stockItemId: stockItem.id,
         // Recipe amounts are small (grams/ml per portion) — defaults to the item's own base unit,
         // not its kg/L major unit (see QuantityInput.defaultEntryUnit).
@@ -336,23 +371,53 @@ export function DishRecipeForm({
     setBaseRows(value.bases.filter((row) => row.key !== key));
   }
 
+  function linkExistingItem(item: StockItem) {
+    addIngredientRow(item, sd.usingExisting(item.name));
+    setAddingStockItem(false);
+    setNewItemDraft(emptyStockItemDraft(businessType));
+    setNewItemFieldErrors({});
+    setDuplicateItem(null);
+    setNewItemError(null);
+  }
+
   async function handleAddStockItem() {
     setNewItemError(null);
+    setDuplicateItem(null);
     const fieldErrors: { name?: string; unit?: string } = {};
     if (!newItemDraft.name.trim()) fieldErrors.name = s3.errors.nameRequired;
     if (!newItemDraft.unit) fieldErrors.unit = s3.errors.unitRequired;
+    // A name already in the list is caught here, before asking the server.
+    const clash = fieldErrors.name ? null : findStockItemByName(newItemDraft.name);
+    if (clash) {
+      fieldErrors.name = sd.alreadyInList(clash.name);
+      setDuplicateItem(clash);
+    }
     setNewItemFieldErrors(fieldErrors);
-    if (Object.keys(fieldErrors).length > 0) return;
+    if (Object.keys(fieldErrors).length > 0) {
+      scrollToFirstError();
+      return;
+    }
 
     setSavingNewItem(true);
     try {
       const created = await onAddStockItem(newItemDraft);
-      addIngredientRow(created);
+      addIngredientRow(created, sd.ingredientAdded(created.name));
       setAddingStockItem(false);
       setNewItemDraft(emptyStockItemDraft(businessType));
       setNewItemFieldErrors({});
-    } catch {
-      setNewItemError(sd.errors.generic);
+    } catch (err) {
+      const rowErrors = err instanceof ApiError ? (err.rowErrors ?? []) : [];
+      const nameClash = rowErrors.some((row) => row.field === 'name');
+      if (nameClash) {
+        // The server said the name exists (e.g. the list on screen was out of date).
+        setNewItemFieldErrors({ name: sd.alreadyInList(newItemDraft.name.trim()) });
+        setDuplicateItem(findStockItemByName(newItemDraft.name));
+        scrollToFirstError();
+      } else if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'timeout')) {
+        setNewItemError(sd.errors.network);
+      } else {
+        setNewItemError(sd.errors.generic);
+      }
     } finally {
       setSavingNewItem(false);
     }
@@ -483,7 +548,7 @@ export function DishRecipeForm({
                 row.stockItemId !== null ? stockItemsById.get(row.stockItemId) : null;
               const rowError = errors?.rows?.[row.key];
               return (
-                <View key={row.key} style={styles.ingredientRow}>
+                <View key={row.key} nativeID={`ing-${row.key}`} style={styles.ingredientRow}>
                   <View style={styles.ingredientHead}>
                     <Body style={styles.ingredientName}>{stockItem?.name ?? '—'}</Body>
                     <Pressable
@@ -529,6 +594,11 @@ export function DishRecipeForm({
               <Small style={styles.errorText}>{errors.ingredients}</Small>
             ) : null}
 
+            {justAdded?.message &&
+            value.ingredients.some((row) => row.key === justAdded.key && !row.amount.trim()) ? (
+              <Banner kind="success">{justAdded.message}</Banner>
+            ) : null}
+
             {pickerOpen ? (
               stockItems === null ? (
                 <ActivityIndicator color={colours.primary} />
@@ -564,6 +634,10 @@ export function DishRecipeForm({
                     </View>
                   ))}
 
+                  {search.trim() && filtered.length === 0 ? (
+                    <Small style={styles.introText}>{sd.notInYourList}</Small>
+                  ) : null}
+
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => {
@@ -574,7 +648,11 @@ export function DishRecipeForm({
                     }}
                     style={styles.addNewButton}
                   >
-                    <Small style={styles.addNewButtonText}>{sd.addNewStockItem}</Small>
+                    <Small style={styles.addNewButtonText}>
+                      {search.trim() && filtered.length === 0
+                        ? sd.addTypedAsNew(search.trim())
+                        : sd.addNewStockItem}
+                    </Small>
                   </Pressable>
 
                   {addingStockItem ? (
@@ -583,12 +661,23 @@ export function DishRecipeForm({
                       {newItemError ? <Banner kind="error">{newItemError}</Banner> : null}
                       <StockItemForm
                         value={newItemDraft}
-                        onChange={(patch) =>
-                          setNewItemDraft((current) => ({ ...current, ...patch }))
-                        }
+                        onChange={(patch) => {
+                          if (patch.name !== undefined) {
+                            setDuplicateItem(null);
+                            setNewItemFieldErrors((current) => ({ ...current, name: undefined }));
+                          }
+                          setNewItemDraft((current) => ({ ...current, ...patch }));
+                        }}
                         errors={newItemFieldErrors}
                         businessType={businessType}
                       />
+                      {duplicateItem ? (
+                        <Button
+                          label={sd.useExistingItem}
+                          variant="outline"
+                          onPress={() => linkExistingItem(duplicateItem)}
+                        />
+                      ) : null}
                       <Button
                         label={s3.addItem}
                         variant="primary"

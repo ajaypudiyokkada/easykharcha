@@ -1,7 +1,12 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { PICKER_UNITS, type PickerFamily, type UnitValue } from '../constants/units';
+import {
+  DEFAULT_PICKER_UNIT,
+  PICKER_UNITS,
+  type PickerFamily,
+  type UnitValue,
+} from '../constants/units';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Small } from '../ui';
@@ -50,7 +55,11 @@ export function UnitPicker({ value, onChange, error }: Props) {
               key={key}
               accessibilityRole="radio"
               accessibilityState={{ checked: selected }}
-              onPress={() => setFamily(key)}
+              onPress={() => {
+                setFamily(key);
+                // Picking a kind pre-selects its first unit, so the unit is never empty.
+                if (!value || unitFamily(value) !== key) onChange(DEFAULT_PICKER_UNIT[key]);
+              }}
               style={[styles.chip, selected ? styles.chipSelected : null]}
             >
               <Small style={selected ? styles.chipTextSelected : styles.chipText}>
@@ -72,7 +81,9 @@ export function UnitPicker({ value, onChange, error }: Props) {
                 onPress={() => onChange(unit as UnitValue)}
                 style={[styles.chip, selected ? styles.chipSelected : null]}
               >
-                <Small style={selected ? styles.chipTextSelected : styles.chipText}>{unit}</Small>
+                <Small style={selected ? styles.chipTextSelected : styles.chipText}>
+                  {s3.unitChipLabels[unit] ?? unit}
+                </Small>
               </Pressable>
             );
           })}

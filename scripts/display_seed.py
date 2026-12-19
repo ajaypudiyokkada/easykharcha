@@ -191,7 +191,41 @@ _long_menu = {
 _scan = MenuScan.objects.create(business=business, created_by=owner, status="done", temp_dir="x", result=_long_menu)
 _scan2 = MenuScan.objects.create(business=business, created_by=owner, status="done", temp_dir="y", result=_long_menu)
 EkSetupRun.objects.create(business=business, menu_scan=_scan2, status=EkSetupRunStatus.RUNNING, stage="recipes")
-print("SCANS", _scan.id, _scan2.id)
+# A finished EK run (for Check recipes / setup summary): one dish with a main item, one with none.
+_dishes = list(SellItem.objects.filter(business=business).order_by("id")[:2])
+_scan3 = MenuScan.objects.create(business=business, created_by=owner, status="done", temp_dir="z", result=_long_menu)
+EkSetupRun.objects.create(
+    business=business,
+    menu_scan=_scan3,
+    status=EkSetupRunStatus.DONE,
+    result={
+        "best_sellers": [
+            {"key": f"bs{i}", "dish_id": d.id, "name": d.name, "reason": "Popular", "preselected": True}
+            for i, d in enumerate(_dishes)
+        ],
+        "bases": [],
+        "families": [
+            {
+                "key": "f1",
+                "name": "Breads",
+                "members": [
+                    {"dish_id": _dishes[0].id, "name": _dishes[0].name, "main_item": "Potato", "qty_display": "200 g"},
+                    {"dish_id": _dishes[1].id, "name": _dishes[1].name, "main_item": "", "qty_display": ""},
+                ],
+                "bases_used": [],
+                "other_ingredients": [{"name": "Oil", "display_qty": "10", "display_unit": "ml"}],
+            }
+        ],
+        "ingredients": [
+            {"key": "potato", "name": "Potato", "unit_family": "g", "low_stock_category": "perishables", "matched_item_id": None, "used_in": []},
+            {"key": "oil", "name": "Oil", "unit_family": "ml", "low_stock_category": "dry_staples", "matched_item_id": None, "used_in": []},
+        ],
+        "estimate_note": "",
+        "incomplete": False,
+        "dishes_without_suggestion": [],
+    },
+)
+print("SCANS", _scan.id, _scan2.id, _scan3.id)
 # Guest tabs: the switch on, one guest with two bills on an open tab.
 row.guest_tabs_enabled = True
 row.save(update_fields=["guest_tabs_enabled"])

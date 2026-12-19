@@ -10,11 +10,12 @@ this function created, scoped to this one run, so a repeated call for the same r
 own earlier work instead of duplicating it (rule D) — a plain retry creates nothing new; a dish
 still UNCONFIRMED gets its rows replaced (never a dish the owner already confirmed, rule C)."""
 
+import logging
 import re
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from audit.log import log_action
@@ -34,6 +35,14 @@ from stock.units import UnitFamily
 from stock.units import unit_family as stock_unit_family
 
 from .exceptions import EkApplyInvalid
+
+logger = logging.getLogger(__name__)
+
+
+def _name_key(name) -> str:
+    """How two item names are compared: case- and space-insensitive (the DB's own unique rule)."""
+    return " ".join(str(name or "").split()).lower()
+
 
 # ai.matching.unit_family's own vocabulary (g/ml/pieces) — what a "new" ingredient's unit_family
 # arrives as in the payload, same as ek_setup.build_owner_result's own ingredient rows.
@@ -281,6 +290,8 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
         }
         created_items: list[StockItem] = []
         linked_count = 0
+        matched_by_name: list[dict] = []
+        existing_by_name = {_name_key(i.name): i for i in business.stock_items.all()}
 
         # Payload order, not the set's arbitrary one — so "stock_items" in the response (rule G's
         # "first 15") lines up with the order the owner saw them in on the setup screen.
@@ -301,20 +312,43 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
             ek_key = f"ek:{run.id}:ing:{key}"
             item = business.stock_items.filter(ek_key=ek_key).first()
             if item is None:
+                # Never hit the unique constraint: a "new" ingredient whose name already exists
+                # (any case, any spacing) is linked to that item instead of created.
+                item = existing_by_name.get(_name_key(row.get("name")))
+                if item is not None:
+                    linked_count += 1
+                    matched_by_name.append({"name": row.get("name", ""), "item": item.name})
+            if item is None:
                 unit = _UNIT_FOR_PAYLOAD_FAMILY.get(row.get("unit_family"), Unit.PIECE)
                 pack_size = row.get("pack_size_base_qty")
-                item = StockItem.objects.create(
-                    business=business,
-                    name=row["name"],
-                    unit=unit,
-                    unit_family=stock_unit_family(unit),
-                    group=_group_for(business, row["name"], known_groups),
-                    low_stock_category=_low_stock_category(row.get("low_stock_category")),
-                    pack_size_base_qty=Decimal(str(pack_size)) if pack_size else None,
-                    created_by=user,
-                    ek_key=ek_key,
-                )
+                try:
+                    with transaction.atomic():
+                        item = StockItem.objects.create(
+                            business=business,
+                            name=" ".join(str(row["name"]).split()),
+                            unit=unit,
+                            unit_family=stock_unit_family(unit),
+                            group=_group_for(business, row["name"], known_groups),
+                            low_stock_category=_low_stock_category(row.get("low_stock_category")),
+                            pack_size_base_qty=Decimal(str(pack_size)) if pack_size else None,
+                            created_by=user,
+                            ek_key=ek_key,
+                        )
+                except (DatabaseError, InvalidOperation, ValueError):
+                    logger.exception(
+                        "ek_setup.apply: couldn't create ingredient %r", row.get("name")
+                    )
+                    skipped.append(
+                        {
+                            "type": "ingredient",
+                            "key": key,
+                            "name": row.get("name", ""),
+                            "reason": "error",
+                        }
+                    )
+                    continue
                 created_items.append(item)
+            existing_by_name[_name_key(item.name)] = item
             stock_item_by_key[key] = item
 
         base_by_key: dict[str, Base] = {}
@@ -324,13 +358,21 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
             ek_key = f"ek:{run.id}:base:{key}"
             base = Base.objects.filter(business=business, ek_key=ek_key).first()
             if base is None:
-                base = Base.objects.create(
-                    business=business,
-                    name=base_row["name"],
-                    unit_family=UnitFamily.WEIGHT,
-                    created_by=user,
-                    ek_key=ek_key,
-                )
+                try:
+                    with transaction.atomic():
+                        base = Base.objects.create(
+                            business=business,
+                            name=base_row["name"],
+                            unit_family=UnitFamily.WEIGHT,
+                            created_by=user,
+                            ek_key=ek_key,
+                        )
+                except DatabaseError:
+                    logger.exception("ek_setup.apply: couldn't create base %r", base_row["name"])
+                    skipped.append(
+                        {"type": "base", "key": key, "name": base_row["name"], "reason": "error"}
+                    )
+                    continue
                 created_bases.append(base)
             base_by_key[key] = base
             base.ingredients.all().delete()
@@ -345,49 +387,63 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
 
         recipe_count = 0
         for dish, row in creatable_recipes:
-            ingredient_rows = []
-            main = row.get("main")
-            if main:
-                ingredient_rows.append(
-                    (stock_item_by_key[main["ingredient_key"]], _quantity(main["qty"], "main qty"))
-                )
-            for other in row.get("others") or []:
-                ingredient_rows.append(
-                    (stock_item_by_key[other["ingredient_key"]], _quantity(other["qty"], "qty"))
-                )
+            try:
+                with transaction.atomic():
+                    ingredient_rows = []
+                    main = row.get("main")
+                    if main:
+                        ingredient_rows.append(
+                            (
+                                stock_item_by_key[main["ingredient_key"]],
+                                _quantity(main["qty"], "main qty"),
+                            )
+                        )
+                    for other in row.get("others") or []:
+                        ingredient_rows.append(
+                            (
+                                stock_item_by_key[other["ingredient_key"]],
+                                _quantity(other["qty"], "qty"),
+                            )
+                        )
 
-            base_rows = []
-            for link in row.get("bases") or []:
-                base = base_by_key.get(link["base_key"])
-                if base is None:
-                    continue
-                base_rows.append((base, _quantity(link["qty_per_portion"], "base qty")))
+                    base_rows = []
+                    for link in row.get("bases") or []:
+                        base = base_by_key.get(link["base_key"])
+                        if base is None:
+                            continue
+                        base_rows.append((base, _quantity(link["qty_per_portion"], "base qty")))
 
-            if not ingredient_rows and not base_rows:
+                    if not ingredient_rows and not base_rows:
+                        skipped.append(
+                            {
+                                "type": "recipe",
+                                "dish_id": dish.id,
+                                "name": dish.name,
+                                "reason": "no_ingredients",
+                            }
+                        )
+                        continue
+
+                    dish.ingredients.all().delete()
+                    SellItemIngredient.objects.bulk_create(
+                        SellItemIngredient(sell_item=dish, stock_item=stock_item, quantity=quantity)
+                        for stock_item, quantity in ingredient_rows
+                    )
+                    dish.bases.all().delete()
+                    SellItemBase.objects.bulk_create(
+                        SellItemBase(sell_item=dish, base=base, quantity=quantity)
+                        for base, quantity in base_rows
+                    )
+                    dish.recipe_status = RecipeStatus.UNCONFIRMED
+                    dish.ek_key = f"ek:{run.id}:recipe:{dish.id}"
+                    dish.save(update_fields=["recipe_status", "ek_key"])
+                    recipe_count += 1
+
+            except (DatabaseError, EkApplyInvalid, KeyError, InvalidOperation, ValueError):
+                logger.exception("ek_setup.apply: skipped dish %s", dish.id)
                 skipped.append(
-                    {
-                        "type": "recipe",
-                        "dish_id": dish.id,
-                        "name": dish.name,
-                        "reason": "no_ingredients",
-                    }
+                    {"type": "recipe", "dish_id": dish.id, "name": dish.name, "reason": "error"}
                 )
-                continue
-
-            dish.ingredients.all().delete()
-            SellItemIngredient.objects.bulk_create(
-                SellItemIngredient(sell_item=dish, stock_item=stock_item, quantity=quantity)
-                for stock_item, quantity in ingredient_rows
-            )
-            dish.bases.all().delete()
-            SellItemBase.objects.bulk_create(
-                SellItemBase(sell_item=dish, base=base, quantity=quantity)
-                for base, quantity in base_rows
-            )
-            dish.recipe_status = RecipeStatus.UNCONFIRMED
-            dish.ek_key = f"ek:{run.id}:recipe:{dish.id}"
-            dish.save(update_fields=["recipe_status", "ek_key"])
-            recipe_count += 1
 
         if run.applied_at is None:
             run.applied_at = timezone.now()
@@ -414,6 +470,7 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
         "linked_items": linked_count,
         "created_bases": len(created_bases),
         "recipes_applied": recipe_count,
+        "matched_existing": matched_by_name,
         "skipped_count": len(skipped),
         "stock_items": [
             {
