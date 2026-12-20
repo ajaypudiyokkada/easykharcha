@@ -2,7 +2,7 @@
  * device's. Kept separate from strings.ts since these are formatters, not fixed copy. */
 
 import { strings } from './strings';
-import { displayPricePerMajorUnit, displayQuantity } from './units';
+import { displayPricePerMajorUnit, displayQuantity, pluralUnit } from './units';
 
 const RUPEE_WHOLE = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -116,6 +116,15 @@ export function formatQty(
   if (!Number.isFinite(num)) return '—';
   const [value, resolvedUnit] = displayQuantity(num, unit);
   return `${formatIndianNumber(value)} ${resolvedUnit}`;
+}
+
+/** Like `formatQty`, but the unit agrees with the number: "1 can", "40 pieces", "1.5 kg". */
+export function formatQtyPlural(quantity: string | number | null, unit: string): string {
+  if (quantity === null || quantity === undefined) return '—';
+  const num = typeof quantity === 'string' ? Number(quantity) : quantity;
+  if (!Number.isFinite(num)) return '—';
+  const [value, resolvedUnit] = displayQuantity(num, unit);
+  return `${formatIndianNumber(value)} ${value === 1 ? resolvedUnit : pluralUnit(resolvedUnit)}`;
 }
 
 /** A per-unit price (`usual_price`, `unit_cost_at_entry`, ...), always shown per kg/L for a

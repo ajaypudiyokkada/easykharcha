@@ -12,7 +12,7 @@ import {
 import type { LowStockListResponse, LowStockRow, StockItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
-import { formatDate, formatQty, formatRupees } from '../../src/format';
+import { formatDate, formatQtyPlural, formatRupees } from '../../src/format';
 import { contentWidthFor } from '../../src/orders/orderLayout';
 import { RecordPurchaseSheet } from '../../src/screens/RecordPurchaseSheet';
 import { PurchasesPane } from '../../src/stock/PurchasesPane';
@@ -232,7 +232,7 @@ export default function Stock() {
                   <Small style={styles.rowQty}>{onHandLabel(item, timezone)}</Small>
                   {item.last_counted_qty ? (
                     <Small style={styles.rowMeta}>
-                      {s.lastCounted(formatQty(item.last_counted_qty, item.unit))}
+                      {s.lastCounted(formatQtyPlural(item.last_counted_qty, item.unit))}
                     </Small>
                   ) : null}
                   {item.usual_price_per_major_unit ? (

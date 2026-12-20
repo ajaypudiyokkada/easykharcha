@@ -199,27 +199,34 @@ export default function MenuScanEk() {
       .catch(() => setExistingItems([]));
   }, [business, authedFetch]);
 
-  // Dishes that already have a recipe start unticked on a second scan (once, before the owner has
-  // moved past the first step), and show as "Already set up".
+  // Once, before the owner has moved past the first step: dishes that already have a recipe start
+  // unticked ("Already set up"), and every dish that has no recipe yet (the ones this scan just
+  // added) is listed and ticked, even when the AI didn't name it a best seller.
   const adjustedForRecipes = useRef(false);
   useEffect(() => {
     if (adjustedForRecipes.current || !draft || !sellItems) return;
     adjustedForRecipes.current = true;
     if (draft.step > 1) return;
-    const done = new Set(
-      sellItems.filter((i) => i.ingredients.length > 0 || i.bases.length > 0).map((i) => i.id),
-    );
-    if (done.size === 0) return;
-    setDraft((d) =>
-      d
-        ? {
-            ...d,
-            bestSellers: d.bestSellers.map((p) =>
-              p.dishId != null && done.has(p.dishId) ? { ...p, selected: false } : p,
-            ),
-          }
-        : d,
-    );
+    const hasRecipe = (i: SellItem) => i.ingredients.length > 0 || i.bases.length > 0;
+    const done = new Set(sellItems.filter(hasRecipe).map((i) => i.id));
+    const fresh = sellItems.filter((i) => !hasRecipe(i));
+    setDraft((d) => {
+      if (!d) return d;
+      let next: EkSetupDraft = {
+        ...d,
+        bestSellers: d.bestSellers.map((p) =>
+          p.dishId != null && done.has(p.dishId)
+            ? { ...p, selected: false }
+            : p.dishId != null && fresh.some((i) => i.id === p.dishId)
+              ? { ...p, selected: true }
+              : p,
+        ),
+      };
+      for (const dish of fresh) {
+        next = addBestSeller(next, { dishId: dish.id, name: dish.name });
+      }
+      return next;
+    });
   }, [draft, sellItems]);
 
   if (status === 'bootstrapping') {
@@ -819,13 +826,15 @@ function BestSellersStep({
     const byGroup = new Map<string, typeof draft.bestSellers>();
     for (const pick of draft.bestSellers) {
       const groupName =
-        sellItems.find((item) => item.id === pick.dishId)?.group || sek.bestSellers.otherDishes;
+        pick.dishId != null && !alreadySetUp.has(pick.dishId)
+          ? sek.bestSellers.newDishes
+          : sellItems.find((item) => item.id === pick.dishId)?.group || sek.bestSellers.otherDishes;
       const bucket = byGroup.get(groupName) ?? [];
       bucket.push(pick);
       byGroup.set(groupName, bucket);
     }
     return [...byGroup.entries()].map(([group, items]) => ({ group, items }));
-  }, [draft, sellItems]);
+  }, [draft, sellItems, alreadySetUp]);
 
   const filteredOthers = otherDishes.filter((item) =>
     item.name.toLowerCase().includes(search.trim().toLowerCase()),

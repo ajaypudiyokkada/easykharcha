@@ -171,3 +171,79 @@ class EkApplyTurnedOffItemTests(EkApplyDuplicateNameTests):
         self.assertTrue(self.milk.active)
         self.assertEqual(StockItem.objects.filter(business=self.business).count(), 1)
         self.assertEqual(self.dish.ingredients.get().stock_item_id, self.milk.id)
+
+
+class EkApplyMixedIngredientsTests(EkApplyDuplicateNameTests):
+    """Regression: new ingredients are created next to existing ones, and a dish with no main item
+    keeps its other lines."""
+
+    def test_new_and_existing_ingredients_in_one_dish(self):
+        from stock.models import StockItem
+
+        body = {
+            "ingredients": [
+                {
+                    "key": "milk",
+                    "name": "Milk",
+                    "create": False,
+                    "existing_item_id": self.milk.id,
+                    "unit_family": "ml",
+                },
+                {"key": "ice", "name": "Ice cubes", "create": True, "unit_family": "g"},
+                {
+                    "key": "vic",
+                    "name": "Vanilla ice cream",
+                    "create": True,
+                    "unit_family": "pieces",
+                },
+            ],
+            "bases": [],
+            "recipes": [
+                {
+                    "dish_id": self.dish.id,
+                    "selected": True,
+                    "main": {"ingredient_key": "milk", "qty": "200"},
+                    "others": [
+                        {"ingredient_key": "ice", "qty": "50"},
+                        {"ingredient_key": "vic", "qty": "2"},
+                    ],
+                    "bases": [],
+                }
+            ],
+        }
+        res = self.api.post(self.url, body, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["created_items"], 2)
+        self.assertEqual(self.dish.ingredients.count(), 3)
+        self.assertTrue(StockItem.objects.filter(name="Ice cubes").exists())
+        self.assertTrue(StockItem.objects.filter(name="Vanilla ice cream").exists())
+
+    def test_dish_with_no_main_item_keeps_its_other_lines(self):
+        body = {
+            "ingredients": [
+                {"key": "tea", "name": "Tea leaves", "create": True, "unit_family": "g"},
+                {
+                    "key": "milk",
+                    "name": "Milk",
+                    "create": False,
+                    "existing_item_id": self.milk.id,
+                    "unit_family": "ml",
+                },
+            ],
+            "bases": [],
+            "recipes": [
+                {
+                    "dish_id": self.dish.id,
+                    "selected": True,
+                    "others": [
+                        {"ingredient_key": "tea", "qty": "3"},
+                        {"ingredient_key": "milk", "qty": "100"},
+                    ],
+                    "bases": [],
+                }
+            ],
+        }
+        res = self.api.post(self.url, body, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["recipes_applied"], 1)
+        self.assertEqual(self.dish.ingredients.count(), 2)

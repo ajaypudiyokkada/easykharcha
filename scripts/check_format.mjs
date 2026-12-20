@@ -35,7 +35,7 @@ function load(name) {
   return module.exports;
 }
 
-const { formatRupees, formatSoldQty } = load("format");
+const { formatRupees, formatSoldQty, formatQtyPlural } = load("format");
 
 const failures = [];
 function expect(label, got, want) {
@@ -63,6 +63,12 @@ expect("not a number", formatSoldQty("abc"), "0");
 for (const value of [3, "3.000", "7.000", 12]) {
   if (formatSoldQty(value).includes(".")) failures.push(`formatSoldQty(${value}) must have no decimals`);
 }
+
+// Quantities with a unit agree with the number: "40 pieces", "1 can", "1.5 kg".
+expect("plural pieces", formatQtyPlural(40, "piece"), "40 pieces");
+expect("singular can", formatQtyPlural(1, "can"), "1 can");
+expect("plural cans", formatQtyPlural("48", "can"), "48 cans");
+expect("never counted", formatQtyPlural(null, "piece"), "—");
 
 if (failures.length) {
   console.error("check_format FAILED:\n" + failures.join("\n"));

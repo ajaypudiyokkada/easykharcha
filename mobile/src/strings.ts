@@ -2605,6 +2605,7 @@ export const strings = {
         searchPlaceholder: 'Search items',
         alreadySetUp: 'Already set up',
         otherDishes: 'Other dishes',
+        newDishes: 'New dishes',
         continueLabel: 'Continue',
       },
       recipes: {
