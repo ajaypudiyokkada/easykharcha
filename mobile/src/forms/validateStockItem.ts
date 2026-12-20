@@ -1,4 +1,5 @@
 import { strings } from '../strings';
+import { LOOSE_PACK } from './packs';
 import { findDuplicateName } from './groupItems';
 import { validateOptionalNumber, validateRequiredNumber } from './validateNumber';
 import type { StockItemDraft } from './StockItemForm';
@@ -46,6 +47,10 @@ export function validateStockItemDraft(
   else if (packSizeCheck === 'negative') errors.packSizeBaseQty = s3.errors.packSizePositive;
   else if (draft.packSizeBaseQty.trim() && Number(draft.packSizeBaseQty.trim()) === 0) {
     errors.packSizeBaseQty = s3.errors.packSizePositive;
+  }
+
+  if (draft.packName !== LOOSE_PACK && !draft.packSizeBaseQty.trim()) {
+    errors.packSizeBaseQty = strings.addItem.packSizeNeeded(draft.packName);
   }
 
   if (draft.goesOff) {

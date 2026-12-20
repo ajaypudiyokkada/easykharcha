@@ -126,6 +126,15 @@ export function SellItemSheet({
     }
   }
 
+  async function handleUseTurnedOffItem(id: number): Promise<StockItem> {
+    const item = await authedFetch<StockItem>(`/businesses/${business!.id}/stock-items/${id}/`, {
+      method: 'PATCH',
+      body: { active: true },
+    });
+    onStockItemAdded(item);
+    return item;
+  }
+
   async function handleAddStockItem(stockDraft: StockItemDraft): Promise<StockItem> {
     const results = await authedFetch<StockItem[]>(
       `/businesses/${business!.id}/stock-items/bulk/`,
@@ -304,6 +313,7 @@ export function SellItemSheet({
             stockItems={stockItems}
             bases={bases}
             onAddStockItem={handleAddStockItem}
+            onUseTurnedOffItem={handleUseTurnedOffItem}
             existingGroups={existingGroups}
             showActive={Boolean(editingItem)}
             formError={formError}

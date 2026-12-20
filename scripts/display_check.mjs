@@ -203,6 +203,8 @@ async function main() {
         const page = await browser.newPage();
         await page.setViewport({ width: size.width, height: size.height });
         await page.evaluateOnNewDocument((a, r) => {
+          // The EK setup draft is kept in localStorage and pages share it: start each from scratch.
+          for (const k of Object.keys(localStorage)) if (/ek.?setup/i.test(k)) localStorage.removeItem(k);
           localStorage.setItem('easykharcha.access', a);
           localStorage.setItem('easykharcha.refresh', r);
         }, access, refresh);
@@ -230,6 +232,7 @@ async function main() {
       { name: 'floor-table-sheet', path: '/floor', clicks: ['Table 1,'] },
       { name: 'floor-cancel-sheet', path: '/floor', clicks: ['Table 1,', 'Cancel or reduce'] },
       { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
+      { name: 'purchase-sheet', path: '/stock', clicks: ['Record purchase'] },
       { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
       { name: 'add-to-tab-sheet', path: `/orders/new?orderId=${orderId}&settle=1`, clicks: ['Add to tab'] },
       { name: 'tab-pay-part-sheet', path: `/tabs/${tabId}`, clicks: ['Pay part'] },
@@ -249,15 +252,28 @@ async function main() {
       ...(ekDoneScan
         ? [
             // The seeded run has no batches, so the screen opens on Check recipes.
-            ['ek-recipes', []],
-            ['ek-recipes-main', ['+ Add main item']],
-            ['ek-summary', ['Continue']],
+            ['ek-recipes', ['Continue']],
+            ['ek-recipes-main', ['Continue', '+ Add main item']],
+            ['ek-summary', ['Continue', 'Continue']],
           ].map(([name, clicks]) => ({
             name,
             path: `/menu-scan/ek?businessId=${bid}&scanId=${ekDoneScan}&returnTo=settings`,
             clicks,
           }))
         : []),
+      {
+        name: 'sell-dish-restored',
+        path: '/settings/sell',
+        clicks: [
+          'Add item', 'We make it', '+ Add ingredient', '+ Add a new item',
+          '=Name|Coffee powder', '!Weight', '!Add item',
+        ],
+      },
+      {
+        name: 'stock-bought-in',
+        path: '/settings/stock',
+        clicks: ['=Name|Pav', '!Count'],
+      },
       {
         name: 'sell-dish-add-stock',
         path: '/settings/sell',
@@ -293,21 +309,31 @@ async function main() {
         await new Promise((r) => setTimeout(r, 2500));
         let opened = true;
         for (const rawLabel of step.clicks) {
+          // "?label" = optional click; "!label" = the LAST visible match (a form below another);
+          // "=label|text" = type text into the LAST visible field whose label starts with `label`.
+          const typing = rawLabel.startsWith('=');
+          const [typedLabel, typedText] = typing ? rawLabel.slice(1).split('|') : [];
           const optional = rawLabel.startsWith('?');
-          const label = optional ? rawLabel.slice(1) : rawLabel;
-          const handle = await page.evaluateHandle((prefix) => {
+          const last = rawLabel.startsWith('!') || typing;
+          const label = typing ? typedLabel : optional || last ? rawLabel.slice(1) : rawLabel;
+          const handle = await page.evaluateHandle((prefix, wantLast) => {
             const visible = (el) => el.getBoundingClientRect().width > 0;
-            const byLabel = [...document.querySelectorAll('[aria-label]')].find(
-              (el) => el.getAttribute('aria-label').startsWith(prefix) && visible(el),
+            const pick = (list) => (wantLast ? list[list.length - 1] : list[0]);
+            const byLabel = pick(
+              [...document.querySelectorAll('[aria-label]')].filter(
+                (el) => el.getAttribute('aria-label').startsWith(prefix) && visible(el),
+              ),
             );
             if (byLabel) return byLabel;
             // A button with visible text only (no aria-label): match its text.
             return (
-              [...document.querySelectorAll('[role="button"],[role="radio"]')].find(
-                (el) => (el.textContent ?? '').trim().startsWith(prefix) && visible(el),
+              pick(
+                [...document.querySelectorAll('[role="button"],[role="radio"]')].filter(
+                  (el) => (el.textContent ?? '').trim().startsWith(prefix) && visible(el),
+                ),
               ) ?? null
             );
-          }, label);
+          }, label, last);
           const el = handle.asElement();
           if (!el) {
             if (optional) continue;
@@ -315,6 +341,7 @@ async function main() {
             break;
           }
           await el.click();
+          if (typing) await page.keyboard.type(typedText ?? '');
           await new Promise((r) => setTimeout(r, step.clicks.length > 10 ? 150 : step.path.includes('/menu-scan/ek') ? 3000 : 1200));
         }
         const issues = [];

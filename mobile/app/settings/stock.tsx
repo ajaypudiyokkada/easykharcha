@@ -13,6 +13,7 @@ import { useInstantAdd } from '../../src/hooks/useInstantAdd';
 import { StarterStockPickerSheet } from '../../src/screens/StarterStockPickerSheet';
 import { StockItemSheet } from '../../src/screens/StockItemSheet';
 import { strings } from '../../src/strings';
+import { packNameToSave } from '../../src/forms/packs';
 import { unitFamily } from '../../src/units';
 import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
@@ -116,7 +117,9 @@ export default function StockItemsSettings() {
                 name: draft.name.trim(),
                 unit: draft.unit,
                 pack_size_base_qty: draft.packSizeBaseQty.trim() || undefined,
-                pack_name: draft.packSizeBaseQty.trim() ? draft.packName || 'pack' : undefined,
+                pack_name: draft.packSizeBaseQty.trim()
+                  ? packNameToSave(draft.packName)
+                  : undefined,
                 usual_price: draft.usualPrice.trim() || undefined,
                 supplier: draft.supplier.trim() || undefined,
                 shared: draft.shared,
@@ -247,9 +250,13 @@ export default function StockItemsSettings() {
               </View>
             ) : null}
 
-            {inactiveItems.length > 0 ? (
+            {all.some((item) => !item.active) ? (
               <Button
-                label={showHidden ? ss.hideHidden : ss.showHidden(inactiveItems.length)}
+                label={
+                  showHidden
+                    ? ss.hideHidden
+                    : ss.showHidden(all.filter((item) => !item.active).length)
+                }
                 variant="link"
                 onPress={() => setShowHidden((v) => !v)}
               />

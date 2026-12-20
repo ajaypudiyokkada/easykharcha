@@ -63,6 +63,11 @@ export function resetFloor() {
 
 type Fetcher = <T>(path: string) => Promise<T>;
 
+/** True once the server has said the add-on is off for this business — the poller stops asking. */
+export function isFloorKnownOff(): boolean {
+  return state.enabled === false;
+}
+
 /** One cheap read of GET floor/count/. A 403 means the add-on was switched off (or access removed),
  * so the entry disappears; any other failure keeps the last known state. */
 export async function refreshFloorCount(businessId: number, fetcher: Fetcher): Promise<void> {

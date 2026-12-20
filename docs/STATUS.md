@@ -1251,3 +1251,4 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Laptop order screen: panel runs full height; compact one-row items (tap to open Rate/note/Remove).
 - Guest tabs polish: Added-to-tab success text, Part paid left, proof thumbnails (Owner/Manager), search badges, durations.
 - Barn fixes: ek-setup apply links same-named ingredients (case/space-insensitive) and skips a bad dish instead of failing; Add stock item shows a duplicate-name error with "Use existing item"; Check recipes matches typed names, guesses units, "Main item: not set", "Already set up"; unit kind pre-selects g/ml/piece; stable group chips.
+- Barn fixes 2: a turned-off stock item with the same name is brought back (not a 422); "Bought in" starts at Loose for every unit kind; Kitchen/Floor badge polling stops once the add-on is off. See PR.

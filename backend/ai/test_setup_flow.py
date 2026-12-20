@@ -153,3 +153,21 @@ class EkApplyDuplicateNameTests(TestCase):
             {"type": "recipe", "dish_id": other.id, "name": "Latte", "reason": "error"},
             res.data["skipped"],
         )
+
+
+class EkApplyTurnedOffItemTests(EkApplyDuplicateNameTests):
+    """Barn fixes: a turned-off item with the same name is linked and switched back on."""
+
+    def test_turned_off_item_is_restored_and_linked(self):
+        from stock.models import StockItem
+
+        self.milk.active = False
+        self.milk.save(update_fields=["active"])
+        res = self.api.post(self.url, self.payload(), format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["created_items"], 0)
+        self.assertEqual(res.data["restored_items"], ["Milk"])
+        self.milk.refresh_from_db()
+        self.assertTrue(self.milk.active)
+        self.assertEqual(StockItem.objects.filter(business=self.business).count(), 1)
+        self.assertEqual(self.dish.ingredients.get().stock_item_id, self.milk.id)

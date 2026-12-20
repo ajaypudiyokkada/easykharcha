@@ -25,6 +25,7 @@ import type { FoodType } from '../api/stock';
 import { defaultEntryUnit, QuantityInput } from './QuantityInput';
 import { emptyStockItemDraft, StockItemForm, type StockItemDraft } from './StockItemForm';
 import { PackSizeField } from './PackSizeField';
+import { LOOSE_PACK } from './packs';
 import { UnitPicker } from './UnitPicker';
 
 const sd = strings.dishForm;
@@ -89,7 +90,7 @@ export const EMPTY_DISH_DRAFT: DishDraft = {
   itemKind: 'made',
   unit: 'piece',
   packSize: '',
-  packName: 'crate',
+  packName: LOOSE_PACK,
   buyingPrice: '',
   linkStockItemId: null,
 };
@@ -123,7 +124,7 @@ export function dishToDraft(item: SellItem): DishDraft {
     itemKind: item.item_kind ?? 'made',
     unit: 'piece',
     packSize: '',
-    packName: 'crate',
+    packName: LOOSE_PACK,
     buyingPrice: '',
     linkStockItemId: null,
     // Every saved ingredient — whether typed by hand, imported from a menu, or AI-estimated — is
@@ -208,6 +209,8 @@ type Props = {
   /** Saves one new stock item (the picker's "+ Add a new item") and returns it — the caller owns
    * the actual request, since this form has no fetch access of its own. */
   onAddStockItem: (draft: StockItemDraft) => Promise<StockItem>;
+  /** Switches a turned-off stock item back on (used when its old unit is kept). */
+  onUseTurnedOffItem?: (id: number) => Promise<StockItem>;
   /** Step 42b1c1: this business's batch recipes ("bases"), for the "use a batch recipe" picker —
    * undefined/null hides the section entirely (a caller that hasn't wired bases in yet). */
   bases?: Base[] | null;
@@ -246,6 +249,7 @@ export function DishRecipeForm({
   businessType,
   stockItems,
   onAddStockItem,
+  onUseTurnedOffItem,
   mode = 'made',
   linkCandidate,
   bases,
@@ -262,8 +266,6 @@ export function DishRecipeForm({
 }: Props) {
   const cfg = sectorCopyFor(businessType);
   const bought = mode === 'bought';
-  const isCountUnit = !!value.unit && unitFamily(value.unit) === 'count';
-  const [packsOn, setPacksOn] = useState(() => value.packSize.trim() !== '');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [addingStockItem, setAddingStockItem] = useState(false);
@@ -277,6 +279,8 @@ export function DishRecipeForm({
   const [savingNewItem, setSavingNewItem] = useState(false);
   // The existing item a typed-in "new" name clashes with, so "Use existing item" can link it.
   const [duplicateItem, setDuplicateItem] = useState<StockItem | null>(null);
+  // A turned-off item with this name exists but counts in another kind of unit.
+  const [oldItemClash, setOldItemClash] = useState<{ id: number; message: string } | null>(null);
   // The ingredient row just added: scrolled into view with its Amount box focused (web).
   const [justAdded, setJustAdded] = useState<{ key: string; message?: string } | null>(null);
 
@@ -380,9 +384,27 @@ export function DishRecipeForm({
     setNewItemError(null);
   }
 
+  async function useOldItem() {
+    if (!oldItemClash || !onUseTurnedOffItem) return;
+    setSavingNewItem(true);
+    try {
+      const item = await onUseTurnedOffItem(oldItemClash.id);
+      addIngredientRow(item, sd.restoredAdded(item.name));
+      setAddingStockItem(false);
+      setNewItemDraft(emptyStockItemDraft(businessType));
+      setNewItemFieldErrors({});
+      setOldItemClash(null);
+    } catch {
+      setNewItemError(sd.errors.generic);
+    } finally {
+      setSavingNewItem(false);
+    }
+  }
+
   async function handleAddStockItem() {
     setNewItemError(null);
     setDuplicateItem(null);
+    setOldItemClash(null);
     const fieldErrors: { name?: string; unit?: string } = {};
     if (!newItemDraft.name.trim()) fieldErrors.name = s3.errors.nameRequired;
     if (!newItemDraft.unit) fieldErrors.unit = s3.errors.unitRequired;
@@ -401,14 +423,22 @@ export function DishRecipeForm({
     setSavingNewItem(true);
     try {
       const created = await onAddStockItem(newItemDraft);
-      addIngredientRow(created, sd.ingredientAdded(created.name));
+      addIngredientRow(
+        created,
+        created.restored ? sd.restoredAdded(created.name) : sd.ingredientAdded(created.name),
+      );
       setAddingStockItem(false);
       setNewItemDraft(emptyStockItemDraft(businessType));
       setNewItemFieldErrors({});
     } catch (err) {
       const rowErrors = err instanceof ApiError ? (err.rowErrors ?? []) : [];
+      const oldItem = rowErrors.find((row) => row.code === 'hidden_unit_mismatch');
       const nameClash = rowErrors.some((row) => row.field === 'name');
-      if (nameClash) {
+      if (oldItem && oldItem.existing_item_id) {
+        setNewItemFieldErrors({ name: oldItem.message });
+        setOldItemClash({ id: oldItem.existing_item_id, message: oldItem.message });
+        scrollToFirstError();
+      } else if (nameClash) {
         // The server said the name exists (e.g. the list on screen was out of date).
         setNewItemFieldErrors({ name: sd.alreadyInList(newItemDraft.name.trim()) });
         setDuplicateItem(findStockItemByName(newItemDraft.name));
@@ -486,30 +516,24 @@ export function DishRecipeForm({
                 <>
                   <UnitPicker
                     value={value.unit}
-                    onChange={(unit: UnitValue) => onChange({ unit })}
+                    onChange={(unit: UnitValue) =>
+                      onChange(
+                        !value.unit || unitFamily(unit) === unitFamily(value.unit)
+                          ? { unit }
+                          : { unit, packName: LOOSE_PACK, packSize: '' },
+                      )
+                    }
                     error={errors?.unit}
                   />
-                  {isCountUnit ? (
-                    <>
-                      <Toggle
-                        title={ai.packsToggle}
-                        value={packsOn}
-                        onChange={(on) => {
-                          setPacksOn(on);
-                          if (!on) onChange({ packSize: '' });
-                        }}
-                      />
-                      {packsOn ? (
-                        <PackSizeField
-                          packName={value.packName}
-                          onPackName={(packName) => onChange({ packName })}
-                          size={value.packSize}
-                          onSize={(packSize) => onChange({ packSize })}
-                          unitPlural={ai.plural(value.unit)}
-                          error={errors?.packSize}
-                        />
-                      ) : null}
-                    </>
+                  {value.unit ? (
+                    <PackSizeField
+                      packName={value.packName}
+                      onPackName={(packName) => onChange({ packName })}
+                      size={value.packSize}
+                      onSize={(packSize) => onChange({ packSize })}
+                      unit={value.unit}
+                      error={errors?.packSize}
+                    />
                   ) : null}
                   <TextField
                     label={ai.buyingPriceLabel(value.unit || 'unit')}
@@ -664,6 +688,7 @@ export function DishRecipeForm({
                         onChange={(patch) => {
                           if (patch.name !== undefined) {
                             setDuplicateItem(null);
+                            setOldItemClash(null);
                             setNewItemFieldErrors((current) => ({ ...current, name: undefined }));
                           }
                           setNewItemDraft((current) => ({ ...current, ...patch }));
@@ -671,6 +696,24 @@ export function DishRecipeForm({
                         errors={newItemFieldErrors}
                         businessType={businessType}
                       />
+                      {oldItemClash ? (
+                        <View style={styles.field}>
+                          <Button
+                            label={sd.useOldItem}
+                            variant="outline"
+                            onPress={useOldItem}
+                            loading={savingNewItem}
+                          />
+                          <Button
+                            label={sd.renameThisOne}
+                            variant="outline"
+                            onPress={() => {
+                              setOldItemClash(null);
+                              setNewItemFieldErrors({});
+                            }}
+                          />
+                        </View>
+                      ) : null}
                       {duplicateItem ? (
                         <Button
                           label={sd.useExistingItem}

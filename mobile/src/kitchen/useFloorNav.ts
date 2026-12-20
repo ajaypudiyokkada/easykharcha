@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { useAuth } from '../auth/AuthContext';
 import { can } from '../auth/permissions';
-import { refreshFloorCount, resetFloor, useFloorState } from './floorStore';
+import { isFloorKnownOff, refreshFloorCount, resetFloor, useFloorState } from './floorStore';
 import { useAppVisible } from './useAppVisible';
 
 const POLL_MS = 10000;
@@ -30,7 +30,15 @@ export function useFloorNav(): {
     }
     if (!visible) return;
     void refreshFloorCount(businessId, authedFetch);
-    const timer = setInterval(() => void refreshFloorCount(businessId, authedFetch), POLL_MS);
+    // Once the server says the add-on is off, stop asking (it answers 403 every time). Opening
+    // another screen starts this effect again, so switching it on is picked up on the next page.
+    const timer = setInterval(() => {
+      if (isFloorKnownOff()) {
+        clearInterval(timer);
+        return;
+      }
+      void refreshFloorCount(businessId, authedFetch);
+    }, POLL_MS);
     return () => clearInterval(timer);
   }, [businessId, hasAccess, visible, authedFetch]);
 

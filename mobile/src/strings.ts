@@ -2360,6 +2360,10 @@ export const strings = {
     addTypedAsNew: (name: string) => `+ Add ${name} as a new item`,
     alreadyInList: (name: string) => `${name} is already in your list`,
     useExistingItem: 'Use existing item',
+    restoredAdded: (name: string) =>
+      `${name} was turned off before \u2014 it's back on and added to this dish`,
+    useOldItem: 'Use the old one',
+    renameThisOne: 'Rename this one',
     ingredientAdded: (name: string) => `${name} added \u2014 enter how much goes in one dish`,
     usingExisting: (name: string) => `Using your existing ${name}`,
     removeIngredient: 'Remove',
@@ -2415,8 +2419,14 @@ export const strings = {
     changeKind: 'Change',
     boughtBanner: 'No ingredients needed. One sold uses one in stock.',
     unitHeading: 'What do you count it in?',
-    packsToggle: 'Bought in packs?',
     boughtInLabel: 'Bought in',
+    looseLabel: (family: string, countUnitPlural: string) =>
+      family === 'weight'
+        ? 'Loose (kg/g)'
+        : family === 'volume'
+          ? 'Loose (L/ml)'
+          : `Loose (${countUnitPlural})`,
+    packSizeNeeded: (pack: string) => `Enter how many are in one ${pack}, or choose Loose.`,
     boughtNamePlaceholder: 'e.g. Coke can',
     packSizeLabel: (pack: string, unit: string) => `1 ${pack} = how many ${unit}`,
     packSizePlaceholder: 'e.g. 24',
@@ -2724,9 +2734,9 @@ export const strings = {
         'Your past records stay.',
       hiddenToast: 'Item hidden',
       shownToast: 'Item shown again',
-      showHidden: (count: number) => `Show hidden items (${count})`,
-      hideHidden: 'Hide hidden items',
-      hiddenSection: 'Hidden',
+      showHidden: (count: number) => `Show turned-off items (${count})`,
+      hideHidden: 'Hide turned-off items',
+      hiddenSection: 'Turned off',
       addFromStarterList: 'Add from starter list',
       continueButton: 'Select items to add',
       addSelected: (count: number) => `Add ${count} item${count === 1 ? '' : 's'}`,

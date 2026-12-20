@@ -10,10 +10,11 @@ import {
 } from '../constants/lowStockCategories';
 import { sectorCopyFor } from '../sectorCopy';
 import { strings } from '../strings';
-import { baseUnitFor, convertEntryQuantity, displayQuantity, unitFamily } from '../units';
+import { convertEntryQuantity, displayQuantity, unitFamily } from '../units';
 import { QuantityInput } from './QuantityInput';
 import { guessStockGroup, guessUnit, stockGroupChoices } from './unitGuess';
 import { PackSizeField } from './PackSizeField';
+import { LOOSE_PACK } from './packs';
 import { UnitPicker } from './UnitPicker';
 import { Banner, Small, TextField, Toggle } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
@@ -48,7 +49,7 @@ export const EMPTY_STOCK_ITEM_DRAFT: StockItemDraft = {
   name: '',
   unit: '',
   packSizeBaseQty: '',
-  packName: 'pack',
+  packName: LOOSE_PACK,
   usualPrice: '',
   supplier: '',
   shared: false,
@@ -71,7 +72,7 @@ export function stockItemToDraft(item: StockItem): StockItemDraft {
     name: item.name,
     unit: item.unit as UnitValue,
     packSizeBaseQty: item.pack_size_base_qty ?? '',
-    packName: item.pack_name || 'pack',
+    packName: item.pack_size_base_qty ? item.pack_name || 'pack' : LOOSE_PACK,
     usualPrice: item.usual_price ?? '',
     supplier: item.supplier,
     shared: item.shared,
@@ -187,17 +188,24 @@ export function StockItemForm({
         next.group = group;
       }
     }
-    onChange(next);
+    onChange(withPackReset(next));
   }
 
-  // Setup UX step 1: "1 pack = how many ..." is asked for count units only, in the item's own unit
-  // (bottles included now). A weight/volume item that
-  // already has a pack size keeps its field, in its stored base unit, so nothing is lost on edit.
-  const isCount = !!value.unit && unitFamily(value.unit) === 'count';
-  const hasLegacyPack =
-    !!value.unit && unitFamily(value.unit) !== 'count' && !!value.packSizeBaseQty.trim();
-  const canSetPackSize = isCount || hasLegacyPack;
-  const packSizeUnit = hasLegacyPack ? baseUnitFor(value.unit) : value.unit;
+  // A different kind of unit (Count → Weight) makes the old pack meaningless: back to loose.
+  function withPackReset(patch: Partial<StockItemDraft>): Partial<StockItemDraft> {
+    if (
+      patch.unit !== undefined &&
+      value.unit &&
+      unitFamily(patch.unit) !== unitFamily(value.unit)
+    ) {
+      return { ...patch, packName: LOOSE_PACK, packSizeBaseQty: '' };
+    }
+    return patch;
+  }
+
+  // "Bought in": Loose (the default) or a named pack, for every kind of unit. The pack question
+  // ("1 crate = how many cans / kg") is only asked once a pack is picked.
+  const canSetPackSize = !!value.unit;
 
   const thresholdStockItem = {
     unit: value.unit || 'g',
@@ -279,7 +287,7 @@ export function StockItemForm({
           value={value.unit}
           onChange={(unit) => {
             unitTouched.current = true;
-            onChange({ unit });
+            onChange(withPackReset({ unit }));
           }}
           error={errors?.unit}
         />
@@ -296,7 +304,7 @@ export function StockItemForm({
           onPackName={(packName) => onChange({ packName })}
           size={value.packSizeBaseQty}
           onSize={(packSizeBaseQty) => onChange({ packSizeBaseQty })}
-          unitPlural={isCount ? strings.addItem.plural(packSizeUnit) : packSizeUnit}
+          unit={value.unit}
           error={errors?.packSizeBaseQty}
         />
       ) : null}

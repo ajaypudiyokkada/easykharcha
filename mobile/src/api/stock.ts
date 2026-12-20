@@ -1,6 +1,8 @@
 export type StockItem = {
   id: number;
   name: string;
+  /** True only on the reply to an add that switched a turned-off item back on. */
+  restored?: boolean;
   unit: string;
   /** Step U1b-2: 'weight', 'volume' or 'count' — see src/units.ts. Drives which entry units
    * (kg/L/tonne, packet/bag/tin/bottle/box) this item accepts. */

@@ -81,6 +81,11 @@ export function resetKitchen() {
 
 type Fetcher = <T>(path: string) => Promise<T>;
 
+/** True once the server has said Kitchen is off for this business — the poller stops asking. */
+export function isKitchenKnownOff(): boolean {
+  return state.enabled === false;
+}
+
 /** One cheap read of GET kitchen/count/. A KITCHEN_OFF answer means the switch was turned off, so the
  * entry disappears; any other failure (offline, server) keeps the last known state. */
 export async function refreshKitchenCount(businessId: number, fetcher: Fetcher): Promise<void> {

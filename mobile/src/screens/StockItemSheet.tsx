@@ -13,6 +13,7 @@ import {
 } from '../forms/StockItemForm';
 import { validateStockItemDraft } from '../forms/validateStockItem';
 import { strings } from '../strings';
+import { packNameToSave } from '../forms/packs';
 import { Banner, Button, ConfirmDialog, Sheet } from '../ui';
 import { scrollToFirstError } from '../ui/scrollToError';
 import { spacing } from '../theme/tokens';
@@ -146,7 +147,7 @@ export function StockItemSheet({
               name: draft.name.trim(),
               unit: draft.unit,
               pack_size_base_qty: draft.packSizeBaseQty.trim() || null,
-              pack_name: draft.packName || 'pack',
+              pack_name: packNameToSave(draft.packName),
               usual_price: draft.usualPrice.trim() || null,
               supplier: draft.supplier.trim(),
               shared: draft.shared,
