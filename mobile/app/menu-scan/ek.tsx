@@ -194,7 +194,7 @@ export default function MenuScanEk() {
     authedFetch<SellItem[]>(`/businesses/${business.id}/sell-items/`)
       .then(setSellItems)
       .catch(() => setSellItems([]));
-    authedFetch<ExistingStockItem[]>(`/businesses/${business.id}/stock-items/`)
+    authedFetch<ExistingStockItem[]>(`/businesses/${business.id}/stock-items/?include_inactive=1`)
       .then(setExistingItems)
       .catch(() => setExistingItems([]));
   }, [business, authedFetch]);

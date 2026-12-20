@@ -1,4 +1,5 @@
 import { strings } from '../strings';
+import { LOOSE_PACK } from './packs';
 import { parseDecimalInput } from '../units';
 import { findDuplicateName } from './groupItems';
 import { validateRequiredNumber } from './validateNumber';
@@ -25,6 +26,9 @@ export function validateBoughtDraft(
   if (draft.linkStockItemId === null && !draft.unit)
     errors.unit = strings.addItem.errors.unitRequired;
   const pack = draft.packSize.trim();
+  if (!pack && draft.packName !== LOOSE_PACK) {
+    errors.packSize = strings.addItem.packSizeNeeded(draft.packName);
+  }
   if (pack) {
     const value = parseDecimalInput(pack);
     if (value === null || value <= 0) errors.packSize = strings.addItem.errors.packSizeInvalid;

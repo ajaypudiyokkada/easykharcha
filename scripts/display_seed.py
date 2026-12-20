@@ -78,6 +78,11 @@ for i, name in enumerate(
             group="Groceries & dry goods",
         )
     )
+# A turned-off item that still owns its name (Barn fixes: adding it again brings it back).
+StockItem.objects.create(
+    business=business, name="Coffee powder", unit="g", unit_family="weight", created_by=owner,
+    group="Groceries & dry goods", active=False,
+)
 now = timezone.now()
 for i, item in enumerate(stock):
     purchase = Purchase.objects.create(

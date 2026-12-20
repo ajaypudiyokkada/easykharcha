@@ -318,7 +318,13 @@ export function unitStockItemFor(unit: string): UnitStockItem {
 }
 
 /** A stock item the business already has (what the typed-name check looks at). */
-export type ExistingStockItem = { id: number; name: string; unit_family: string };
+export type ExistingStockItem = {
+  id: number;
+  name: string;
+  unit_family: string;
+  /** Turned-off items match too; applying the setup switches them back on. */
+  active?: boolean;
+};
 
 function nameKey(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toLowerCase();

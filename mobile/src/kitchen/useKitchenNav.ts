@@ -2,7 +2,12 @@ import { useEffect } from 'react';
 
 import { useAuth } from '../auth/AuthContext';
 import { can } from '../auth/permissions';
-import { refreshKitchenCount, resetKitchen, useKitchenState } from './kitchenStore';
+import {
+  isKitchenKnownOff,
+  refreshKitchenCount,
+  resetKitchen,
+  useKitchenState,
+} from './kitchenStore';
 import { useAppVisible } from './useAppVisible';
 
 const POLL_MS = 10000;
@@ -26,7 +31,15 @@ export function useKitchenNav(): { show: boolean; count: number; noticeAt: numbe
     }
     if (!visible) return;
     void refreshKitchenCount(businessId, authedFetch);
-    const timer = setInterval(() => void refreshKitchenCount(businessId, authedFetch), POLL_MS);
+    // Once the server says Kitchen is off, stop asking (it answers 403 every time). Opening another
+    // screen starts this effect again, so switching it on is picked up on the next page.
+    const timer = setInterval(() => {
+      if (isKitchenKnownOff()) {
+        clearInterval(timer);
+        return;
+      }
+      void refreshKitchenCount(businessId, authedFetch);
+    }, POLL_MS);
     return () => clearInterval(timer);
   }, [businessId, hasAccess, visible, authedFetch]);
 

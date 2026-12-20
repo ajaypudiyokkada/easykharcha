@@ -291,6 +291,7 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
         created_items: list[StockItem] = []
         linked_count = 0
         matched_by_name: list[dict] = []
+        restored_items: list[str] = []
         existing_by_name = {_name_key(i.name): i for i in business.stock_items.all()}
 
         # Payload order, not the set's arbitrary one — so "stock_items" in the response (rule G's
@@ -305,6 +306,10 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
                 item = business.stock_items.filter(id=existing_id).first() if existing_id else None
                 if item is None:
                     _bad(f"Ingredient '{key}': existing_item_id not found on this business.")
+                if not item.active:
+                    item.active = True
+                    item.save(update_fields=["active"])
+                    restored_items.append(item.name)
                 stock_item_by_key[key] = item
                 linked_count += 1
                 continue
@@ -316,6 +321,11 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
                 # (any case, any spacing) is linked to that item instead of created.
                 item = existing_by_name.get(_name_key(row.get("name")))
                 if item is not None:
+                    if not item.active:
+                        # A turned-off item still owns the name: bring it back, keep its history.
+                        item.active = True
+                        item.save(update_fields=["active"])
+                        restored_items.append(item.name)
                     linked_count += 1
                     matched_by_name.append({"name": row.get("name", ""), "item": item.name})
             if item is None:
@@ -471,6 +481,7 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
         "created_bases": len(created_bases),
         "recipes_applied": recipe_count,
         "matched_existing": matched_by_name,
+        "restored_items": restored_items,
         "skipped_count": len(skipped),
         "stock_items": [
             {

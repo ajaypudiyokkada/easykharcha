@@ -202,6 +202,8 @@ class StockItemSerializer(serializers.ModelSerializer):
     # decides delete vs hide. used_in_dishes_count feeds the delete confirm.
     history_reasons = serializers.SerializerMethodField()
     used_in_dishes_count = serializers.SerializerMethodField()
+    # True only on the response to an add that brought a turned-off item back (stock bulk create).
+    restored = serializers.SerializerMethodField()
 
     class Meta:
         model = StockItem
@@ -210,6 +212,7 @@ class StockItemSerializer(serializers.ModelSerializer):
             "name",
             "unit",
             "unit_family",
+            "restored",
             "pack_size_base_qty",
             "pack_name",
             "unit_locked",
@@ -235,6 +238,9 @@ class StockItemSerializer(serializers.ModelSerializer):
             "stock_on_hand",
             "on_hand_basis",
         )
+
+    def get_restored(self, obj: StockItem) -> bool:
+        return bool(getattr(obj, "restored", False))
 
     def get_history_reasons(self, obj: StockItem) -> list[str]:
         return history_reasons(obj)

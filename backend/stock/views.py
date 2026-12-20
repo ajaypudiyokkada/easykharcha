@@ -60,6 +60,7 @@ from .units import (
     convert_entry_quantity,
     display_price_per_major_unit,
     display_quantities,
+    unit_family,
 )
 
 PRICE_HISTORY_POINTS = 12
@@ -361,13 +362,13 @@ class StockItemBulkCreateView(APIView):
         # idempotent by quietly dropping already-there rows instead of erroring the whole batch.
         skip_existing = bool(request.data.get("skip_existing"))
 
-        existing_names = {
-            name.lower() for name in business.stock_items.values_list("name", flat=True)
-        }
+        existing_by_key = {item.name.lower(): item for item in business.stock_items.all()}
+        existing_names = set(existing_by_key)
         seen_groups = _group_resolver(business.stock_items)
         seen_in_call: set[str] = set()
         row_errors: list[dict] = []
-        cleaned = []
+        # One entry per accepted row, in row order: ("new", data) or ("restore", turned-off item).
+        planned: list[tuple[str, object]] = []
 
         for index, row in enumerate(rows, start=1):
             serializer = StockItemRowSerializer(data=row)
@@ -376,6 +377,28 @@ class StockItemBulkCreateView(APIView):
                 continue
             data = serializer.validated_data
             key = data["name"].lower()
+            old = existing_by_key.get(key)
+            if old is not None and not old.active and key not in seen_in_call and not skip_existing:
+                # A turned-off item still owns the name. Bring it back (same id and history) rather
+                # than failing the add — unless the owner picked a different kind of unit.
+                if unit_family(data["unit"]) != old.unit_family:
+                    row_errors.append(
+                        {
+                            "row": index,
+                            "field": "name",
+                            "code": "hidden_unit_mismatch",
+                            "message": (
+                                f"An old {old.name} exists with unit {old.get_unit_display()} "
+                                "— use it, or rename this one."
+                            ),
+                            "existing_item_id": old.id,
+                            "existing_unit": old.unit,
+                        }
+                    )
+                    continue
+                seen_in_call.add(key)
+                planned.append(("restore", old))
+                continue
             if key in existing_names or key in seen_in_call:
                 if skip_existing:
                     continue
@@ -389,24 +412,36 @@ class StockItemBulkCreateView(APIView):
             seen_in_call.add(key)
             data["group"] = _canonical_group(seen_groups, data["group"])
             data["low_stock_category"] = default_category_for(data["goes_off"])
-            cleaned.append(data)
+            planned.append(("new", data))
 
         if row_errors:
             raise BulkValidationError(row_errors)
 
+        results: list[StockItem] = []
         with transaction.atomic():
-            created = [
-                StockItem(business=business, created_by=request.user, **data) for data in cleaned
+            new_items = [
+                StockItem(business=business, created_by=request.user, **data)
+                for kind, data in planned
+                if kind == "new"
             ]
-            StockItem.objects.bulk_create(created)
+            StockItem.objects.bulk_create(new_items)
+            new_iter = iter(new_items)
+            for kind, value in planned:
+                if kind == "new":
+                    results.append(next(new_iter))
+                else:
+                    value.active = True
+                    value.save(update_fields=["active"])
+                    value.restored = True
+                    results.append(value)
 
         log_action(
             user=request.user,
             action="stock_item.bulk_create",
             business=business,
-            count=len(created),
+            count=len(new_items),
         )
-        return Response(StockItemSerializer(created, many=True).data, status=201)
+        return Response(StockItemSerializer(results, many=True).data, status=201)
 
 
 def _with_ingredients(queryset):
