@@ -399,22 +399,45 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
         for dish, row in creatable_recipes:
             try:
                 with transaction.atomic():
-                    ingredient_rows = []
-                    main = row.get("main")
-                    if main:
-                        ingredient_rows.append(
-                            (
-                                stock_item_by_key[main["ingredient_key"]],
-                                _quantity(main["qty"], "main qty"),
+                    # One stock item once per dish: duplicates (e.g. the main item repeated under
+                    # "others") are merged by summing, and a blank or zero line is dropped, never
+                    # a reason to lose the whole dish.
+                    merged: dict[int, list] = {}
+                    blank_names: list[str] = []
+                    candidates = []
+                    if row.get("main"):
+                        candidates.append(row["main"])
+                    candidates.extend(row.get("others") or [])
+                    for line in candidates:
+                        stock_item = stock_item_by_key[line["ingredient_key"]]
+                        raw_qty = line.get("qty")
+                        if raw_qty is None or str(raw_qty).strip() == "":
+                            quantity = Decimal(0)
+                        else:
+                            try:
+                                quantity = Decimal(str(raw_qty).strip())
+                            except InvalidOperation:
+                                _bad("'qty' must be a number.")
+                        if quantity == 0:
+                            blank_names.append(stock_item.name)
+                            logger.info(
+                                "ek_setup.apply: dropped blank line %s in dish %s",
+                                stock_item.name,
+                                dish.id,
                             )
-                        )
-                    for other in row.get("others") or []:
-                        ingredient_rows.append(
-                            (
-                                stock_item_by_key[other["ingredient_key"]],
-                                _quantity(other["qty"], "qty"),
+                            continue
+                        if quantity < 0:
+                            _bad("'qty' must be greater than zero.")
+                        if stock_item.id in merged:
+                            merged[stock_item.id][1] += quantity
+                            logger.info(
+                                "ek_setup.apply: merged duplicate %s in dish %s",
+                                stock_item.name,
+                                dish.id,
                             )
-                        )
+                        else:
+                            merged[stock_item.id] = [stock_item, quantity]
+                    ingredient_rows = [(item, qty) for item, qty in merged.values()]
 
                     base_rows = []
                     for link in row.get("bases") or []:
@@ -424,14 +447,15 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
                         base_rows.append((base, _quantity(link["qty_per_portion"], "base qty")))
 
                     if not ingredient_rows and not base_rows:
-                        skipped.append(
-                            {
-                                "type": "recipe",
-                                "dish_id": dish.id,
-                                "name": dish.name,
-                                "reason": "no_ingredients",
-                            }
-                        )
+                        entry = {
+                            "type": "recipe",
+                            "dish_id": dish.id,
+                            "name": dish.name,
+                            "reason": "no_amount" if blank_names else "no_ingredients",
+                        }
+                        if blank_names:
+                            entry["items"] = sorted(set(blank_names))
+                        skipped.append(entry)
                         continue
 
                     dish.ingredients.all().delete()

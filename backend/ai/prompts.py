@@ -447,7 +447,7 @@ FAMILY_RECIPE_TOOL_NAME = "record_family_recipe"
 # member dish now gets its own main item instead of one shared main_item_qty with overrides, since a
 # family's "main item" was proving to be a label, not a real shared ingredient (Gobi Pepper uses
 # Gobi, Chicken Pepper uses Chicken, a plain rice/veg member may use none at all).
-FAMILY_RECIPE_PROMPT_VERSION = 3
+FAMILY_RECIPE_PROMPT_VERSION = 4
 
 FAMILY_RECIPE_SYSTEM_PROMPT = (
     "You suggest a realistic shared per-portion recipe for a FAMILY of dishes sold by a small "
@@ -467,6 +467,8 @@ FAMILY_RECIPE_SYSTEM_PROMPT = (
     "or filling for a burger or roll. Name that main item and a realistic amount. Never give a dish whose name says veg/egg/paneer/gobi/"
     "mushroom a meat/fish/prawn main item, or the other way round. Also give a portion_label for the "
     "family, plus ingredients/minor_ingredients shared by every member beyond their own main item. "
+    "Never repeat any member's main item (or a stock item with the same name) in ingredients or "
+    "minor_ingredients: milk is the main item of a shake, so it is not also a shared ingredient. "
     "You may be told this family's dishes already get some ingredients from a shared batch base "
     "(e.g. a curry gravy or sauce already covers onion/tomato/oil/spices) — in that case do NOT "
     "repeat any of those named base ingredients in your own lists; only add what's genuinely still "
