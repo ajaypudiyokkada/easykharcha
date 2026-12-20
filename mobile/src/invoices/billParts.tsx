@@ -126,7 +126,8 @@ export function WideLineRow({
   onQuantity: (value: string) => void;
   onStep: (delta: number) => void;
   onRemove: () => void;
-  onNote: (value: string) => void;
+  /** New order only; without it the row has no note box (an invoice line has no note). */
+  onNote?: (value: string) => void;
 }) {
   const hasNote = (line.note ?? '') !== '';
   return (
@@ -207,15 +208,17 @@ export function WideLineRow({
             </Pressable>
           </View>
           {errors?.rate ? <Small style={styles.errorText}>{errors.rate}</Small> : null}
-          <TextInput
-            accessibilityLabel={`${s.noteLabel} ${line.name}`}
-            value={line.note ?? ''}
-            onChangeText={onNote}
-            placeholder={s.addNote}
-            placeholderTextColor={colours.muted}
-            maxLength={120}
-            style={styles.noteInput}
-          />
+          {onNote ? (
+            <TextInput
+              accessibilityLabel={`${s.noteLabel} ${line.name}`}
+              value={line.note ?? ''}
+              onChangeText={onNote}
+              placeholder={s.addNote}
+              placeholderTextColor={colours.muted}
+              maxLength={120}
+              style={styles.noteInput}
+            />
+          ) : null}
         </View>
       ) : null}
     </View>

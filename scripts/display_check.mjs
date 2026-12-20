@@ -181,6 +181,7 @@ async function main() {
     ['kitchen', '/kitchen'],
     ['order', `/orders/${orderId}`],
     ['order-new', '/orders/new'],
+    ['invoice-new', '/invoices/new'],
     ['take-payment', `/orders/new?orderId=${orderId}&settle=1`],
     ['count', '/count'],
     ...(tabId ? [['tabs', '/tabs'], ['tab', `/tabs/${tabId}`]] : []),
@@ -204,7 +205,7 @@ async function main() {
         await page.setViewport({ width: size.width, height: size.height });
         await page.evaluateOnNewDocument((a, r) => {
           // The EK setup draft is kept in localStorage and pages share it: start each from scratch.
-          for (const k of Object.keys(localStorage)) if (/ek.?setup/i.test(k)) localStorage.removeItem(k);
+          for (const k of Object.keys(localStorage)) if (/ek.?setup|invoice_draft/i.test(k)) localStorage.removeItem(k);
           localStorage.setItem('easykharcha.access', a);
           localStorage.setItem('easykharcha.refresh', r);
         }, access, refresh);
@@ -286,6 +287,12 @@ async function main() {
         clicks: ['Add item', 'We make it', '+ Add ingredient', '+ Add a new item'],
       },
       { name: 'order-table-6items', path: '/orders/new', clicks: SIX_ITEMS },
+      // Create invoice uses the New order layout: 1, 6 and 60 items, Paid (payment sheet), and a save.
+      { name: 'invoice-new-1item', path: '/invoices/new', clicks: ['Add Butter naan'] },
+      { name: 'invoice-new-6items', path: '/invoices/new', clicks: SIX_ITEMS },
+      { name: 'invoice-new-long', path: '/invoices/new', clicks: Array(60).fill('Add Butter naan') },
+      { name: 'invoice-new-paid', path: '/invoices/new', clicks: ['Add Butter naan', '?Bill details', 'Paid'] },
+      { name: 'invoice-new-saved', path: '/invoices/new', clicks: ['Add Butter naan', 'Save invoice'] },
       {
         name: 'order-counter-6items',
         path: '/orders/new',
@@ -308,6 +315,7 @@ async function main() {
         const page = await browser.newPage();
         await page.setViewport({ width: size.width, height: size.height });
         await page.evaluateOnNewDocument((a, r) => {
+          for (const k of Object.keys(localStorage)) if (/ek.?setup|invoice_draft/i.test(k)) localStorage.removeItem(k);
           localStorage.setItem('easykharcha.access', a);
           localStorage.setItem('easykharcha.refresh', r);
         }, access, refresh);

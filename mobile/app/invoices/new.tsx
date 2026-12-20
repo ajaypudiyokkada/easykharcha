@@ -14,13 +14,14 @@ import type { Invoice, InvoiceSettings } from '../../src/api/invoices';
 import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
-import { formatDate } from '../../src/format';
 import { gstSplit } from '../../src/invoices/gstMath';
-import { AddItemSheet } from '../../src/invoices/AddItemSheet';
+import { ItemTiles } from '../../src/orders/ItemTiles';
+import { OrderBar } from '../../src/orders/OrderBar';
+import { useTapHint } from '../../src/orders/tapHint';
 import {
   LineCard,
-  SummaryRow,
   TotalsBlock,
+  WideLineRow,
   lineAmount,
   plainRate,
 } from '../../src/invoices/billParts';
@@ -47,10 +48,8 @@ import {
   type InvoiceLineDraft,
 } from '../../src/invoices/draft';
 import { formatPaise, invoiceTotals, paiseToDecimal, parseScaled } from '../../src/invoices/money';
-import { paise } from '../../src/invoices/splitPayment';
 import {
   businessToday,
-  formatPhone,
   isOldDate,
   isValidIsoDate,
   normaliseIndianMobile,
@@ -68,26 +67,26 @@ import {
   Icon,
   NoAccess,
   Screen,
+  Sheet,
   Small,
   TextField,
   MobileField,
 } from '../../src/ui';
 import { AppShell } from '../../src/ui/AppShell';
-import { MIN_TOUCH_TARGET, WORK_MAX_WIDTH } from '../../src/ui/constants';
+import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
 import {
   contentWidthFor,
+  ORDER_PANEL_THREE,
+  ORDER_PANEL_TWO,
+  orderLayoutFor,
   shellHasSideMenu,
-  WORK_TWO_PANEL_MIN,
 } from '../../src/orders/orderLayout';
 
 const s = strings.invoice;
 const g = strings.gstInvoice;
 
 type Stage =
-  | { kind: 'form' }
-  | { kind: 'review' }
-  | { kind: 'success'; invoice: Invoice }
-  | { kind: 'already'; invoice: Invoice };
+  { kind: 'form' } | { kind: 'success'; invoice: Invoice } | { kind: 'already'; invoice: Invoice };
 
 type FormErrors = {
   date?: string;
@@ -104,8 +103,9 @@ const NO_ERRORS: FormErrors = { rows: {} };
 export default function CreateInvoice() {
   const router = useRouter();
   const { width: windowWidth } = useWindowDimensions();
-  const contentWidth = contentWidthFor(windowWidth);
-  const twoPanel = contentWidth >= WORK_TWO_PANEL_MIN;
+  // Same columns as New order: they follow the width the content really has.
+  const layout = orderLayoutFor(contentWidthFor(windowWidth));
+  const wide = layout !== 'phone';
   const { status, user, businesses, authedFetch } = useAuth();
   const params = useLocalSearchParams<{ returnTo?: string; date?: string }>();
   const business = businesses[0];
@@ -126,7 +126,15 @@ export default function CreateInvoice() {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const [gstError, setGstError] = useState<'setup' | 'rate' | null>(null);
-  const [addVisible, setAddVisible] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
+  // Laptop order panel: the one item row that is open (Rate and Remove).
+  const [openRow, setOpenRow] = useState<number | null>(null);
+  const [popularIds, setPopularIds] = useState<number[]>([]);
+  const [groupOrder, setGroupOrder] = useState<string[]>([]);
+  const [tapHistory, setTapHistory] = useState<{ id: number; qty: number }[]>([]);
+  const hint = useTapHint(strings.order.tap.firstAdd);
   const [cancelVisible, setCancelVisible] = useState(false);
   // The line just removed from the list, kept for a few seconds so "Undo" can put it back.
   const [removed, setRemoved] = useState<{ line: InvoiceLineDraft; index: number } | null>(null);
@@ -147,7 +155,6 @@ export default function CreateInvoice() {
     invoiceDraftStorage.load(business.id).then((saved) => {
       if (cancelled) return;
       setDraft(saved ?? emptyDraft(today));
-      if (saved?.step === 'review') setStage({ kind: 'review' });
     });
     return () => {
       cancelled = true;
@@ -162,7 +169,7 @@ export default function CreateInvoice() {
     if (stage.kind === 'success' || stage.kind === 'already') return;
     invoiceDraftStorage.save(business.id, {
       ...draft,
-      step: stage.kind === 'review' ? 'review' : 'form',
+      step: 'form',
     });
   }, [business, draft, stage.kind]);
 
@@ -177,6 +184,22 @@ export default function CreateInvoice() {
   useEffect(() => {
     loadItems();
   }, [loadItems]);
+
+  // Popular: this business's top sellers (a failed read just means no Popular category).
+  useEffect(() => {
+    if (!business) return;
+    authedFetch<{ item_ids: number[]; group_order?: string[] }>(
+      `/businesses/${business.id}/orders/popular/`,
+    )
+      .then((res) => {
+        setPopularIds(res.item_ids);
+        setGroupOrder(res.group_order ?? []);
+      })
+      .catch(() => {
+        setPopularIds([]);
+        setGroupOrder([]);
+      });
+  }, [authedFetch, business?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!business) return;
@@ -319,15 +342,29 @@ export default function CreateInvoice() {
     setRemoved(null);
   }
 
-  /** Modify from the Add item sheet: the line's quantity becomes exactly this. */
-  function setItemQuantity(item: SellItem, quantity: number) {
-    const index = lines.findIndex((l) => l.sellItemId === item.id);
-    if (index >= 0) updateLine(index, { quantity: String(quantity) });
+  // One tap on a tile adds one unit.
+  function tapAdd(item: SellItem) {
+    addItem(item, 1);
+    hint.onTap();
+    setTapHistory((h) => [...h, { id: item.id, qty: 1 }]);
   }
 
-  function removeItem(item: SellItem) {
-    const index = lines.findIndex((l) => l.sellItemId === item.id);
-    if (index >= 0) removeLine(index);
+  function undoLastAdd() {
+    const last = tapHistory[tapHistory.length - 1];
+    if (!last) return;
+    setTapHistory((h) => h.slice(0, -1));
+    setDraft((current) => {
+      if (!current) return current;
+      const at = current.lines.findIndex((l) => l.sellItemId === last.id);
+      if (at < 0) return current;
+      const left = (parseScaled(current.lines[at].quantity, 0) ?? 0) - last.qty;
+      const next =
+        left <= 0
+          ? current.lines.filter((_, i) => i !== at)
+          : current.lines.map((l, i) => (i === at ? { ...l, quantity: String(left) } : l));
+      return { ...current, lines: next };
+    });
+    setErrors(NO_ERRORS);
   }
 
   function removeLine(index: number) {
@@ -364,7 +401,7 @@ export default function CreateInvoice() {
     );
   }
 
-  function goToReview() {
+  function trySave() {
     const found = validate();
     setErrors(found);
     const foundSplit = draft!.paid
@@ -381,8 +418,14 @@ export default function CreateInvoice() {
       }
     }
     setErrors(found);
-    if (hasErrors(found) || hasSplitErrors(foundSplit)) return;
-    setStage({ kind: 'review' });
+    if (hasErrors(found) || hasSplitErrors(foundSplit)) {
+      // The bill details live in a sheet on a phone: open it so the error is seen.
+      if (found.date || found.phone || found.name || found.mode || found.proof) {
+        setDetailsOpen(true);
+      }
+      return;
+    }
+    createInvoice();
   }
 
   /** Server 400 -> the right field. Returns true when it was one we could place. */
@@ -414,7 +457,6 @@ export default function CreateInvoice() {
     }
     if (!hasErrors(next)) return false;
     setErrors(next);
-    setStage({ kind: 'form' });
     return true;
   }
 
@@ -518,149 +560,43 @@ export default function CreateInvoice() {
     );
   }
 
-  const customerLabel = draft.name.trim();
-  const phoneNormalised = normaliseIndianMobile(draft.phone) ?? '';
+  // --- the form: same layout as New order (items on the left, the bill in a panel on the right) ---
+  const counts = new Map(lines.map((l) => [l.sellItemId, parseScaled(l.quantity, 0) ?? 0]));
+  const itemCount = [...counts.values()].reduce((sum, q) => sum + q, 0);
+  const summaryText =
+    lines.length === 0
+      ? strings.order.tap.noneYet
+      : `${strings.order.tap.items(itemCount)} · ${formatPaise(totals.total)}`;
+  const paymentText = draft.paid
+    ? stillNow > 0
+      ? strings.invoice.payment.split.partPaidChip(formatPaise(stillNow))
+      : strings.invoice.payment.paid
+    : strings.invoice.payment.unpaid;
 
-  if (stage.kind === 'review') {
-    return (
-      <Screen>
-        <View style={styles.page}>
-          <Header title={s.reviewScreen.title} onBack={() => setStage({ kind: 'form' })} />
-          <Small style={styles.subtitle}>{s.reviewScreen.subtitle}</Small>
+  const choosePayment = (paid: boolean) => {
+    if (paid) {
+      update({ paid: true });
+      setPayOpen(true);
+    } else {
+      update({ paid: false, mode: '', proofId: null });
+      setSplitErrors({ lines: {} });
+    }
+    setErrors((e) => ({ ...e, mode: undefined, proof: undefined }));
+  };
 
-          {refusal ? (
-            <View style={styles.failBox}>
-              <Banner kind="error">{refusal}</Banner>
-              <Small>{s.refusal.fixAndRetry}</Small>
-            </View>
-          ) : null}
-          {failed ? (
-            <View style={styles.failBox}>
-              <Banner kind="error">{s.failed}</Banner>
-              <Button
-                label={s.tryAgain}
-                variant="secondary"
-                onPress={createInvoice}
-                disabled={saving}
-              />
-            </View>
-          ) : null}
-          {dateIsOld ? <OldDateBanner onChange={() => setStage({ kind: 'form' })} /> : null}
-
-          <View style={styles.card}>
-            <SummaryRow
-              label={s.dateLabel}
-              value={formatDate(`${draft.date}T00:00:00Z`, 'UTC')}
-              action={{ label: s.reviewScreen.change, onPress: () => setStage({ kind: 'form' }) }}
-            />
-            {customerLabel ? (
-              <SummaryRow label={s.reviewScreen.customer} value={customerLabel} />
-            ) : null}
-            {phoneNormalised ? (
-              <SummaryRow label={s.reviewScreen.phone} value={formatPhone(phoneNormalised)} />
-            ) : null}
-            <SummaryRow
-              label={strings.invoice.payment.reviewRow}
-              value={
-                draft.paid
-                  ? `${stillNow > 0 ? strings.invoice.payment.split.partPaidChip(formatPaise(stillNow)) : strings.invoice.payment.paid} · ${linesSummary(
-                      splitNow.lines.map((line) => ({ mode: line.mode, amount: line.amount })),
-                      modeLabel,
-                      formatPaise,
-                    )}${splitNow.tip ? ` · ${strings.invoice.payment.split.tipHeading} ${formatPaise(paise(splitNow.tip.amount))}` : ''}`
-                  : strings.invoice.payment.reviewUnpaid
-              }
-              action={{
-                label: strings.invoice.payment.change,
-                onPress: () => setStage({ kind: 'form' }),
-              }}
-            />
-            {gstMode !== 'off' ? (
-              <SummaryRow
-                label={s.reviewScreen.title}
-                value={gstMode === 'bill_of_supply' ? g.billOfSupply : g.taxInvoice}
-              />
-            ) : null}
-            <SummaryRow label={s.reviewScreen.number} value={s.reviewScreen.numberLater} muted />
-          </View>
-
-          <View style={styles.card}>
-            <Body style={styles.sectionTitle}>{s.reviewScreen.items}</Body>
-            {lines.map((line, index) => (
-              <View key={line.sellItemId} style={styles.reviewLine}>
-                <View style={styles.flex}>
-                  <Body style={styles.lineName}>{line.name}</Body>
-                  <Small style={styles.muted}>
-                    {line.quantity} × {formatPaise(ratePaise(line) ?? 0)}
-                  </Small>
-                </View>
-                <Body style={styles.lineName}>{formatPaise(amounts[index])}</Body>
-              </View>
-            ))}
-            <TotalsBlock
-              totals={totals}
-              taxEnabled={taxEnabled}
-              taxRateLabel={taxRateLabel}
-              gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
-              note={gstCompositionNote}
-            />
-          </View>
-
-          {gstError ? (
-            <View style={styles.failBox}>
-              <Banner kind="error">
-                {gstError === 'setup' ? g.setupIncomplete : g.rateMissing}
-              </Banner>
-              {gstError === 'setup' ? (
-                <Button
-                  label={g.goSettings}
-                  variant="secondary"
-                  onPress={() => router.push('/invoices/settings')}
-                />
-              ) : null}
-            </View>
-          ) : null}
-          <Button
-            label={
-              saving
-                ? s.reviewScreen.saving
-                : stillNow > 0
-                  ? strings.invoice.payment.split.saveWithBalance(formatPaise(stillNow))
-                  : s.reviewScreen.create
-            }
-            variant="primary"
-            onPress={createInvoice}
-            disabled={saving}
-          />
-          <Button
-            label={s.reviewScreen.back}
-            variant="secondary"
-            onPress={() => setStage({ kind: 'form' })}
-            disabled={saving}
-          />
-        </View>
-      </Screen>
-    );
-  }
-
-  // --- the form ---
-  const visibleItems = sellItems ?? [];
-
-  const headerEl = (
-    <Header
-      title={s.title}
-      onBack={() => router.replace(hubPath)}
-      right={
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/invoices')}
-          style={styles.linkBtn}
-        >
-          <Small style={styles.linkText}>{s.recentInvoices}</Small>
-        </Pressable>
-      }
+  const picker = (
+    <ItemTiles
+      items={sellItems ?? []}
+      popularIds={popularIds}
+      counts={counts}
+      onAdd={tapAdd}
+      layout={layout}
+      groupOrder={groupOrder}
+      tipVisible={hint.tipVisible}
+      onCloseTip={hint.close}
     />
   );
+
   const dateEl = (
     <DateField
       label={s.dateLabel}
@@ -699,9 +635,58 @@ export default function CreateInvoice() {
       error={errors.name}
     />
   );
-  const itemsEl = (
+  const payChips = (
+    <View style={styles.payRow}>
+      <Small style={styles.muted}>{strings.invoice.payment.title}</Small>
+      <View style={styles.chipRow}>
+        {[false, true].map((paid) => (
+          <Pressable
+            key={String(paid)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: draft.paid === paid }}
+            onPress={() => choosePayment(paid)}
+            style={[styles.chip, draft.paid === paid ? styles.chipOn : null]}
+          >
+            <Small style={[styles.chipText, draft.paid === paid ? styles.chipTextOn : null]}>
+              {paid ? strings.invoice.payment.paid : strings.invoice.payment.unpaid}
+            </Small>
+          </Pressable>
+        ))}
+        {draft.paid ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setPayOpen(true)}
+            style={styles.linkBtn}
+          >
+            <Small style={styles.linkText}>
+              {linesSummary(
+                splitNow.lines.map((line) => ({ mode: line.mode, amount: line.amount })),
+                modeLabel,
+                formatPaise,
+              ) || s.editPayment}
+            </Small>
+          </Pressable>
+        ) : null}
+      </View>
+      {errors.mode || errors.proof ? (
+        <Small style={styles.errorText}>{errors.mode ?? errors.proof}</Small>
+      ) : null}
+    </View>
+  );
+  const detailsBlock = (
     <>
-      <Heading level={3}>{s.itemsTitle}</Heading>
+      <View style={styles.fieldsRow}>
+        <View style={styles.third}>{dateEl}</View>
+        <View style={styles.third}>{nameEl}</View>
+        <View style={styles.third}>{phoneEl}</View>
+      </View>
+      {dateIsOld ? <OldDateBanner onChange={() => undefined} /> : null}
+      {payChips}
+    </>
+  );
+
+  const buildLinesBlock = (wideRows: boolean) => (
+    <>
       {lines.length === 0 ? (
         <View style={[styles.card, styles.emptyCard]}>
           <View style={styles.emptyIcon}>
@@ -713,18 +698,33 @@ export default function CreateInvoice() {
           </Small>
         </View>
       ) : (
-        lines.map((line, index) => (
-          <LineCard
-            key={line.sellItemId}
-            line={line}
-            amount={amounts[index]}
-            errors={errors.rows[index]}
-            onRate={(value) => updateLine(index, { rate: value })}
-            onQuantity={(value) => updateLine(index, { quantity: value })}
-            onStep={(delta) => step(index, delta)}
-            onRemove={() => removeWithUndo(index)}
-          />
-        ))
+        lines.map((line, index) =>
+          wideRows ? (
+            <WideLineRow
+              key={line.sellItemId}
+              line={line}
+              amount={amounts[index]}
+              errors={errors.rows[index]}
+              expanded={openRow === line.sellItemId}
+              onToggle={() => setOpenRow(openRow === line.sellItemId ? null : line.sellItemId)}
+              onRate={(value) => updateLine(index, { rate: value })}
+              onQuantity={(value) => updateLine(index, { quantity: value })}
+              onStep={(delta) => step(index, delta)}
+              onRemove={() => removeWithUndo(index)}
+            />
+          ) : (
+            <LineCard
+              key={line.sellItemId}
+              line={line}
+              amount={amounts[index]}
+              errors={errors.rows[index]}
+              onRate={(value) => updateLine(index, { rate: value })}
+              onQuantity={(value) => updateLine(index, { quantity: value })}
+              onStep={(delta) => step(index, delta)}
+              onRemove={() => removeWithUndo(index)}
+            />
+          ),
+        )
       )}
       {removed ? (
         <View style={styles.undoBar}>
@@ -732,73 +732,239 @@ export default function CreateInvoice() {
           <Button label={s.undo} variant="link" onPress={undoRemove} />
         </View>
       ) : null}
-      <Button label={s.addItem} variant="secondary" onPress={() => setAddVisible(true)} />
-    </>
-  );
-  const totalsEl = (
-    <>
-      {lines.length > 0 ? (
-        <View style={styles.card}>
-          <TotalsBlock
-            totals={totals}
-            taxEnabled={taxEnabled}
-            taxRateLabel={taxRateLabel}
-            gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
-            note={gstCompositionNote}
-          />
-          {taxEnabled ? <Small style={styles.muted}>{s.taxNote(taxRateLabel)}</Small> : null}
-        </View>
+      {tapHistory.length > 0 ? (
+        <Button label={strings.order.tap.undoLast} variant="secondary" onPress={undoLastAdd} />
       ) : null}
     </>
   );
-  const payEl = (
-    <>
+
+  const totalsBlock =
+    lines.length > 0 ? (
       <View style={styles.card}>
-        <Heading level={3}>{strings.invoice.payment.title}</Heading>
-        <PaymentPicker
-          allowUnpaid
-          value={{ paid: draft.paid, mode: draft.mode, proofId: draft.proofId }}
-          onChange={(next) => {
-            update(next);
-            setErrors((e) => ({ ...e, mode: undefined, proof: undefined }));
+        <TotalsBlock
+          totals={totals}
+          taxEnabled={taxEnabled}
+          taxRateLabel={taxRateLabel}
+          gst={gst ? { half: gst.half, rateHalf: gstRateHalf } : null}
+          note={gstCompositionNote}
+        />
+        {taxEnabled ? <Small style={styles.muted}>{s.taxNote(taxRateLabel)}</Small> : null}
+      </View>
+    ) : null;
+
+  const gstBanner = gstError ? (
+    <View style={styles.failBox}>
+      <Banner kind="error">{gstError === 'setup' ? g.setupIncomplete : g.rateMissing}</Banner>
+      {gstError === 'setup' ? (
+        <Button
+          label={g.goSettings}
+          variant="secondary"
+          onPress={() => router.push('/invoices/settings')}
+        />
+      ) : null}
+    </View>
+  ) : null;
+
+  const saveLabel = saving
+    ? s.savingInvoice
+    : stillNow > 0 && draft.paid
+      ? strings.invoice.payment.split.saveWithBalance(formatPaise(stillNow))
+      : s.saveInvoice;
+  const actionButtons = (afterPress?: () => void) => (
+    <View style={styles.actionRow}>
+      <View style={styles.actionCell}>
+        <Button
+          label={s.cancel}
+          variant="outline"
+          onPress={() => {
+            afterPress?.();
+            setCancelVisible(true);
           }}
-          modeError={errors.mode}
-          proofError={errors.proof}
-          proofRequired={requireProof}
-          split={{
-            totalPaise: totals.total,
-            value: splitNow,
-            errors: splitErrors,
-            onChange: (next) => {
-              update({ split: next, splitTotal: totals.total });
-              setSplitErrors({ lines: {} });
-            },
-            allowBalance: true,
-            twoPerRow: twoPanel,
-          }}
+          disabled={saving}
+          compact
         />
       </View>
+      <View style={styles.actionCell}>
+        <Button
+          label={saveLabel}
+          variant="primary"
+          onPress={() => {
+            afterPress?.();
+            trySave();
+          }}
+          disabled={saving}
+          compact
+        />
+      </View>
+    </View>
+  );
+
+  const toastView = hint.toast ? (
+    <View accessibilityLiveRegion="polite" style={styles.toast}>
+      <Small style={styles.toastText}>{hint.toast}</Small>
+    </View>
+  ) : null;
+
+  const headerEl = (
+    <Header
+      title={s.title}
+      onBack={() => router.replace(hubPath)}
+      right={
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push('/invoices')}
+          style={styles.linkBtn}
+        >
+          <Small style={styles.linkText}>{s.recentInvoices}</Small>
+        </Pressable>
+      }
+    />
+  );
+  const pageHead = (
+    <>
+      {headerEl}
+      {wide ? <Small style={styles.subtitle}>{s.subtitle}</Small> : null}
+      {itemsFailed ? <Banner kind="error">{s.errors.loadItems}</Banner> : null}
+      {refusal ? <Banner kind="error">{refusal}</Banner> : null}
+      {failed ? <Banner kind="error">{s.failed}</Banner> : null}
+      {gstBanner}
     </>
   );
-  const actionsEl = (
-    <>
-      <Button label={s.review} variant="primary" onPress={goToReview} />
-      <Button label={s.cancel} variant="secondary" onPress={() => setCancelVisible(true)} />
-    </>
-  );
-  const sheetsEl = (
-    <>
-      <AddItemSheet
-        visible={addVisible}
-        onClose={() => setAddVisible(false)}
-        items={visibleItems}
-        loaded={sellItems !== null}
-        lines={lines}
-        totalPaise={totals.total}
-        onAdd={addItem}
-        onSetQuantity={setItemQuantity}
-        onRemove={removeItem}
-      />
+
+  const customerShown = draft.name.trim() || s.noCustomer;
+  const detailsSummary = `${draft.date} · ${customerShown} · ${paymentText}`;
+
+  const screen = (
+    <Screen
+      fit={wide}
+      maxWidth={wide ? 1280 : undefined}
+      bottomBar={
+        wide ? undefined : (
+          <>
+            {toastView}
+            <OrderBar
+              summary={summaryText}
+              actions={actionButtons()}
+              stacked
+              onOpen={() => setOrderOpen(true)}
+            />
+          </>
+        )
+      }
+    >
+      <View style={[styles.page, wide ? styles.pageFit : null]}>
+        {wide ? null : pageHead}
+
+        {wide ? (
+          <View style={styles.wideForm}>
+            <View style={styles.wideLeft}>
+              {pageHead}
+              {detailsBlock}
+              <ScrollView style={styles.wideItems}>{picker}</ScrollView>
+            </View>
+            <View
+              style={[
+                styles.widePanel,
+                { width: layout === 'three' ? ORDER_PANEL_THREE : ORDER_PANEL_TWO },
+              ]}
+            >
+              {toastView}
+              <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
+                <Heading level={3}>{s.itemsTitle}</Heading>
+                {buildLinesBlock(true)}
+                {totalsBlock}
+              </ScrollView>
+              <View style={styles.panelFooter}>
+                <Body style={styles.lineName}>{summaryText}</Body>
+                {actionButtons()}
+              </View>
+            </View>
+          </View>
+        ) : (
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={s.detailsTitle}
+              onPress={() => setDetailsOpen(true)}
+              style={styles.summaryLine}
+            >
+              <Body style={styles.lineName} numberOfLines={1}>
+                {detailsSummary}
+              </Body>
+              <Icon name="chevronDown" size={20} colour={colours.muted} />
+            </Pressable>
+            {picker}
+          </>
+        )}
+      </View>
+
+      <Sheet visible={detailsOpen} onClose={() => setDetailsOpen(false)} title={s.detailsTitle}>
+        <View style={styles.sheetGap}>
+          {detailsBlock}
+          {isOwner ? (
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.push('/invoices/settings')}
+              style={styles.linkBtn}
+            >
+              <Small style={styles.linkText}>{s.billSettings}</Small>
+            </Pressable>
+          ) : null}
+          <Button
+            label={strings.order.tap.setupDone}
+            variant="primary"
+            onPress={() => setDetailsOpen(false)}
+          />
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={payOpen}
+        onClose={() => setPayOpen(false)}
+        title={strings.invoice.payment.title}
+      >
+        <View style={styles.sheetGap}>
+          <PaymentPicker
+            allowUnpaid={false}
+            value={{ paid: true, mode: draft.mode, proofId: draft.proofId }}
+            onChange={(next) => {
+              update(next);
+              setErrors((e) => ({ ...e, mode: undefined, proof: undefined }));
+            }}
+            modeError={errors.mode}
+            proofError={errors.proof}
+            proofRequired={requireProof}
+            split={{
+              totalPaise: totals.total,
+              value: splitNow,
+              errors: splitErrors,
+              onChange: (next) => {
+                update({ split: next, splitTotal: totals.total });
+                setSplitErrors({ lines: {} });
+              },
+              allowBalance: true,
+              twoPerRow: false,
+            }}
+          />
+          <Button
+            label={strings.order.tap.setupDone}
+            variant="primary"
+            onPress={() => setPayOpen(false)}
+          />
+        </View>
+      </Sheet>
+
+      <Sheet
+        visible={orderOpen && !wide}
+        onClose={() => setOrderOpen(false)}
+        title={strings.order.tap.orderTitle}
+      >
+        <View style={styles.sheetGap}>
+          {buildLinesBlock(false)}
+          {totalsBlock}
+          {actionButtons(() => setOrderOpen(false))}
+        </View>
+      </Sheet>
 
       <ConfirmDialog
         visible={cancelVisible}
@@ -809,69 +975,10 @@ export default function CreateInvoice() {
         onConfirm={cancelDraft}
         onCancel={() => setCancelVisible(false)}
       />
-    </>
+    </Screen>
   );
-  const inShell = (screen: React.ReactElement) =>
-    shellHasSideMenu(windowWidth) ? <AppShell active="sales">{screen}</AppShell> : screen;
-
-  if (twoPanel) {
-    // Desktop (docs/design/LAYOUT.md): the bill's customer and items on the left, which scroll in
-    // their own panel; totals, payment and the actions on the right, with the actions pinned.
-    return inShell(
-      <Screen fit maxWidth={WORK_MAX_WIDTH}>
-        {headerEl}
-        {itemsFailed ? <Banner kind="error">{s.errors.loadItems}</Banner> : null}
-        <View style={styles.panels}>
-          <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
-            <View style={styles.fieldsRow}>
-              <View style={styles.third}>{dateEl}</View>
-              <View style={styles.third}>{phoneEl}</View>
-              <View style={styles.third}>{nameEl}</View>
-            </View>
-            {dateIsOld ? <OldDateBanner onChange={() => undefined} /> : null}
-            {itemsEl}
-          </ScrollView>
-          <View style={[styles.side, { width: contentWidth >= 960 ? 380 : 340 }]}>
-            <ScrollView style={styles.flex} contentContainerStyle={styles.panelContent}>
-              {totalsEl}
-              {payEl}
-            </ScrollView>
-            <View style={styles.sideActions}>{actionsEl}</View>
-          </View>
-        </View>
-        {sheetsEl}
-      </Screen>,
-    );
-  }
-
-  return inShell(
-    <Screen>
-      <View style={styles.page}>
-        {headerEl}
-        <Small style={styles.subtitle}>{s.subtitle}</Small>
-        {isOwner ? (
-          <Pressable
-            accessibilityRole="link"
-            onPress={() => router.push('/invoices/settings')}
-            style={styles.linkBtn}
-          >
-            <Small style={styles.linkText}>{s.billSettings}</Small>
-          </Pressable>
-        ) : null}
-
-        {itemsFailed ? <Banner kind="error">{s.errors.loadItems}</Banner> : null}
-        {dateEl}
-        {dateIsOld ? <OldDateBanner onChange={() => undefined} /> : null}
-        {phoneEl}
-        {nameEl}
-        {itemsEl}
-        {totalsEl}
-        {payEl}
-        {actionsEl}
-      </View>
-      {sheetsEl}
-    </Screen>,
-  );
+  // The side menu shows on a desktop, like New order; a phone keeps the full-screen flow.
+  return shellHasSideMenu(windowWidth) ? <AppShell active="sales">{screen}</AppShell> : screen;
 }
 
 function Header({
@@ -953,6 +1060,55 @@ const styles = StyleSheet.create({
     backgroundColor: colours.background,
   },
   page: { gap: spacing.md },
+  payRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  sheetGap: { gap: spacing.md },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
+  chip: {
+    minHeight: MIN_TOUCH_TARGET,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    backgroundColor: colours.card,
+  },
+  chipOn: { backgroundColor: colours.primary, borderColor: colours.primary },
+  chipText: { fontFamily: fonts.bodyExtraBold, color: colours.text },
+  chipTextOn: { color: colours.card },
+  summaryLine: {
+    minHeight: MIN_TOUCH_TARGET,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.sm,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    backgroundColor: colours.card,
+  },
+  actionRow: { flexDirection: 'row', gap: spacing.sm },
+  actionCell: { flex: 1, minWidth: 0 },
+  wideForm: { flex: 1, minHeight: 0, flexDirection: 'row', gap: spacing.lg },
+  wideLeft: { flex: 1, minWidth: 0, minHeight: 0, gap: spacing.md },
+  wideItems: { flex: 1, minWidth: 0 },
+  widePanel: { gap: spacing.md, minHeight: 0 },
+  pageFit: { flex: 1, minHeight: 0 },
+  panelFooter: {
+    gap: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 2,
+    borderTopColor: colours.mint,
+  },
+  toast: {
+    marginHorizontal: spacing.sm,
+    marginTop: spacing.sm,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.sm,
+    backgroundColor: colours.text,
+  },
+  toastText: { color: colours.card, fontFamily: fonts.bodyBold },
   panels: { flex: 1, flexDirection: 'row', gap: spacing.lg, minHeight: 0 },
   panelContent: { gap: spacing.md, paddingBottom: spacing.md },
   side: { minHeight: 0, gap: spacing.md },
