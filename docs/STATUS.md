@@ -1253,3 +1253,4 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Barn fixes: ek-setup apply links same-named ingredients (case/space-insensitive) and skips a bad dish instead of failing; Add stock item shows a duplicate-name error with "Use existing item"; Check recipes matches typed names, guesses units, "Main item: not set", "Already set up"; unit kind pre-selects g/ml/piece; stable group chips.
 - Barn fixes 2: a turned-off stock item with the same name is brought back (not a 422); "Bought in" starts at Loose for every unit kind; Kitchen/Floor badge polling stops once the add-on is off. See PR.
 - Shared ("Don't track per dish") stock items can now be dish/batch ingredients and are no longer hidden from pickers; toggle reworded. See PR.
+- Setup apply fix: new ingredients sent with create:true, dishes with no main item keep their lines, new dishes pre-ticked under 'New dishes', 'Last counted' plural. Check: check_ek_payload.mjs.

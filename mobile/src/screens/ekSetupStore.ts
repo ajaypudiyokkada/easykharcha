@@ -224,7 +224,36 @@ function splitDisplayQty(display: string): { amount: string; unit: string } {
 /** Builds the initial draft from the EK setup run's own result — every line pre-filled with the
  * server's suggestion, nothing ticked off yet. */
 export function draftFromResult(result: EkSetupResult): EkSetupDraft {
-  const ingredientByName = new Map(result.ingredients.map((ing) => [normaliseName(ing.name), ing]));
+  const ingredients = [...result.ingredients];
+  const ingredientByName = new Map(ingredients.map((ing) => [normaliseName(ing.name), ing]));
+  const usedKeys = new Set(ingredients.map((ing) => ing.key));
+  // A recipe line the AI named but left out of its own ingredient list still has to be sent, so it
+  // becomes a brand-new ingredient here (create: true; the server links it to a same-named item).
+  const keyFor = (name: string, displayUnit?: string): string | null => {
+    if (!name.trim()) return null;
+    const found = ingredientByName.get(normaliseName(name));
+    if (found) return found.key;
+    const unit = (displayUnit ?? '').toLowerCase();
+    const family: 'g' | 'ml' | 'pieces' =
+      unit === 'g' || unit === 'kg'
+        ? 'g'
+        : unit === 'ml' || unit === 'l'
+          ? 'ml'
+          : unit.startsWith('piece')
+            ? 'pieces'
+            : guessIngredientUnit(name).family;
+    const added = {
+      key: slugify(name, usedKeys),
+      name: name.trim(),
+      unit_family: family,
+      low_stock_category: 'dry_staples',
+      matched_item_id: null,
+      used_in: [],
+    } as unknown as EkSetupResult['ingredients'][number];
+    ingredients.push(added);
+    ingredientByName.set(normaliseName(name), added);
+    return added.key;
+  };
 
   const bases: EkBaseDraft[] = result.bases.map((base: EkBase) => ({
     key: base.key,
@@ -265,7 +294,7 @@ export function draftFromResult(result: EkSetupResult): EkSetupDraft {
           name: member.name,
           main: {
             id: nextLineId(),
-            ingredientKey: ingredientByName.get(normaliseName(member.main_item))?.key ?? null,
+            ingredientKey: keyFor(member.main_item, unit),
             name: member.main_item,
             amount,
             entryUnit: unit,
@@ -283,7 +312,7 @@ export function draftFromResult(result: EkSetupResult): EkSetupDraft {
     }),
     otherIngredients: family.other_ingredients.map((line) => ({
       id: nextLineId(),
-      ingredientKey: ingredientByName.get(normaliseName(line.name))?.key ?? null,
+      ingredientKey: keyFor(line.name, line.display_unit),
       name: line.name,
       amount: line.display_qty,
       entryUnit: line.display_unit,
@@ -291,7 +320,7 @@ export function draftFromResult(result: EkSetupResult): EkSetupDraft {
   }));
 
   return {
-    ingredients: result.ingredients,
+    ingredients,
     bases,
     bestSellers,
     families,
@@ -801,18 +830,22 @@ export function buildApplyPayload(draft: EkSetupDraft): EkApplyPayload {
         f.members.some((member) => member.dishId === pick.dishId),
       );
       const member = family?.members.find((m) => m.dishId === pick.dishId);
-      if (!family || !member || !member.main.ingredientKey) {
+      if (!family || !member) {
         return { dish_id: pick.dishId, selected: true };
       }
 
-      usedIngredientKeys.add(member.main.ingredientKey);
-      const mainIng = ingredientsByKey.get(member.main.ingredientKey);
-      const mainStockItem = unitStockItemFor(mainIng?.unit_family ?? 'g');
-      const mainAmount = Number(member.main.amount.replace(',', '.')) || 0;
-      const main = {
-        ingredient_key: member.main.ingredientKey,
-        qty: String(convertEntryQuantity(mainAmount, member.main.entryUnit, mainStockItem)),
-      };
+      // The main item is optional: a dish without one still sends its other lines and bases.
+      let main: { ingredient_key: string; qty: string } | undefined;
+      if (member.main.ingredientKey) {
+        usedIngredientKeys.add(member.main.ingredientKey);
+        const mainIng = ingredientsByKey.get(member.main.ingredientKey);
+        const mainStockItem = unitStockItemFor(mainIng?.unit_family ?? 'g');
+        const mainAmount = Number(member.main.amount.replace(',', '.')) || 0;
+        main = {
+          ingredient_key: member.main.ingredientKey,
+          qty: String(convertEntryQuantity(mainAmount, member.main.entryUnit, mainStockItem)),
+        };
+      }
 
       const bases = family.basesUsed
         .filter((use): use is typeof use & { baseKey: string } =>
@@ -841,7 +874,10 @@ export function buildApplyPayload(draft: EkSetupDraft): EkApplyPayload {
           };
         });
 
-      return { dish_id: pick.dishId, selected: true, main, bases, others };
+      if (!main && bases.length === 0 && others.length === 0) {
+        return { dish_id: pick.dishId, selected: true };
+      }
+      return { dish_id: pick.dishId, selected: true, ...(main ? { main } : {}), bases, others };
     });
 
   const ingredients = [...usedIngredientKeys].map((key) => {
