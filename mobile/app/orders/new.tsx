@@ -1,5 +1,5 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
-import React, { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -8,8 +8,6 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '../../src/api/client';
 import type { Invoice } from '../../src/api/invoices';
@@ -21,6 +19,7 @@ import { AppShell } from '../../src/ui/AppShell';
 import { useTapHint } from '../../src/orders/tapHint';
 import { quietKitchenNotice } from '../../src/kitchen/kitchenStore';
 import { ItemTiles } from '../../src/orders/ItemTiles';
+import { OrderBar } from '../../src/orders/OrderBar';
 import { gstSplit } from '../../src/invoices/gstMath';
 import { AddItemSheet } from '../../src/invoices/AddItemSheet';
 import {
@@ -1405,43 +1404,6 @@ export default function NewOrder() {
   // On desktop the side menu is shown, with New order highlighted; a phone keeps this full-screen flow
   // without the bottom tab bar (the order bar sits there).
   return shellHasSideMenu(windowWidth) ? <AppShell active="sales">{screen}</AppShell> : screen;
-}
-
-/** Phone only: always visible at the bottom. The left part opens the order; the button takes payment. */
-function OrderBar({
-  summary,
-  actions,
-  stacked,
-  onOpen,
-}: {
-  summary: string;
-  actions: ReactNode;
-  stacked: boolean;
-  onOpen: () => void;
-}) {
-  const insets = useSafeAreaInsets();
-  return (
-    <View
-      style={[
-        styles.stickyBar,
-        stacked ? styles.stickyStacked : null,
-        { paddingBottom: spacing.sm + insets.bottom },
-      ]}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={summary}
-        onPress={onOpen}
-        style={styles.stickyLeft}
-      >
-        <Body style={styles.bold} numberOfLines={1}>
-          {summary}
-        </Body>
-        <Icon name="chevronDown" size={20} colour={colours.muted} />
-      </Pressable>
-      <View style={stacked ? styles.stickyButtonFull : styles.stickyButton}>{actions}</View>
-    </View>
-  );
 }
 
 function Header({ title, onBack }: { title: string; onBack: () => void }) {

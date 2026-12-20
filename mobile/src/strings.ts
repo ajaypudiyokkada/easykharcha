@@ -664,7 +664,7 @@ export const strings = {
   },
   invoice: {
     title: 'Create invoice',
-    subtitle: 'Make a bill in EasyKharcha. You will review it before it is added.',
+    subtitle: 'Bill a past or offline sale. Pick items, then save the invoice.',
     recentInvoices: 'Recent invoices',
     billSettings: 'Bill settings',
     dateLabel: 'Sale date',
@@ -734,6 +734,11 @@ export const strings = {
       dateInvalid: 'Enter the date like 2026-11-20.',
       loadItems: "We couldn't load your items. Check your internet and try again.",
     },
+    saveInvoice: 'Save invoice',
+    savingInvoice: 'Saving…',
+    detailsTitle: 'Bill details',
+    noCustomer: 'No customer',
+    editPayment: 'Edit payment',
     reviewScreen: {
       title: 'Review invoice',
       subtitle: 'Check the bill before you create it.',
@@ -1867,7 +1872,7 @@ export const strings = {
     options: {
       manual: {
         title: 'Record manually',
-        desc: 'Pick items and enter what you sold.',
+        desc: 'Enter totals for items sold, no customer bill.',
       },
       import: {
         title: 'Import invoice',
@@ -1875,11 +1880,11 @@ export const strings = {
       },
       invoice: {
         title: 'Create invoice',
-        desc: 'Make one customer bill in EasyKharcha.',
+        desc: 'Bill a past or offline sale; no kitchen ticket.',
       },
       order: {
         title: 'New order',
-        desc: 'Take payment and send the order to the kitchen.',
+        desc: 'Take an order now; sends it to the kitchen.',
       },
       report: {
         title: 'Upload daily sales report',
