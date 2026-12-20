@@ -78,6 +78,11 @@ for i, name in enumerate(
             group="Groceries & dry goods",
         )
     )
+# A "Don't track per dish" item: it must still show in the recipe pickers, tagged "shared".
+StockItem.objects.create(
+    business=business, name="Table salt", unit="g", unit_family="weight", created_by=owner,
+    group="Groceries & dry goods", shared=True,
+)
 # A turned-off item that still owns its name (Barn fixes: adding it again brings it back).
 StockItem.objects.create(
     business=business, name="Coffee powder", unit="g", unit_family="weight", created_by=owner,

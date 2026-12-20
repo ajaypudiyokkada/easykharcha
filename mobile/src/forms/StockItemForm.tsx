@@ -329,7 +329,7 @@ export function StockItemForm({
 
           <Toggle
             title={s3.sharedToggle}
-            helpText={cfg.sharedToggleHelp}
+            helpText={s3.sharedHelp(cfg.sharedToggleHelp)}
             value={value.shared}
             onChange={(shared) => onChange({ shared })}
           />

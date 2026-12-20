@@ -262,6 +262,12 @@ async function main() {
           }))
         : []),
       {
+        name: 'sell-dish-shared-picker',
+        path: '/settings/sell',
+        clicks: ['Add item', 'We make it', '+ Add ingredient'],
+      },
+      { name: 'stock-form-shared', path: '/settings/stock', clicks: ['?More options'] },
+      {
         name: 'sell-dish-restored',
         path: '/settings/sell',
         clicks: [

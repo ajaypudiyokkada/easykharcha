@@ -2217,7 +2217,12 @@ export const strings = {
       pricePlaceholder: '0.00',
       supplierLabel: 'Supplier (optional)',
       supplierPlaceholder: 'e.g. Local market',
-      sharedToggle: 'Used in many items',
+      sharedToggle: 'Used in many dishes',
+      /** `examples` is the sector's own "like oil, salt, packaging". */
+      sharedHelp: (examples: string) =>
+        `Just a tag, ${examples}. You can still add it to any recipe.`,
+      /** Small tag beside a stock item in a recipe picker. */
+      sharedTag: 'shared',
       shelfLifeLabel: 'Shelf life in days',
       shelfLifePlaceholder: 'e.g. 7',
       moreOptions: 'More options',
