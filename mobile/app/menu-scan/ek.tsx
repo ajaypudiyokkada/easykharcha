@@ -25,6 +25,8 @@ import {
   removeUsedInDish,
   setStep,
   toggleBaseKeep,
+  baseIsUsed,
+  ekRemovedBases,
   toggleBestSeller,
   unitStockItemFor,
   updateBaseLine,
@@ -164,21 +166,25 @@ export default function MenuScanEk() {
   useEffect(() => {
     if (!business || !scanId || !run || run.status !== 'done' || draftReady) return;
     setDraftReady(true);
-    ekSetupDraftStorage.load(business.id, scanId).then((saved) => {
+    ekSetupDraftStorage.load(business.id, scanId).then(async (saved) => {
       if (saved) {
         setDraft(saved);
       } else if (run.best_sellers && run.bases && run.ingredients) {
-        setDraft(
-          draftFromResult({
-            best_sellers: run.best_sellers,
-            bases: run.bases,
-            families: run.families ?? [],
-            ingredients: run.ingredients,
-            estimate_note: run.estimate_note ?? '',
-            incomplete: Boolean(run.incomplete),
-            dishes_without_suggestion: run.dishes_without_suggestion ?? [],
-          }),
-        );
+        const removedBases = await ekRemovedBases.load(business.id);
+        const fresh = draftFromResult({
+          best_sellers: run.best_sellers,
+          bases: run.bases,
+          families: run.families ?? [],
+          ingredients: run.ingredients,
+          estimate_note: run.estimate_note ?? '',
+          incomplete: Boolean(run.incomplete),
+          dishes_without_suggestion: run.dishes_without_suggestion ?? [],
+        });
+        // A batch the owner removed before is not suggested again.
+        setDraft({
+          ...fresh,
+          bases: fresh.bases.filter((b) => !removedBases.includes(b.name.trim().toLowerCase())),
+        });
       }
       setPhase('ready');
     });
@@ -410,14 +416,19 @@ export default function MenuScanEk() {
         {incompleteNotice ? <Banner kind="info">{incompleteNotice}</Banner> : null}
 
         <View style={styles.list}>
-          {draft.bases.map((base) => (
-            <BatchRow
-              key={base.key}
-              base={base}
-              onPress={() => setEditingBase(base)}
-              onToggleKeep={() => update((d) => toggleBaseKeep(d, base.key))}
-            />
-          ))}
+          {draft.bases
+            .filter((base) => baseIsUsed(draft, base))
+            .map((base) => (
+              <BatchRow
+                key={base.key}
+                base={base}
+                onPress={() => setEditingBase(base)}
+                onToggleKeep={() => {
+                  ekRemovedBases.set(business.id, base.name, base.keep);
+                  update((d) => toggleBaseKeep(d, base.key));
+                }}
+              />
+            ))}
         </View>
 
         {addingBase ? (

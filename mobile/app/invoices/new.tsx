@@ -14,6 +14,7 @@ import type { Invoice, InvoiceSettings } from '../../src/api/invoices';
 import type { SellItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
+import { formatBusinessDay } from '../../src/format';
 import { gstSplit } from '../../src/invoices/gstMath';
 import { ItemTiles } from '../../src/orders/ItemTiles';
 import { OrderBar } from '../../src/orders/OrderBar';
@@ -832,7 +833,7 @@ export default function CreateInvoice() {
   );
 
   const customerShown = draft.name.trim() || s.noCustomer;
-  const detailsSummary = `${draft.date} · ${customerShown} · ${paymentText}`;
+  const detailsSummary = `${formatBusinessDay(draft.date)} · ${customerShown} · ${paymentText}`;
 
   const screen = (
     <Screen

@@ -1,4 +1,6 @@
 /** All user-facing text in one place — screens import from here, nothing is inline. */
+import { plural } from './plural';
+
 const GREETING_WORDS = {
   morning: 'Good morning',
   afternoon: 'Good afternoon',
@@ -383,7 +385,7 @@ export const strings = {
     today: 'Today',
     yesterday: 'Yesterday',
     searchItems: 'Search stock items',
-    showAllItems: (count: number) => `Show all ${count} items`,
+    showAllItems: (count: number) => `Show all ${plural(count, 'item')}`,
     showFewerItems: 'Show fewer',
     noItemsMatch: 'No stock item matches.',
     lineItemLabel: 'Stock item',
@@ -624,7 +626,7 @@ export const strings = {
     // Step 93: the order-level view.
     dailySummary: 'Daily summary',
     beforeTax: 'Before tax',
-    inOrders: (n: number) => `in ${n} orders`,
+    inOrders: (n: number) => `in ${plural(n, 'order')}`,
     byInvoice: 'By invoice',
     noSalesYet: 'No sales yet',
     billChip: 'Bill',
@@ -2522,7 +2524,12 @@ export const strings = {
       untitledDish: 'Untitled item',
       skippedExisting: (n: number) =>
         `${n} ${n === 1 ? 'item was' : 'items were'} already on your list — skipped.`,
-      addSelected: (n: number, sellNounPlural: string) => `Add ${n} ${sellNounPlural}`,
+      addSelected: (n: number, sellNoun: string, sellNounPlural: string) =>
+        `Add ${plural(n, sellNoun, sellNounPlural)}`,
+      setUpRecipes: (n: number, sellNoun: string, sellNounPlural: string) =>
+        `Set up recipes for ${plural(n, sellNoun, sellNounPlural)}`,
+      allSetUp: (sellNounPlural: string) => `All these ${sellNounPlural} are already set up.`,
+      allSetUpDone: 'Done',
       back: 'Back',
       errors: {
         minimumOne: 'Tick at least one item to add.',

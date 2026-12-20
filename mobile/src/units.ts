@@ -50,6 +50,16 @@ export function pluralUnit(unit: string): string {
   return UNIT_PLURALS[unit] ?? unit;
 }
 
+const UNIT_SINGULARS: Record<string, string> = Object.fromEntries(
+  Object.entries(UNIT_PLURALS).map(([one, many]) => [many, one]),
+);
+
+/** The unit as it reads next to a number: "1 piece", "2 pieces", "1 can", "48 cans". Accepts the
+ * singular or plural form; kg, g, L and ml never change. */
+export function unitFor(unit: string, quantity: number): string {
+  return quantity === 1 ? (UNIT_SINGULARS[unit] ?? unit) : pluralUnit(UNIT_SINGULARS[unit] ?? unit);
+}
+
 export function unitFamily(unit: string): UnitFamilyValue {
   return UNIT_FAMILY[unit] ?? UnitFamily.COUNT;
 }

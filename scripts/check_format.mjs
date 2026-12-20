@@ -35,7 +35,8 @@ function load(name) {
   return module.exports;
 }
 
-const { formatRupees, formatSoldQty, formatQtyPlural } = load("format");
+const { formatRupees, formatSoldQty, formatQtyPlural, formatBusinessDay } = load("format");
+const { plural } = load("plural");
 
 const failures = [];
 function expect(label, got, want) {
@@ -69,6 +70,18 @@ expect("plural pieces", formatQtyPlural(40, "piece"), "40 pieces");
 expect("singular can", formatQtyPlural(1, "can"), "1 can");
 expect("plural cans", formatQtyPlural("48", "can"), "48 cans");
 expect("never counted", formatQtyPlural(null, "piece"), "—");
+
+// One singular/plural rule, and "pieces" never goes with 1.
+expect("plural 1 dish", plural(1, "dish", "dishes"), "1 dish");
+expect("plural 2 dishes", plural(2, "dish", "dishes"), "2 dishes");
+expect("plural default s", plural(3, "item"), "3 items");
+expect("1 piece", formatQtyPlural(1, "pieces"), "1 piece");
+expect("40 pieces", formatQtyPlural(40, "piece"), "40 pieces");
+
+// Dates: no year in the current year, a year otherwise.
+const thisYear = new Date().getFullYear();
+expect("date this year", formatBusinessDay(`${thisYear}-12-20`), "20 Dec");
+expect("date other year", formatBusinessDay(`${thisYear - 1}-12-20`), `20 Dec ${thisYear - 1}`);
 
 if (failures.length) {
   console.error("check_format FAILED:\n" + failures.join("\n"));
