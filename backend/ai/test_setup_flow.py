@@ -52,3 +52,104 @@ class FamilyPromptTests(SimpleTestCase):
         self.assertIn("Potato for any fries", text)
         self.assertIn("Milk for a cold coffee", text)
         self.assertNotIn("return empty lists rather than guessing", text)
+
+
+class EkApplyDuplicateNameTests(TestCase):
+    """Barn fixes: a "new" ingredient whose name already exists links instead of clashing."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        from accounts.models import User
+        from ai.models import MenuScan
+        from businesses.creation import create_business
+        from stock.models import SellItem, StockItem, Unit
+
+        self.owner = User.objects.create_user(mobile="9100004000", name="O", password="x-Pass-1")
+        self.business = create_business(user=self.owner, name="Barn", business_type="cafe")
+        self.milk = StockItem.objects.create(
+            business=self.business,
+            name="Milk",
+            unit=Unit.ML,
+            unit_family="volume",
+            created_by=self.owner,
+        )
+        self.scan = MenuScan.objects.create(business=self.business, created_by=self.owner)
+        self.run = EkSetupRun.objects.create(
+            business=self.business, menu_scan=self.scan, status=EkSetupRunStatus.DONE
+        )
+        self.dish = SellItem.objects.create(
+            business=self.business,
+            name="Cold coffee",
+            selling_price="120",
+            created_by=self.owner,
+        )
+        self.api = APIClient()
+        self.api.force_authenticate(self.owner)
+        self.url = (
+            f"/api/v1/businesses/{self.business.id}/ai/menu-scans/{self.scan.id}/ek-setup/apply/"
+        )
+
+    def payload(self, ingredient_name="  milk "):
+        return {
+            "ingredients": [
+                {"key": "i1", "name": ingredient_name, "create": True, "unit_family": "ml"}
+            ],
+            "bases": [],
+            "recipes": [
+                {
+                    "dish_id": self.dish.id,
+                    "selected": True,
+                    "main": {"ingredient_key": "i1", "qty": "200"},
+                    "others": [],
+                    "bases": [],
+                }
+            ],
+        }
+
+    def test_new_ingredient_with_an_existing_name_links_to_it(self):
+        from stock.models import StockItem
+
+        res = self.api.post(self.url, self.payload(), format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["created_items"], 0)
+        self.assertEqual(res.data["linked_items"], 1)
+        self.assertEqual(res.data["recipes_applied"], 1)
+        self.assertEqual(StockItem.objects.filter(business=self.business).count(), 1)
+        self.assertEqual(self.dish.ingredients.get().stock_item_id, self.milk.id)
+
+    def test_retry_creates_no_duplicates(self):
+        from stock.models import StockItem
+
+        body = self.payload("Hazelnut syrup")
+        first = self.api.post(self.url, body, format="json")
+        second = self.api.post(self.url, body, format="json")
+        self.assertEqual(first.status_code, 200, first.content)
+        self.assertEqual(second.status_code, 200, second.content)
+        self.assertEqual(first.data["created_items"], 1)
+        self.assertEqual(second.data["created_items"], 0)
+        self.assertEqual(StockItem.objects.filter(name="Hazelnut syrup").count(), 1)
+
+    def test_one_bad_dish_is_skipped_not_fatal(self):
+        from stock.models import SellItem
+
+        other = SellItem.objects.create(
+            business=self.business, name="Latte", selling_price="150", created_by=self.owner
+        )
+        body = self.payload()
+        body["recipes"].append(
+            {
+                "dish_id": other.id,
+                "selected": True,
+                "main": {"ingredient_key": "i1", "qty": "not-a-number"},
+                "others": [],
+                "bases": [],
+            }
+        )
+        res = self.api.post(self.url, body, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["recipes_applied"], 1)
+        self.assertIn(
+            {"type": "recipe", "dish_id": other.id, "name": "Latte", "reason": "error"},
+            res.data["skipped"],
+        )

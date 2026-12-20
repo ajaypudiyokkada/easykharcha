@@ -34,6 +34,9 @@ import {
   type EkBaseDraft,
   type EkFamilyDraft,
   type EkSetupDraft,
+  matchTypedIngredient,
+  setFamilyMain,
+  type ExistingStockItem,
 } from '../../src/screens/ekSetupStore';
 import { sectorCopyFor } from '../../src/sectorCopy';
 import { strings } from '../../src/strings';
@@ -90,6 +93,8 @@ export default function MenuScanEk() {
   const [draft, setDraft] = useState<EkSetupDraft | null>(null);
   const [draftReady, setDraftReady] = useState(false);
   const [sellItems, setSellItems] = useState<SellItem[] | null>(null);
+  // The business's own stock items, so a typed-in "new" ingredient can be matched to one it has.
+  const [existingItems, setExistingItems] = useState<ExistingStockItem[] | null>(null);
   const [editingBase, setEditingBase] = useState<EkBaseDraft | null>(null);
   const [addingBase, setAddingBase] = useState(false);
   const [newBaseName, setNewBaseName] = useState('');
@@ -189,7 +194,33 @@ export default function MenuScanEk() {
     authedFetch<SellItem[]>(`/businesses/${business.id}/sell-items/`)
       .then(setSellItems)
       .catch(() => setSellItems([]));
+    authedFetch<ExistingStockItem[]>(`/businesses/${business.id}/stock-items/`)
+      .then(setExistingItems)
+      .catch(() => setExistingItems([]));
   }, [business, authedFetch]);
+
+  // Dishes that already have a recipe start unticked on a second scan (once, before the owner has
+  // moved past the first step), and show as "Already set up".
+  const adjustedForRecipes = useRef(false);
+  useEffect(() => {
+    if (adjustedForRecipes.current || !draft || !sellItems) return;
+    adjustedForRecipes.current = true;
+    if (draft.step > 1) return;
+    const done = new Set(
+      sellItems.filter((i) => i.ingredients.length > 0 || i.bases.length > 0).map((i) => i.id),
+    );
+    if (done.size === 0) return;
+    setDraft((d) =>
+      d
+        ? {
+            ...d,
+            bestSellers: d.bestSellers.map((p) =>
+              p.dishId != null && done.has(p.dishId) ? { ...p, selected: false } : p,
+            ),
+          }
+        : d,
+    );
+  }, [draft, sellItems]);
 
   if (status === 'bootstrapping') {
     return (
@@ -415,6 +446,7 @@ export default function MenuScanEk() {
             base={draft.bases.find((b) => b.key === editingBase.key) ?? editingBase}
             draft={draft}
             sellItems={sellItems ?? []}
+            existingItems={existingItems}
             onClose={() => setEditingBase(null)}
             onChange={update}
           />
@@ -427,6 +459,7 @@ export default function MenuScanEk() {
     return (
       <RecipesStep
         draft={draft}
+        existingItems={existingItems}
         onBack={() => update((d) => setStep(d, 2))}
         onChange={update}
         onFinish={() => setShowApply(true)}
@@ -504,12 +537,14 @@ function BatchDetailSheet({
   base,
   draft,
   sellItems,
+  existingItems,
   onClose,
   onChange,
 }: {
   base: EkBaseDraft;
   draft: EkSetupDraft;
   sellItems: SellItem[];
+  existingItems: ExistingStockItem[] | null;
   onClose: () => void;
   onChange: (mutator: (d: EkSetupDraft) => EkSetupDraft) => void;
 }) {
@@ -517,6 +552,7 @@ function BatchDetailSheet({
   const [search, setSearch] = useState('');
   const [newName, setNewName] = useState('');
   const [usedInOpen, setUsedInOpen] = useState(false);
+  const typedMatch = matchTypedIngredient(draft, existingItems, newName);
 
   const usedKeys = new Set(base.formula.map((line) => line.ingredientKey));
   const pickable = draft.ingredients.filter(
@@ -591,12 +627,15 @@ function BatchDetailSheet({
               onChangeText={setNewName}
               placeholder={sek.batches.addNewIngredient}
             />
+            {typedMatch ? (
+              <Small style={styles.muted}>{sek.recipes.usingExisting(typedMatch)}</Small>
+            ) : null}
             <Button
               label={sek.batches.addNewIngredient}
               variant="secondary"
               onPress={() => {
                 if (!newName.trim()) return;
-                onChange((d) => addBaseLine(d, base.key, { newName }));
+                onChange((d) => addBaseLine(d, base.key, { newName }, existingItems));
                 setNewName('');
                 setPickerOpen(false);
               }}
@@ -769,6 +808,13 @@ function BestSellersStep({
   selectedCount: number;
 }) {
   const [search, setSearch] = useState('');
+  const alreadySetUp = useMemo(
+    () =>
+      new Set(
+        sellItems.filter((i) => i.ingredients.length > 0 || i.bases.length > 0).map((i) => i.id),
+      ),
+    [sellItems],
+  );
   const groups = useMemo(() => {
     const byGroup = new Map<string, typeof draft.bestSellers>();
     for (const pick of draft.bestSellers) {
@@ -800,7 +846,11 @@ function BestSellersStep({
             checked={pick.selected}
             onChange={() => onToggle(pick.key)}
             title={pick.name}
-            helpText={pick.reason}
+            helpText={
+              pick.dishId != null && alreadySetUp.has(pick.dishId)
+                ? sek.bestSellers.alreadySetUp
+                : pick.reason
+            }
           />
         )}
       />
@@ -829,11 +879,13 @@ function BestSellersStep({
 
 function RecipesStep({
   draft,
+  existingItems,
   onBack,
   onChange,
   onFinish,
 }: {
   draft: EkSetupDraft;
+  existingItems: ExistingStockItem[] | null;
   onBack: () => void;
   onChange: (mutator: (d: EkSetupDraft) => EkSetupDraft) => void;
   onFinish: () => void;
@@ -864,6 +916,7 @@ function RecipesStep({
             key={family.key}
             family={family}
             draft={draft}
+            existingItems={existingItems}
             selectedDishIds={selectedDishIds}
             onChange={onChange}
           />
@@ -885,20 +938,71 @@ function RecipesStep({
   );
 }
 
+function MainItemAdder({
+  draft,
+  existingItems,
+  onAdd,
+}: {
+  draft: EkSetupDraft;
+  existingItems: ExistingStockItem[] | null;
+  onAdd: (name: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const match = matchTypedIngredient(draft, existingItems, name);
+  return (
+    <View style={styles.formulaField}>
+      <Small style={styles.muted}>{sek.recipes.mainItemNotSet}</Small>
+      {open ? (
+        <View style={styles.addNewRow}>
+          <TextField
+            label={sek.recipes.mainItemName}
+            value={name}
+            onChangeText={setName}
+            placeholder={sek.recipes.mainItemName}
+          />
+          {match ? <Small style={styles.muted}>{sek.recipes.usingExisting(match)}</Small> : null}
+          <Button
+            label={sek.recipes.addMainItem}
+            variant="secondary"
+            onPress={() => {
+              if (!name.trim()) return;
+              onAdd(name);
+              setName('');
+              setOpen(false);
+            }}
+          />
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setOpen(true)}
+          style={styles.addButton}
+        >
+          <Body style={styles.addButtonText}>{sek.recipes.addMainItem}</Body>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
 function FamilyCard({
   family,
   draft,
+  existingItems,
   selectedDishIds,
   onChange,
 }: {
   family: EkFamilyDraft;
   draft: EkSetupDraft;
+  existingItems: ExistingStockItem[] | null;
   selectedDishIds: Set<number>;
   onChange: (mutator: (d: EkSetupDraft) => EkSetupDraft) => void;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [newName, setNewName] = useState('');
+  const typedMatch = matchTypedIngredient(draft, existingItems, newName);
 
   const members = family.members.filter((member) => selectedDishIds.has(member.dishId));
   if (members.length === 0) return null;
@@ -923,26 +1027,38 @@ function FamilyCard({
                 onChange={() => onChange((d) => toggleBestSeller(d, bsKey))}
                 title={member.name}
               />
-              <View style={styles.formulaField}>
-                <QuantityInput
-                  label={sek.recipes.mainItemLabel(member.main.name)}
-                  quantity={member.main.amount}
-                  onQuantityChange={(amount) =>
-                    onChange((d) => updateFamilyMainQty(d, family.key, member.dishId, { amount }))
-                  }
-                  entryUnit={member.main.entryUnit}
-                  onEntryUnitChange={(entryUnit) =>
+              {!member.main.ingredientKey && !member.main.name.trim() ? (
+                <MainItemAdder
+                  draft={draft}
+                  existingItems={existingItems}
+                  onAdd={(name) =>
                     onChange((d) =>
-                      updateFamilyMainQty(d, family.key, member.dishId, { entryUnit }),
+                      setFamilyMain(d, family.key, member.dishId, name, existingItems),
                     )
                   }
-                  stockItem={unitStockItemFor(
-                    draft.ingredients.find((ing) => ing.key === member.main.ingredientKey)
-                      ?.unit_family ?? 'g',
-                  )}
                 />
-                <Small style={styles.estimateLabel}>{sek.recipes.estimateLabel}</Small>
-              </View>
+              ) : (
+                <View style={styles.formulaField}>
+                  <QuantityInput
+                    label={sek.recipes.mainItemLabel(member.main.name)}
+                    quantity={member.main.amount}
+                    onQuantityChange={(amount) =>
+                      onChange((d) => updateFamilyMainQty(d, family.key, member.dishId, { amount }))
+                    }
+                    entryUnit={member.main.entryUnit}
+                    onEntryUnitChange={(entryUnit) =>
+                      onChange((d) =>
+                        updateFamilyMainQty(d, family.key, member.dishId, { entryUnit }),
+                      )
+                    }
+                    stockItem={unitStockItemFor(
+                      draft.ingredients.find((ing) => ing.key === member.main.ingredientKey)
+                        ?.unit_family ?? 'g',
+                    )}
+                  />
+                  <Small style={styles.estimateLabel}>{sek.recipes.estimateLabel}</Small>
+                </View>
+              )}
             </View>
           );
         })}
@@ -1043,12 +1159,15 @@ function FamilyCard({
               onChangeText={setNewName}
               placeholder={sek.recipes.addNewIngredient}
             />
+            {typedMatch ? (
+              <Small style={styles.muted}>{sek.recipes.usingExisting(typedMatch)}</Small>
+            ) : null}
             <Button
               label={sek.recipes.addNewIngredient}
               variant="secondary"
               onPress={() => {
                 if (!newName.trim()) return;
-                onChange((d) => addFamilyOtherLine(d, family.key, { newName }));
+                onChange((d) => addFamilyOtherLine(d, family.key, { newName }, existingItems));
                 setNewName('');
                 setPickerOpen(false);
               }}

@@ -317,6 +317,101 @@ export function unitStockItemFor(unit: string): UnitStockItem {
   return { unit: resolved, unit_family: unitFamily(resolved), pack_size_base_qty: null };
 }
 
+/** A stock item the business already has (what the typed-name check looks at). */
+export type ExistingStockItem = { id: number; name: string; unit_family: string };
+
+function nameKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+const ML_WORDS =
+  /\b(milk|water|oil|juice|syrup|cream|vinegar|sauce|soda|lassi|buttermilk|stock)\b/i;
+const PIECE_WORDS =
+  /\b(eggs?|buns?|breads?|pav|rotis?|naan|tortillas?|wraps?|patty|patties|slices?|cups?|cones?|lemons?|cans?|bottles?|packets?|boxes|box)\b/i;
+
+/** The unit a typed-in new ingredient starts with, guessed from its name like the AI does:
+ * milk -> ml, eggs/buns -> pieces, anything else grams. */
+export function guessIngredientUnit(name: string): {
+  family: 'g' | 'ml' | 'pieces';
+  entry: string;
+} {
+  if (PIECE_WORDS.test(name)) return { family: 'pieces', entry: 'piece' };
+  if (ML_WORDS.test(name)) return { family: 'ml', entry: 'ml' };
+  return { family: 'g', entry: 'g' };
+}
+
+const FAMILY_FROM_STOCK: Record<string, 'g' | 'ml' | 'pieces'> = {
+  weight: 'g',
+  volume: 'ml',
+  count: 'pieces',
+};
+
+function entryFor(family: string): string {
+  return family === 'pieces' ? 'piece' : family === 'ml' ? 'ml' : 'g';
+}
+
+/** The name an already-existing ingredient (on the menu, or in the business's own stock) matches a
+ * typed name to, or null. Case- and space-insensitive. Used for the live "Using your existing ..." hint. */
+export function matchTypedIngredient(
+  draft: EkSetupDraft,
+  existingItems: ExistingStockItem[] | null | undefined,
+  typed: string,
+): string | null {
+  const key = nameKey(typed);
+  if (!key) return null;
+  const inDraft = draft.ingredients.find((ing) => nameKey(ing.name) === key);
+  if (inDraft) return inDraft.name;
+  return (existingItems ?? []).find((item) => nameKey(item.name) === key)?.name ?? null;
+}
+
+/** Resolves a typed ingredient name: reuse a same-named ingredient already in the draft, link to a
+ * same-named stock item the business already has (create: false), or add a brand-new one with a
+ * unit guessed from its name. */
+function resolveTypedIngredient(
+  draft: EkSetupDraft,
+  existingItems: ExistingStockItem[] | null | undefined,
+  typed: string,
+): {
+  ingredients: EkSetupDraft['ingredients'];
+  ingredientKey: string;
+  name: string;
+  entry: string;
+} {
+  const key = nameKey(typed);
+  const inDraft = draft.ingredients.find((ing) => nameKey(ing.name) === key);
+  if (inDraft) {
+    return {
+      ingredients: draft.ingredients,
+      ingredientKey: inDraft.key,
+      name: inDraft.name,
+      entry: entryFor(inDraft.unit_family),
+    };
+  }
+  const used = new Set(draft.ingredients.map((ing) => ing.key));
+  const existing = (existingItems ?? []).find((item) => nameKey(item.name) === key);
+  const guess = existing
+    ? { family: FAMILY_FROM_STOCK[existing.unit_family] ?? 'g', entry: '' }
+    : guessIngredientUnit(typed);
+  const ingredientKey = slugify(existing ? existing.name : typed, used);
+  const name = existing ? existing.name : typed.trim();
+  return {
+    ingredients: [
+      ...draft.ingredients,
+      {
+        key: ingredientKey,
+        name,
+        unit_family: guess.family,
+        low_stock_category: 'dry_staples',
+        matched_item_id: existing ? existing.id : null,
+        used_in: [],
+      },
+    ],
+    ingredientKey,
+    name,
+    entry: entryFor(guess.family),
+  };
+}
+
 export function toggleBaseKeep(draft: EkSetupDraft, baseKey: string): EkSetupDraft {
   return {
     ...draft,
@@ -363,30 +458,23 @@ export function addBaseLine(
   draft: EkSetupDraft,
   baseKey: string,
   pick: { ingredientKey: string } | { newName: string },
+  existingItems?: ExistingStockItem[] | null,
 ): EkSetupDraft {
   let ingredients = draft.ingredients;
   let ingredientKey: string;
   let name: string;
+  let entry = 'g';
 
   if ('ingredientKey' in pick) {
     const existing = ingredients.find((ing) => ing.key === pick.ingredientKey);
     ingredientKey = pick.ingredientKey;
     name = existing?.name ?? pick.ingredientKey;
   } else {
-    const used = new Set(ingredients.map((ing) => ing.key));
-    ingredientKey = slugify(pick.newName, used);
-    name = pick.newName.trim();
-    ingredients = [
-      ...ingredients,
-      {
-        key: ingredientKey,
-        name,
-        unit_family: 'g',
-        low_stock_category: 'dry_staples',
-        matched_item_id: null,
-        used_in: [],
-      },
-    ];
+    const resolved = resolveTypedIngredient(draft, existingItems, pick.newName);
+    ingredients = resolved.ingredients;
+    ingredientKey = resolved.ingredientKey;
+    name = resolved.name;
+    entry = resolved.entry;
   }
 
   return {
@@ -399,7 +487,7 @@ export function addBaseLine(
             ...base,
             formula: [
               ...base.formula,
-              { id: nextLineId(), ingredientKey, name, amount: '', entryUnit: 'g' },
+              { id: nextLineId(), ingredientKey, name, amount: '', entryUnit: entry },
             ],
           },
     ),
@@ -587,30 +675,23 @@ export function addFamilyOtherLine(
   draft: EkSetupDraft,
   familyKey: string,
   pick: { ingredientKey: string } | { newName: string },
+  existingItems?: ExistingStockItem[] | null,
 ): EkSetupDraft {
   let ingredients = draft.ingredients;
   let ingredientKey: string;
   let name: string;
+  let entry = 'g';
 
   if ('ingredientKey' in pick) {
     const existing = ingredients.find((ing) => ing.key === pick.ingredientKey);
     ingredientKey = pick.ingredientKey;
     name = existing?.name ?? pick.ingredientKey;
   } else {
-    const used = new Set(ingredients.map((ing) => ing.key));
-    ingredientKey = slugify(pick.newName, used);
-    name = pick.newName.trim();
-    ingredients = [
-      ...ingredients,
-      {
-        key: ingredientKey,
-        name,
-        unit_family: 'g',
-        low_stock_category: 'dry_staples',
-        matched_item_id: null,
-        used_in: [],
-      },
-    ];
+    const resolved = resolveTypedIngredient(draft, existingItems, pick.newName);
+    ingredients = resolved.ingredients;
+    ingredientKey = resolved.ingredientKey;
+    name = resolved.name;
+    entry = resolved.entry;
   }
 
   return {
@@ -623,8 +704,44 @@ export function addFamilyOtherLine(
             ...family,
             otherIngredients: [
               ...family.otherIngredients,
-              { id: nextLineId(), ingredientKey, name, amount: '', entryUnit: 'g' },
+              { id: nextLineId(), ingredientKey, name, amount: '', entryUnit: entry },
             ],
+          },
+    ),
+  };
+}
+
+/** Sets (or replaces) a dish's main item from a typed name — the "+ Add main item" link on a dish
+ * the AI gave no main item for. Same name resolution as the other typed-in ingredients. */
+export function setFamilyMain(
+  draft: EkSetupDraft,
+  familyKey: string,
+  dishId: number,
+  typedName: string,
+  existingItems?: ExistingStockItem[] | null,
+): EkSetupDraft {
+  const resolved = resolveTypedIngredient(draft, existingItems, typedName);
+  return {
+    ...draft,
+    ingredients: resolved.ingredients,
+    families: draft.families.map((family) =>
+      family.key !== familyKey
+        ? family
+        : {
+            ...family,
+            members: family.members.map((member) =>
+              member.dishId !== dishId
+                ? member
+                : {
+                    ...member,
+                    main: {
+                      ...member.main,
+                      ingredientKey: resolved.ingredientKey,
+                      name: resolved.name,
+                      entryUnit: resolved.entry,
+                    },
+                  },
+            ),
           },
     ),
   };

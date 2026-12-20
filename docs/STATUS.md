@@ -1250,3 +1250,4 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Order bar: Send to kitchen always left, Take payment right (style follows order type), equal height; laptop panel pins total + buttons.
 - Laptop order screen: panel runs full height; compact one-row items (tap to open Rate/note/Remove).
 - Guest tabs polish: Added-to-tab success text, Part paid left, proof thumbnails (Owner/Manager), search badges, durations.
+- Barn fixes: ek-setup apply links same-named ingredients (case/space-insensitive) and skips a bad dish instead of failing; Add stock item shows a duplicate-name error with "Use existing item"; Check recipes matches typed names, guesses units, "Main item: not set", "Already set up"; unit kind pre-selects g/ml/piece; stable group chips.

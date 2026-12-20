@@ -1,5 +1,5 @@
 /** Must match backend/stock/models.py's Unit choices exactly. No conversion exists between any of
- * these (a stock item is locked to one unit for life) — adding one here is purely cosmetic. */
+ * these (a stock item is locked to one unit for life) â€” adding one here is purely cosmetic. */
 export const UNITS = [
   { value: 'kg', label: 'kg' },
   { value: 'g', label: 'g' },
@@ -23,7 +23,7 @@ export const UNITS = [
 
 export type UnitValue = (typeof UNITS)[number]['value'];
 
-/** Setup UX step 1: the short list a new item's unit is picked from � three kinds, a few labels
+/** Setup UX step 1: the short list a new item's unit is picked from — three kinds, a few labels
  * each. Every other `UNITS` label still works for an item that already uses it. */
 export const PICKER_UNITS = {
   count: ['piece', 'can', 'bottle', 'packet', 'box'],
@@ -32,3 +32,10 @@ export const PICKER_UNITS = {
 } as const;
 
 export type PickerFamily = keyof typeof PICKER_UNITS;
+
+/** The unit pre-selected when a kind is tapped, so the unit is never left empty. */
+export const DEFAULT_PICKER_UNIT: Record<PickerFamily, UnitValue> = {
+  count: 'piece',
+  weight: 'g',
+  volume: 'ml',
+};

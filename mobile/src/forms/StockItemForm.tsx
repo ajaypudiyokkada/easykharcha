@@ -384,18 +384,22 @@ export function StockItemForm({
           maxLength={40}
         />
         <View style={styles.unitRow}>
-          {groupSuggestions
-            .filter((group) => group.toLowerCase() !== value.group.trim().toLowerCase())
-            .map((group) => (
+          {groupSuggestions.map((group) => {
+            const selected = group.toLowerCase() === value.group.trim().toLowerCase();
+            return (
               <Pressable
                 key={group}
-                accessibilityRole="button"
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
                 onPress={() => onChange({ group })}
-                style={styles.groupChip}
+                style={[styles.groupChip, selected ? styles.groupChipSelected : null]}
               >
-                <Small style={styles.groupChipText}>{group}</Small>
+                <Small style={selected ? styles.groupChipTextSelected : styles.groupChipText}>
+                  {group}
+                </Small>
               </Pressable>
-            ))}
+            );
+          })}
         </View>
       </View>
 
@@ -470,9 +474,11 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: colours.card,
   },
+  groupChipSelected: { borderColor: colours.primary, backgroundColor: colours.mint },
   groupChipText: {
     color: colours.muted,
   },
+  groupChipTextSelected: { color: colours.text, fontFamily: fonts.bodyExtraBold },
   errorText: {
     color: colours.danger,
     fontFamily: fonts.bodyExtraBold,

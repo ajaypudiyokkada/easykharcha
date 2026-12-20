@@ -86,7 +86,13 @@ export type EkSetupRun = {
  * (`removed`/`not_linked`/`not_used`/`dish_deleted`/`already_confirmed`/`no_ingredients`),
  * mapped to plain wording client-side (never shown raw). */
 export type EkApplySkippedReason =
-  'removed' | 'not_linked' | 'not_used' | 'dish_deleted' | 'already_confirmed' | 'no_ingredients';
+  | 'removed'
+  | 'not_linked'
+  | 'not_used'
+  | 'dish_deleted'
+  | 'already_confirmed'
+  | 'no_ingredients'
+  | 'error';
 
 export type EkApplySkipped = {
   type: 'base' | 'ingredient' | 'recipe';

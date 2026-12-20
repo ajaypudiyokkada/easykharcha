@@ -1,3 +1,4 @@
+import logging
 from uuid import uuid4
 
 import pypdf
@@ -93,6 +94,9 @@ def _validate_pdf(upload) -> tuple[list[dict], int]:
         raise InvalidMenuFile()
     upload.seek(0)
     return [{"media_type": "application/pdf", "data": upload.read()}], page_count
+
+
+logger = logging.getLogger(__name__)
 
 
 class MenuScanCreateView(APIView):
@@ -228,12 +232,14 @@ class EkSetupApplyView(APIView):
 
         try:
             result = apply_ek_setup(run, request.data, request.user)
-        except IntegrityError as exc:
-            # A name clash the payload itself couldn't see coming (e.g. the owner created a
-            # same-named stock item by hand between review and apply) — the whole call has already
-            # rolled back (transaction.atomic in apply_ek_setup); surface it as a clean 400, not a
-            # raw 500.
-            raise EkApplyInvalid(f"Couldn't apply this setup: {exc}") from exc
+        except IntegrityError:
+            # Never show the raw database error: log it, answer in plain words. The whole call has
+            # already rolled back (transaction.atomic in apply_ek_setup), so Try again is safe.
+            logger.exception("ek_setup.apply failed for run %s", run.id)
+            raise EkApplyInvalid(
+                "We couldn't save everything because a name clashed with an item you already "
+                "have. Nothing was changed. Please try again."
+            ) from None
         return Response(result, status=200)
 
 
