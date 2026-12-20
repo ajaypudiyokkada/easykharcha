@@ -41,7 +41,7 @@ function loadFile(file) {
   return module.exports;
 }
 
-const { draftFromResult, buildApplyPayload } = loadFile(path.join(SRC, "screens", "ekSetupStore.ts"));
+const { draftFromResult, buildApplyPayload, blankAmountLines } = loadFile(path.join(SRC, "screens", "ekSetupStore.ts"));
 
 const failures = [];
 function expect(label, got, want) {
@@ -116,6 +116,28 @@ expect("milkshake others include the new items", shakeKeys.includes(byName("Ice 
 const tea = payload.recipes.find((r) => r.dish_id === 2);
 expect("no-main dish has no main", tea.main, undefined);
 expect("no-main dish still sends its others", (tea.others ?? []).length, 2);
+
+// Main item repeated under "other ingredients" is merged into the main (amounts summed).
+const dupResult = {
+  ...result,
+  best_sellers: [{ key: "shake", dish_id: 5, name: "Chocolate Milkshake", reason: "", preselected: true }],
+  families: [
+    {
+      key: "shakes",
+      name: "Shakes",
+      members: [{ dish_id: 5, name: "Chocolate Milkshake", main_item: "Milk", qty_display: "200 ml" }],
+      bases_used: [],
+      other_ingredients: [line("Milk", "50", "ml"), line("Sugar", "10", "g"), line("Ice", "", "g")],
+    },
+  ],
+};
+const dupDraft = draftFromResult(dupResult);
+const dupPayload = buildApplyPayload(dupDraft);
+const shakeRecipe = dupPayload.recipes[0];
+expect("duplicate main folded into main", shakeRecipe.main.qty, "250");
+expect("duplicate removed from others", (shakeRecipe.others ?? []).length, 2);
+expect("merge noted", dupDraft.mergedNames, ["Milk"]);
+expect("blank amount found", blankAmountLines(dupDraft), ["Ice"]);
 
 if (failures.length) {
   console.error("check_ek_payload FAILED:\n- " + failures.join("\n- "));

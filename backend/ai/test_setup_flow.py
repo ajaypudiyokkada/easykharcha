@@ -247,3 +247,57 @@ class EkApplyMixedIngredientsTests(EkApplyDuplicateNameTests):
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(res.data["recipes_applied"], 1)
         self.assertEqual(self.dish.ingredients.count(), 2)
+
+
+class EkApplyDuplicateLineTests(EkApplyDuplicateNameTests):
+    """A repeated ingredient is merged and a blank line dropped — never a lost dish."""
+
+    def _body(self, main_qty, others):
+        return {
+            "ingredients": [
+                {
+                    "key": "milk",
+                    "name": "Milk",
+                    "create": False,
+                    "existing_item_id": self.milk.id,
+                    "unit_family": "ml",
+                },
+                {"key": "ice", "name": "Ice", "create": True, "unit_family": "g"},
+            ],
+            "bases": [],
+            "recipes": [
+                {
+                    "dish_id": self.dish.id,
+                    "selected": True,
+                    "main": {"ingredient_key": "milk", "qty": main_qty},
+                    "others": others,
+                    "bases": [],
+                }
+            ],
+        }
+
+    def test_duplicate_main_and_other_merge_and_save(self):
+        body = self._body("200", [{"ingredient_key": "milk", "qty": "50"}])
+        res = self.api.post(self.url, body, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["recipes_applied"], 1)
+        line = self.dish.ingredients.get()
+        self.assertEqual(line.stock_item_id, self.milk.id)
+        self.assertEqual(line.quantity, 250)
+
+    def test_blank_line_is_dropped_but_the_dish_saves(self):
+        body = self._body("200", [{"ingredient_key": "ice", "qty": ""}])
+        res = self.api.post(self.url, body, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["recipes_applied"], 1)
+        self.assertEqual(self.dish.ingredients.count(), 1)
+
+    def test_dish_with_only_blank_lines_says_which_have_no_amount(self):
+        body = self._body("0", [{"ingredient_key": "ice", "qty": ""}])
+        res = self.api.post(self.url, body, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["recipes_applied"], 0)
+        entry = res.data["skipped"][0]
+        self.assertEqual(entry["reason"], "no_amount")
+        self.assertEqual(entry["name"], "Latte" if False else self.dish.name)
+        self.assertEqual(entry["items"], ["Ice", "Milk"])

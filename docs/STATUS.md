@@ -1254,3 +1254,4 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Barn fixes 2: a turned-off stock item with the same name is brought back (not a 422); "Bought in" starts at Loose for every unit kind; Kitchen/Floor badge polling stops once the add-on is off. See PR.
 - Shared ("Don't track per dish") stock items can now be dish/batch ingredients and are no longer hidden from pickers; toggle reworded. See PR.
 - Setup apply fix: new ingredients sent with create:true, dishes with no main item keep their lines, new dishes pre-ticked under 'New dishes', 'Last counted' plural. Check: check_ek_payload.mjs.
+- Setup apply: duplicate ingredient in a dish merges, blank amounts blocked in Check recipes and dropped server-side, skipped reason says why, 'New dishes' first.

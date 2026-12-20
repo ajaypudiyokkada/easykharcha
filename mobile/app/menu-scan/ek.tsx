@@ -13,6 +13,7 @@ import {
   addBestSeller,
   addCustomBase,
   addFamilyOtherLine,
+  blankAmountLines,
   addUsedInDish,
   bestSellerKeyForDish,
   buildApplyPayload,
@@ -833,7 +834,13 @@ function BestSellersStep({
       bucket.push(pick);
       byGroup.set(groupName, bucket);
     }
-    return [...byGroup.entries()].map(([group, items]) => ({ group, items }));
+    return [...byGroup.entries()]
+      .map(([group, items]) => ({ group, items }))
+      .sort(
+        (a, b) =>
+          Number(b.group === sek.bestSellers.newDishes) -
+          Number(a.group === sek.bestSellers.newDishes),
+      );
   }, [draft, sellItems, alreadySetUp]);
 
   const filteredOthers = otherDishes.filter((item) =>
@@ -913,11 +920,29 @@ function RecipesStep({
     (dish) => dish.dish_id != null && selectedDishIds.has(dish.dish_id),
   );
 
+  const [showBlank, setShowBlank] = useState(false);
+  const blank = blankAmountLines(draft);
+  const tryFinish = () => {
+    if (blank.length > 0) {
+      setShowBlank(true);
+      return;
+    }
+    onFinish();
+  };
+
   return (
-    <Screen bottomBar={<Button label={sek.recipes.continueLabel} onPress={onFinish} />}>
+    <Screen bottomBar={<Button label={sek.recipes.continueLabel} onPress={tryFinish} />}>
       <StepHeader current={3} total={4} label={sek.stepHeader(3)} onBack={onBack} />
       <Heading level={1}>{sek.recipes.title}</Heading>
       <Small style={styles.muted}>{sek.recipes.subtitle}</Small>
+      {showBlank && blank.length > 0 ? (
+        <Small style={styles.blankError}>{sek.recipes.blankBlocked(blank.join(', '))}</Small>
+      ) : null}
+      {(draft.mergedNames ?? []).map((name) => (
+        <Small key={name} style={styles.muted}>
+          {sek.recipes.mergedDuplicate(name)}
+        </Small>
+      ))}
 
       <View style={styles.list}>
         {familiesWithSelection.map((family) => (
@@ -928,6 +953,7 @@ function RecipesStep({
             existingItems={existingItems}
             selectedDishIds={selectedDishIds}
             onChange={onChange}
+            showBlank={showBlank}
           />
         ))}
       </View>
@@ -1001,7 +1027,9 @@ function FamilyCard({
   existingItems,
   selectedDishIds,
   onChange,
+  showBlank,
 }: {
+  showBlank: boolean;
   family: EkFamilyDraft;
   draft: EkSetupDraft;
   existingItems: ExistingStockItem[] | null;
@@ -1016,7 +1044,16 @@ function FamilyCard({
   const members = family.members.filter((member) => selectedDishIds.has(member.dishId));
   if (members.length === 0) return null;
 
-  const usedKeys = new Set(family.otherIngredients.map((line) => line.ingredientKey));
+  const usedKeys = new Set([
+    ...family.otherIngredients.map((line) => line.ingredientKey),
+    ...family.members.map((m) => m.main.ingredientKey),
+  ]);
+  const inDishNames = new Set(
+    [...family.otherIngredients.map((l) => l.name), ...family.members.map((m) => m.main.name)].map(
+      (n) => n.trim().replace(/\s+/g, ' ').toLowerCase(),
+    ),
+  );
+  const typedInDish = inDishNames.has(newName.trim().replace(/\s+/g, ' ').toLowerCase());
   const pickable = draft.ingredients.filter(
     (ing) => !usedKeys.has(ing.key) && ing.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
@@ -1053,6 +1090,11 @@ function FamilyCard({
                     quantity={member.main.amount}
                     onQuantityChange={(amount) =>
                       onChange((d) => updateFamilyMainQty(d, family.key, member.dishId, { amount }))
+                    }
+                    error={
+                      showBlank && !(Number(member.main.amount.replace(',', '.')) > 0)
+                        ? sek.recipes.blankLine
+                        : undefined
                     }
                     entryUnit={member.main.entryUnit}
                     onEntryUnitChange={(entryUnit) =>
@@ -1113,6 +1155,11 @@ function FamilyCard({
                 onQuantityChange={(amount) =>
                   onChange((d) => updateFamilyOtherLine(d, family.key, line.id, { amount }))
                 }
+                error={
+                  showBlank && !(Number(line.amount.replace(',', '.')) > 0)
+                    ? sek.recipes.blankLine
+                    : undefined
+                }
                 entryUnit={line.entryUnit}
                 onEntryUnitChange={(entryUnit) =>
                   onChange((d) => updateFamilyOtherLine(d, family.key, line.id, { entryUnit }))
@@ -1168,14 +1215,16 @@ function FamilyCard({
               onChangeText={setNewName}
               placeholder={sek.recipes.addNewIngredient}
             />
-            {typedMatch ? (
+            {typedInDish ? (
+              <Small style={styles.blankError}>{sek.recipes.alreadyInDish}</Small>
+            ) : typedMatch ? (
               <Small style={styles.muted}>{sek.recipes.usingExisting(typedMatch)}</Small>
             ) : null}
             <Button
               label={sek.recipes.addNewIngredient}
               variant="secondary"
               onPress={() => {
-                if (!newName.trim()) return;
+                if (!newName.trim() || typedInDish) return;
                 onChange((d) => addFamilyOtherLine(d, family.key, { newName }, existingItems));
                 setNewName('');
                 setPickerOpen(false);
@@ -1313,7 +1362,8 @@ function ApplyStep({
                   key={`${item.type}-${item.key ?? item.dish_id ?? index}`}
                   style={styles.muted}
                 >
-                  {item.name} — {sek.apply.skippedReason[item.reason] ?? item.reason}
+                  {item.name} — {item.items?.length ? `${item.items.join(', ')} ` : ''}
+                  {sek.apply.skippedReason[item.reason] ?? item.reason}
                 </Small>
               ))}
             </View>
@@ -1381,6 +1431,9 @@ const styles = StyleSheet.create({
   },
   muted: {
     color: colours.muted,
+  },
+  blankError: {
+    color: colours.danger,
   },
   actions: {
     gap: spacing.sm,

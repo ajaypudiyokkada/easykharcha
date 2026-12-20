@@ -92,6 +92,7 @@ export type EkApplySkippedReason =
   | 'dish_deleted'
   | 'already_confirmed'
   | 'no_ingredients'
+  | 'no_amount'
   | 'error';
 
 export type EkApplySkipped = {
@@ -100,6 +101,8 @@ export type EkApplySkipped = {
   dish_id?: number;
   name: string;
   reason: EkApplySkippedReason;
+  /** For `no_amount`: the ingredient names that had no amount. */
+  items?: string[];
 };
 
 export type EkApplyCreatedItem = {

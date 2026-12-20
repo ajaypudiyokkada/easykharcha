@@ -95,6 +95,8 @@ export type EkSetupDraft = {
   families: EkFamilyDraft[];
   dishesWithoutSuggestion: EkDishRef[];
   estimateNote: string;
+  /** Names of ingredients that appeared twice in a dish and were merged into one line. */
+  mergedNames?: string[];
   /** Which of this step's built screens (1 = batches, 2 = best sellers, 3 = recipes) the owner
    * was on — persisted so a page refresh resumes there instead of bouncing back to the first
    * screen. */
@@ -319,7 +321,7 @@ export function draftFromResult(result: EkSetupResult): EkSetupDraft {
     })),
   }));
 
-  return {
+  return mergeFamilyDuplicates({
     ingredients,
     bases,
     bestSellers,
@@ -327,7 +329,81 @@ export function draftFromResult(result: EkSetupResult): EkSetupDraft {
     dishesWithoutSuggestion: result.dishes_without_suggestion,
     estimateNote: result.estimate_note,
     step: 1,
+  });
+}
+
+function toNumber(text: string): number {
+  return Number(String(text).replace(',', '.')) || 0;
+}
+
+/** One ingredient once per dish. A shared "other" line that is also a member's main item is folded
+ * into that main item (amounts summed, main stays the main); an ingredient listed twice among the
+ * other lines is merged too. Merged names are kept in `mergedNames` for the "Merged duplicate …" note. */
+export function mergeFamilyDuplicates(draft: EkSetupDraft): EkSetupDraft {
+  const merged = new Set(draft.mergedNames ?? []);
+  const family_of = (key: string) =>
+    draft.ingredients.find((ing) => ing.key === key)?.unit_family ?? 'g';
+  const sum = (
+    a: { amount: string; entryUnit: string },
+    b: { amount: string; entryUnit: string },
+    key: string,
+  ) => {
+    const stock = unitStockItemFor(family_of(key));
+    const total =
+      convertEntryQuantity(toNumber(a.amount), a.entryUnit, stock) +
+      convertEntryQuantity(toNumber(b.amount), b.entryUnit, stock);
+    return { amount: String(Math.round(total * 1000) / 1000), entryUnit: stock.unit };
   };
+
+  const families = draft.families.map((family) => {
+    let members = family.members;
+    const others: typeof family.otherIngredients = [];
+    for (const line of family.otherIngredients) {
+      const key = line.ingredientKey;
+      if (!key) {
+        others.push(line);
+        continue;
+      }
+      const isMain = members.some((m) => m.main.ingredientKey === key);
+      if (isMain) {
+        members = members.map((m) =>
+          m.main.ingredientKey === key
+            ? { ...m, main: { ...m.main, ...sum(m.main, line, key) } }
+            : m,
+        );
+        merged.add(line.name);
+        continue;
+      }
+      const same = others.findIndex((o) => o.ingredientKey === key);
+      if (same >= 0) {
+        others[same] = { ...others[same], ...sum(others[same], line, key) };
+        merged.add(line.name);
+        continue;
+      }
+      others.push(line);
+    }
+    return { ...family, members, otherIngredients: others };
+  });
+  return merged.size ? { ...draft, families, mergedNames: [...merged] } : { ...draft, families };
+}
+
+/** Lines in the dishes being set up that still have no amount — they block Continue. */
+export function blankAmountLines(draft: EkSetupDraft): string[] {
+  const selected = new Set(
+    draft.bestSellers.filter((p) => p.selected && p.dishId != null).map((p) => p.dishId),
+  );
+  const names: string[] = [];
+  for (const family of draft.families) {
+    const members = family.members.filter((m) => selected.has(m.dishId));
+    if (members.length === 0) continue;
+    for (const m of members) {
+      if (m.main.ingredientKey && toNumber(m.main.amount) <= 0) names.push(m.main.name);
+    }
+    for (const line of family.otherIngredients) {
+      if (line.ingredientKey && toNumber(line.amount) <= 0) names.push(line.name);
+    }
+  }
+  return [...new Set(names)];
 }
 
 export function setStep(draft: EkSetupDraft, step: 1 | 2 | 3): EkSetupDraft {
@@ -370,7 +446,7 @@ export function guessIngredientUnit(name: string): {
   family: 'g' | 'ml' | 'pieces';
   entry: string;
 } {
-  if (PIECE_WORDS.test(name)) return { family: 'pieces', entry: 'piece' };
+  if (PIECE_WORDS.test(name)) return { family: 'pieces', entry: 'pieces' };
   if (ML_WORDS.test(name)) return { family: 'ml', entry: 'ml' };
   return { family: 'g', entry: 'g' };
 }
@@ -382,7 +458,7 @@ const FAMILY_FROM_STOCK: Record<string, 'g' | 'ml' | 'pieces'> = {
 };
 
 function entryFor(family: string): string {
-  return family === 'pieces' ? 'piece' : family === 'ml' ? 'ml' : 'g';
+  return family === 'pieces' ? 'pieces' : family === 'ml' ? 'ml' : 'g';
 }
 
 /** The name an already-existing ingredient (on the menu, or in the business's own stock) matches a
@@ -756,7 +832,7 @@ export function setFamilyMain(
   existingItems?: ExistingStockItem[] | null,
 ): EkSetupDraft {
   const resolved = resolveTypedIngredient(draft, existingItems, typedName);
-  return {
+  return mergeFamilyDuplicates({
     ...draft,
     ingredients: resolved.ingredients,
     families: draft.families.map((family) =>
@@ -779,7 +855,7 @@ export function setFamilyMain(
             ),
           },
     ),
-  };
+  });
 }
 
 export type EkApplyPayload = {
