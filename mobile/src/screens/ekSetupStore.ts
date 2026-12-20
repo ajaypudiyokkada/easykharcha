@@ -130,6 +130,28 @@ async function removeItem(key: string): Promise<void> {
   await SecureStore.deleteItemAsync(key);
 }
 
+/** Batches the owner removed: never suggested again for this business (names, lower case). */
+export const ekRemovedBases = {
+  async load(businessId: number): Promise<string[]> {
+    try {
+      const raw = await getItem(`easykharcha.ek_removed_bases.${businessId}`);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  },
+  async set(businessId: number, name: string, removed: boolean): Promise<void> {
+    try {
+      const key = normaliseName(name);
+      const current = (await ekRemovedBases.load(businessId)).filter((n) => n !== key);
+      if (removed) current.push(key);
+      await setItem(`easykharcha.ek_removed_bases.${businessId}`, JSON.stringify(current));
+    } catch {
+      // Best-effort only.
+    }
+  },
+};
+
 export const ekSetupDraftStorage = {
   async load(businessId: number, scanId: number): Promise<EkSetupDraft | null> {
     try {
@@ -523,6 +545,16 @@ function resolveTypedIngredient(
   };
 }
 
+/** A batch only matters when at least one ticked dish uses it. A batch the owner added by hand (no
+ * dishes listed) always counts. */
+export function baseIsUsed(draft: EkSetupDraft, base: EkBaseDraft): boolean {
+  if (base.dishes.length === 0) return true;
+  const selected = new Set(
+    draft.bestSellers.filter((p) => p.selected && p.dishId != null).map((p) => p.dishId),
+  );
+  return base.dishes.some((dish) => dish.dishId != null && selected.has(dish.dishId));
+}
+
 export function toggleBaseKeep(draft: EkSetupDraft, baseKey: string): EkSetupDraft {
   return {
     ...draft,
@@ -889,7 +921,7 @@ export type EkApplyPayload = {
 export function buildApplyPayload(draft: EkSetupDraft): EkApplyPayload {
   const ingredientsByKey = new Map(draft.ingredients.map((ing) => [ing.key, ing]));
 
-  const keptBases = draft.bases.filter((base) => base.keep);
+  const keptBases = draft.bases.filter((base) => base.keep && baseIsUsed(draft, base));
   const keptBaseKeys = new Set(keptBases.map((base) => base.key));
   const usedIngredientKeys = new Set<string>();
   for (const base of keptBases) {

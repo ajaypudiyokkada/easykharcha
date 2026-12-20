@@ -9,7 +9,7 @@ import { strings } from '../strings';
 import { colours, fonts, radii, spacing, type as typeScale } from '../theme/tokens';
 import { Icon, Small, TextField } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
-import { displayQuantity, pluralUnit } from '../units';
+import { displayQuantity, pluralUnit, unitFor } from '../units';
 
 const s = strings.count;
 
@@ -113,7 +113,7 @@ export function CompactCount({ items, lines, onChange }: Props) {
 /** "last: 48 cans", "1 can", "1.5 kg": the stock unit, rolled up, in its plural unless it is 1. */
 function lastText(quantity: string, unit: string): string {
   const [value, shown] = displayQuantity(Number(quantity), unit);
-  return `${formatIndianNumber(value)} ${value === 1 ? shown : pluralUnit(shown)}`;
+  return `${formatIndianNumber(value)} ${unitFor(shown, value)}`;
 }
 
 function CountRow({

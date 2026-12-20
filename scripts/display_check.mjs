@@ -253,9 +253,11 @@ async function main() {
       ...(ekDoneScan
         ? [
             // The seeded run has no batches, so the screen opens on Check recipes.
-            ['ek-recipes', ['Continue']],
-            ['ek-recipes-main', ['Continue', '+ Add main item']],
-            ['ek-summary', ['Continue', 'Continue']],
+            // Batches (none seeded) -> Which dishes -> Check recipes -> summary.
+            ['ek-dishes', ['Continue']],
+            ['ek-recipes', ['Continue', 'Continue']],
+            ['ek-recipes-main', ['Continue', 'Continue', '+ Add main item']],
+            ['ek-summary', ['Continue', 'Continue', 'Continue']],
           ].map(([name, clicks]) => ({
             name,
             path: `/menu-scan/ek?businessId=${bid}&scanId=${ekDoneScan}&returnTo=settings`,

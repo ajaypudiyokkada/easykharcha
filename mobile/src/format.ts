@@ -2,7 +2,7 @@
  * device's. Kept separate from strings.ts since these are formatters, not fixed copy. */
 
 import { strings } from './strings';
-import { displayPricePerMajorUnit, displayQuantity, pluralUnit } from './units';
+import { displayPricePerMajorUnit, displayQuantity, unitFor } from './units';
 
 const RUPEE_WHOLE = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -63,11 +63,7 @@ export function formatDateTime(iso: string, timeZone: string): string {
 /** "15 Dec, 3:47 pm": a short date and time for a small box, in the business's own time zone. */
 export function formatShortDateTime(iso: string, timeZone: string): string {
   const when = new Date(iso);
-  const date = new Intl.DateTimeFormat('en-IN', {
-    timeZone,
-    day: 'numeric',
-    month: 'short',
-  }).format(when);
+  const date = new Intl.DateTimeFormat('en-IN', dayStyle(when, timeZone)).format(when);
   const time = new Intl.DateTimeFormat('en-IN', {
     timeZone,
     hour: 'numeric',
@@ -79,22 +75,24 @@ export function formatShortDateTime(iso: string, timeZone: string): string {
   return `${date}, ${time}`;
 }
 
-/** A business day ("2026-12-10") as "10 Dec". */
+/** Day and month, plus the year only when it is not the current year (in that time zone):
+ * "20 Dec", or "20 Dec 2025". The one date style everywhere. */
+function dayStyle(when: Date, timeZone: string): Intl.DateTimeFormatOptions {
+  const year = (d: Date) =>
+    new Intl.DateTimeFormat('en-IN', { timeZone, year: 'numeric' }).format(d);
+  const base: Intl.DateTimeFormatOptions = { timeZone, day: 'numeric', month: 'short' };
+  return year(when) === year(new Date()) ? base : { ...base, year: 'numeric' };
+}
+
+/** A business day ("2026-12-10") as "10 Dec" (or "10 Dec 2025" in another year). */
 export function formatBusinessDay(day: string): string {
-  return new Intl.DateTimeFormat('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(`${day}T00:00:00Z`));
+  const when = new Date(`${day}T00:00:00Z`);
+  return new Intl.DateTimeFormat('en-IN', dayStyle(when, 'UTC')).format(when);
 }
 
 export function formatDate(iso: string, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone,
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  }).format(new Date(iso));
+  const when = new Date(iso);
+  return new Intl.DateTimeFormat('en-IN', dayStyle(when, timeZone)).format(when);
 }
 
 /** U1b-3b-3: the one place a stock quantity turns into on-screen text. A raw base-unit amount
@@ -124,7 +122,7 @@ export function formatQtyPlural(quantity: string | number | null, unit: string):
   const num = typeof quantity === 'string' ? Number(quantity) : quantity;
   if (!Number.isFinite(num)) return '—';
   const [value, resolvedUnit] = displayQuantity(num, unit);
-  return `${formatIndianNumber(value)} ${value === 1 ? resolvedUnit : pluralUnit(resolvedUnit)}`;
+  return `${formatIndianNumber(value)} ${unitFor(resolvedUnit, value)}`;
 }
 
 /** A per-unit price (`usual_price`, `unit_cost_at_entry`, ...), always shown per kg/L for a

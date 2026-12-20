@@ -18,9 +18,9 @@ const require = createRequire(path.join(SRC, "..", "..", "package.json"));
 const ts = require("typescript");
 
 const cache = new Map();
-function load(name) {
-  if (cache.has(name)) return cache.get(name).exports;
-  const file = path.join(SRC, `${name}.ts`);
+function load(name, fromDir = SRC) {
+  const file = path.resolve(fromDir, `${name}.ts`);
+  if (cache.has(file)) return cache.get(file).exports;
   const { outputText } = ts.transpileModule(readFileSync(file, "utf-8"), {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -28,9 +28,8 @@ function load(name) {
     },
   });
   const module = { exports: {} };
-  cache.set(name, module);
-  const localRequire = (id) =>
-    id.startsWith("./") ? load(id.slice(2)) : id.startsWith("../") ? load(id) : require(id);
+  cache.set(file, module);
+  const localRequire = (id) => (id.startsWith(".") ? load(id, path.dirname(file)) : require(id));
   vm.runInThisContext(
     `(function (exports, require, module) { ${outputText}\n})`,
   )(module.exports, localRequire, module);

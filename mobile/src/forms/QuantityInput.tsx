@@ -14,6 +14,7 @@ import {
   convertEntryQuantity,
   parseDecimalInput,
   pluralUnit,
+  unitFor,
 } from '../units';
 
 /** The item's sensibly-chosen default entry unit: kg/L for a weight/volume item (most purchase,
@@ -88,8 +89,8 @@ export function QuantityInput({
     if (typed !== null && typed > 0) {
       try {
         const base = convertEntryQuantity(typed, selected, stockItem);
-        const from = `${formatIndianNumber(typed)} ${typed === 1 ? selected : pluralUnit(selected)}`;
-        const to = `${formatIndianNumber(base)} ${base === 1 ? stockItem.unit : pluralUnit(stockItem.unit)}`;
+        const from = `${formatIndianNumber(typed)} ${unitFor(selected, typed)}`;
+        const to = `${formatIndianNumber(base)} ${unitFor(stockItem.unit, base)}`;
         conversion = strings.purchase.conversion(from, to);
       } catch {
         conversion = null;

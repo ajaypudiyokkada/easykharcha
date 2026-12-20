@@ -68,14 +68,19 @@ function normaliseName(name: string): string {
 function sectionsFromScan(sections: ExtractedSection[]): {
   sections: SectionRow[];
   skipped: number;
+  existingNames: string[];
 } {
   let skipped = 0;
+  const existingNames: string[] = [];
   const rows = sections.map((section) => ({
     id: nextId(),
     name: section.name,
     dishes: section.dishes
       .filter((dish) => {
-        if (dish.existing) skipped += 1;
+        if (dish.existing) {
+          skipped += 1;
+          existingNames.push(dish.name);
+        }
         return !dish.existing;
       })
       .map((dish) => ({
@@ -89,7 +94,7 @@ function sectionsFromScan(sections: ExtractedSection[]): {
         variants: dish.variants,
       })),
   }));
-  return { sections: rows.filter((section) => section.dishes.length > 0), skipped };
+  return { sections: rows.filter((section) => section.dishes.length > 0), skipped, existingNames };
 }
 
 export default function MenuScanReview() {
@@ -107,6 +112,8 @@ export default function MenuScanReview() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [sections, setSections] = useState<SectionRow[]>([]);
   const [skippedCount, setSkippedCount] = useState(0);
+  // Every scanned dish already exists: how many of them still have no recipe (null = not known yet).
+  const [needRecipes, setNeedRecipes] = useState<number | null>(null);
   const [incomplete, setIncomplete] = useState(false);
   const [search, setSearch] = useState('');
   const [renaming, setRenaming] = useState<SectionRow | null>(null);
@@ -128,6 +135,22 @@ export default function MenuScanReview() {
         setSections(built.sections);
         setSkippedCount(built.skipped);
         setIncomplete(Boolean(detail.incomplete));
+        setNeedRecipes(null);
+        if (built.sections.length === 0 && built.skipped > 0) {
+          const names = new Set(built.existingNames.map(normaliseName));
+          authedFetch<SellItem[]>(`/businesses/${business.id}/sell-items/`)
+            .then((items) =>
+              setNeedRecipes(
+                items.filter(
+                  (i) =>
+                    names.has(normaliseName(i.name)) &&
+                    i.ingredients.length === 0 &&
+                    i.bases.length === 0,
+                ).length,
+              ),
+            )
+            .catch(() => setNeedRecipes(0));
+        }
       })
       .catch(() => setLoadFailed(true))
       .finally(() => setLoading(false));
@@ -424,6 +447,9 @@ export default function MenuScanReview() {
     0,
   );
 
+  // Nothing new in the scan: no Add button for 0.
+  const allExisting = sections.length === 0 && skippedCount > 0;
+
   if (loading) {
     return (
       <Screen>
@@ -443,12 +469,27 @@ export default function MenuScanReview() {
     <Screen
       bottomBar={
         <View style={styles.bottomBar}>
-          <Button
-            label={sr.addSelected(tickedCount, sector.sellNounPlural)}
-            onPress={handleSave}
-            loading={saving}
-            disabled={tickedCount === 0}
-          />
+          {allExisting ? (
+            needRecipes === null ? null : needRecipes > 0 ? (
+              <Button
+                label={sr.setUpRecipes(needRecipes, sector.sellNoun, sector.sellNounPlural)}
+                onPress={() =>
+                  router.replace(
+                    `/menu-scan/ek?businessId=${business.id}&scanId=${params.scanId}&returnTo=${returnTo}&count=0`,
+                  )
+                }
+              />
+            ) : (
+              <Button label={sr.allSetUpDone} onPress={() => router.replace(backPath)} />
+            )
+          ) : (
+            <Button
+              label={sr.addSelected(tickedCount, sector.sellNoun, sector.sellNounPlural)}
+              onPress={handleSave}
+              loading={saving}
+              disabled={tickedCount === 0}
+            />
+          )}
           <Pressable
             accessibilityRole="link"
             onPress={() => router.replace(backPath)}
@@ -474,6 +515,9 @@ export default function MenuScanReview() {
       ) : null}
 
       {skippedCount > 0 ? <Banner kind="info">{sr.skippedExisting(skippedCount)}</Banner> : null}
+      {allExisting && needRecipes === 0 ? (
+        <Banner kind="info">{sr.allSetUp(sector.sellNounPlural)}</Banner>
+      ) : null}
       {submitError ? <Banner kind="error">{submitError}</Banner> : null}
 
       <TextField

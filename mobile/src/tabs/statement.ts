@@ -1,5 +1,5 @@
 import type { TabDetail } from '../api/tabs';
-import { formatRupees } from '../format';
+import { formatBusinessDay, formatDate, formatRupees } from '../format';
 
 const MODE: Record<string, string> = {
   cash: 'Cash',
@@ -18,7 +18,9 @@ export function buildStatementLines(businessName: string, tab: TabDetail): strin
     `${guest.name}${guest.room_ref ? ` (${guest.room_ref})` : ''}`,
     '',
     'Bills',
-    ...tab.invoices.map((inv) => `${inv.sale_date}  ${inv.number}  ${formatRupees(inv.total)}`),
+    ...tab.invoices.map(
+      (inv) => `${formatBusinessDay(inv.sale_date)}  ${inv.number}  ${formatRupees(inv.total)}`,
+    ),
     '',
     `Billed: ${formatRupees(tab.billed)}`,
   ];
@@ -26,7 +28,7 @@ export function buildStatementLines(businessName: string, tab: TabDetail): strin
     lines.push('', 'Payments');
     for (const p of tab.payments) {
       lines.push(
-        `${p.created_at.slice(0, 10)}  ${MODE[p.mode] ?? p.mode}  ${formatRupees(p.amount)}${
+        `${formatDate(p.created_at, 'Asia/Kolkata')}  ${MODE[p.mode] ?? p.mode}  ${formatRupees(p.amount)}${
           p.reference ? `  ref ${p.reference}` : ''
         }`,
       );

@@ -1256,3 +1256,4 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Setup apply fix: new ingredients sent with create:true, dishes with no main item keep their lines, new dishes pre-ticked under 'New dishes', 'Last counted' plural. Check: check_ek_payload.mjs.
 - Create invoice rebuilt on the New order layout (tiles + Items to bill panel, pinned Save invoice/Cancel); no review step; Record sales hub wording; shared OrderBar.
 - Setup apply: duplicate ingredient in a dish merges, blank amounts blocked in Check recipes and dropped server-side, skipped reason says why, 'New dishes' first.
+- Consistency: one date style (20 Dec / 20 Dec 2025), shared plural + unitFor helpers, menu-scan review dead end, batches only when a ticked dish uses them (removed ones not suggested again).
