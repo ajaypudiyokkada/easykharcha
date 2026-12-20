@@ -449,10 +449,9 @@ def _with_ingredients(queryset):
 
 
 def _linkable_stock_items(business) -> dict[int, StockItem]:
-    """Non-shared, active stock items this business can pick as a dish's ingredient — shared items
-    (oil, salt, packaging) don't point at any one thing sold, same rule main_stock_item used to
-    enforce."""
-    return {item.id: item for item in business.stock_items.filter(active=True, shared=False)}
+    """Active stock items this business can pick as a dish's ingredient. A "shared" item (oil, salt,
+    packaging) can be picked too: the flag only says the owner doesn't plan to track it per dish."""
+    return {item.id: item for item in business.stock_items.filter(active=True)}
 
 
 def _resolve_ingredient_rows(
@@ -462,9 +461,7 @@ def _resolve_ingredient_rows(
     for row in rows:
         stock_item = stock_items_by_id.get(row["stock_item"])
         if stock_item is None:
-            raise ValidationError(
-                {"ingredients": "Choose stock items from this business — not a shared item."}
-            )
+            raise ValidationError({"ingredients": "Choose active stock items from this business."})
         try:
             quantity = convert_entry_quantity(row["quantity"], row.get("entry_unit"), stock_item)
         except UnitEntryError as exc:
@@ -865,9 +862,7 @@ def _resolve_base_ingredient_rows(
     for row in rows:
         stock_item = stock_items_by_id.get(row["stock_item"])
         if stock_item is None:
-            raise ValidationError(
-                {"ingredients": "Choose stock items from this business — not a shared item."}
-            )
+            raise ValidationError({"ingredients": "Choose active stock items from this business."})
         resolved.append((stock_item, row["quantity"]))
     return resolved
 

@@ -85,8 +85,8 @@ class StockItem(models.Model):
     # never typed or stored that way.
     usual_price = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
     supplier = models.CharField(max_length=120, blank=True)
-    # "Used in many items" — oil, salt, packaging. A shared item can't be picked as a dish's
-    # ingredient (see SellItemIngredient) since it doesn't point to any one thing sold.
+    # "Don't track per dish" — oil, salt, packaging. Only a label for the owner: a shared item can
+    # still be a dish or batch ingredient, and no cost, stock or alert code reads this flag.
     shared = models.BooleanField(default=False)
     goes_off = models.BooleanField(default=False)
     shelf_life_days = models.PositiveIntegerField(null=True, blank=True)
@@ -280,7 +280,7 @@ class BaseIngredient(models.Model):
     """One raw line of a base's batch formula: how much of `stock_item`, in grams/ml, goes into
     1,000 g/ml of finished `base`. `stock_item` can never be another Base — this FK only ever
     points at StockItem — so a base's formula is structurally one level deep, never nested. Same
-    non-shared rule as SellItemIngredient (enforced where bases are created/edited, not here)."""
+    pickable-item rule as SellItemIngredient (enforced where bases are created/edited, not here)."""
 
     base = models.ForeignKey(Base, on_delete=models.CASCADE, related_name="ingredients")
     stock_item = models.ForeignKey(

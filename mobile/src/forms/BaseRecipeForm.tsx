@@ -70,7 +70,7 @@ type Props = {
   value: BaseDraft;
   onChange: (patch: Partial<BaseDraft>) => void;
   errors?: BaseFieldErrors;
-  /** Every stock item this business can use (non-shared, active) — null while still loading. */
+  /** Every stock item this business can use (active) — null while still loading. */
   stockItems: StockItem[] | null;
   nameFieldRef?: React.Ref<TextInput>;
 };
@@ -197,7 +197,11 @@ export function BaseRecipeForm({ value, onChange, errors, stockItems, nameFieldR
                   onPress={() => addRow(item)}
                   style={styles.chip}
                 >
-                  <Small style={styles.chipText}>{item.name}</Small>
+                  <Small style={styles.chipText}>
+                    {item.shared
+                      ? `${item.name} \u00b7 ${strings.setup.step3.sharedTag}`
+                      : item.name}
+                  </Small>
                 </Pressable>
               ))}
             </View>

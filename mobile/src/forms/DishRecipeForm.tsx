@@ -199,7 +199,7 @@ type Props = {
   errors?: DishFieldErrors;
   /** Drives every sector-varying placeholder and wording — see sectorCopy.ts. */
   businessType: string;
-  /** Linkable (non-shared, active) stock items — null while still loading. */
+  /** Linkable (active) stock items — null while still loading. */
   stockItems: StockItem[] | null;
   /** "made" (the default, a dish with ingredients) or "bought" (sold as bought: a unit, optional
    * pack size and buying price instead of ingredients). */
@@ -651,7 +651,9 @@ export function DishRecipeForm({
                             onPress={() => addIngredientRow(item)}
                             style={styles.unitChip}
                           >
-                            <Small style={styles.unitChipText}>{item.name}</Small>
+                            <Small style={styles.unitChipText}>
+                              {item.shared ? `${item.name} \u00b7 ${s3.sharedTag}` : item.name}
+                            </Small>
                           </Pressable>
                         ))}
                       </View>

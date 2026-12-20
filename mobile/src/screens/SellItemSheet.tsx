@@ -34,7 +34,7 @@ type Props = {
   onClose: () => void;
   /** Called once the save succeeds, with a toast message to show. */
   onSaved: (message: string) => void;
-  /** Linkable (non-shared, active) stock items for the ingredient picker — null while loading. */
+  /** Linkable (active) stock items for the ingredient picker — null while loading. */
   stockItems: StockItem[] | null;
   /** Step 42b1c1: this business's batch recipes, for the "use a batch recipe" picker — undefined
    * hides that section entirely. */

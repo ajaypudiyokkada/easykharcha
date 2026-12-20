@@ -66,7 +66,7 @@ export default function SellItemsSettings() {
       .catch(() => setFailed(true))
       .finally(() => setLoading(false));
     authedFetch<StockItem[]>(`/businesses/${business.id}/stock-items/`)
-      .then((stock) => setStockItems(stock.filter((item) => !item.shared)))
+      .then(setStockItems)
       .catch(() => setStockItems([]));
     authedFetch<Base[]>(`/businesses/${business.id}/bases/`)
       .then(setBases)

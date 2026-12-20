@@ -64,7 +64,7 @@ export default function SetupStepFour() {
       .then(setStarterPack)
       .catch(() => setStarterPack({ stock_items: [], sell_items: [] }));
     authedFetch<StockItem[]>(`/businesses/${onboardingBusiness.id}/stock-items/`)
-      .then((stock) => setStockItems(stock.filter((item) => !item.shared)))
+      .then(setStockItems)
       .catch(() => setStockItems([]));
     loadItems();
     // Fetches once for the business this screen is onboarding.
