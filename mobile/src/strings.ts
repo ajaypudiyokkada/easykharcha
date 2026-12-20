@@ -2217,10 +2217,10 @@ export const strings = {
       pricePlaceholder: '0.00',
       supplierLabel: 'Supplier (optional)',
       supplierPlaceholder: 'e.g. Local market',
-      sharedToggle: "Don't track per dish",
+      sharedToggle: 'Used in many dishes',
       /** `examples` is the sector's own "like oil, salt, packaging". */
       sharedHelp: (examples: string) =>
-        `Its cost is spread across sales instead of counted in each recipe \u2014 ${examples}.`,
+        `Just a tag, ${examples}. You can still add it to any recipe.`,
       /** Small tag beside a stock item in a recipe picker. */
       sharedTag: 'shared',
       shelfLifeLabel: 'Shelf life in days',
