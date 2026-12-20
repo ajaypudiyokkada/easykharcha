@@ -1255,3 +1255,4 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Shared ("Don't track per dish") stock items can now be dish/batch ingredients and are no longer hidden from pickers; toggle reworded. See PR.
 - Setup apply fix: new ingredients sent with create:true, dishes with no main item keep their lines, new dishes pre-ticked under 'New dishes', 'Last counted' plural. Check: check_ek_payload.mjs.
 - Create invoice rebuilt on the New order layout (tiles + Items to bill panel, pinned Save invoice/Cancel); no review step; Record sales hub wording; shared OrderBar.
+- Setup apply: duplicate ingredient in a dish merges, blank amounts blocked in Check recipes and dropped server-side, skipped reason says why, 'New dishes' first.
