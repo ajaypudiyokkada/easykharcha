@@ -1,15 +1,20 @@
 """One error shape for every endpoint: {"error": {"code": "...", "message": "..."}}."""
 
+import logging
+
 from django.http import Http404
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
+from rest_framework.views import set_rollback
+
+logger = logging.getLogger("django.request")
 
 
 def exception_handler(exc, context):
     response = drf_exception_handler(exc, context)
     if response is None:
-        return None
+        return _server_error(exc, context)
 
     if isinstance(exc, Http404):
         code, message = "not_found", "Not found."
@@ -55,3 +60,22 @@ def _first_message(detail) -> str:
             message = _first_message(value)
             return message if key in ("detail", "non_field_errors") else f"{key}: {message}"
     return "Request failed."
+
+
+def _server_error(exc, context) -> Response:
+    """An exception nothing handled. Without this Django answers with an HTML 500 page and, because
+    DRF re-raises, the traceback only reaches the log if LOGGING asks for it — log it here with the
+    request, and answer in the one error shape."""
+    request = context.get("request") if context else None
+    logger.error(
+        "Unhandled %s on %s %s",
+        type(exc).__name__,
+        getattr(request, "method", "?"),
+        getattr(request, "path", "?"),
+        exc_info=exc,
+    )
+    set_rollback()
+    return Response(
+        {"error": {"code": "server_error", "message": "Something went wrong on our side."}},
+        status=500,
+    )

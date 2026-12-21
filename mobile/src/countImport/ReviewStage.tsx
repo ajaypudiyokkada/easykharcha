@@ -15,7 +15,7 @@ import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Banner, BottomActionBar, Body, Button, Heading, Icon, Screen, Sheet, Small } from '../ui';
 import { AddNewItemSheet, Chip, type NewItemSpec } from './AddNewItemSheet';
-import { rowErrorStore } from './confirmStore';
+import { rowErrorStore, SHEET_ERROR } from './confirmStore';
 import { EditNameSheet } from './EditNameSheet';
 import { LineCard } from './LineCard';
 import { PickStockItemSheet } from './PickStockItemSheet';
@@ -33,6 +33,7 @@ import { reviewStorage } from './reviewStore';
 
 const s = strings.importCount.review;
 const EVALUATE_DELAY_MS = 350;
+const EVALUATE_REUSE_MS = 3000;
 
 type Filter = 'all' | 'check' | 'new' | 'matched';
 
@@ -99,12 +100,26 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
     };
   }, [imp.id, businessId, authedFetch]);
 
+  // The same request twice in a row (a new item checked on its own, then again by the debounced
+  // effect for the state it just produced) is sent once: the latest request is reused for a moment.
+  const lastEvaluate = useRef<{ key: string; at: number; promise: Promise<Evaluation> } | null>(
+    null,
+  );
   const evaluate = useCallback(
-    async (next: ReviewState, lines: ReviewLine[]): Promise<Evaluation> =>
-      authedFetch<Evaluation>(evaluateUrl, {
-        method: 'POST',
-        body: { lines: toPayload(next, lines), unit_words: next.unitWords },
-      }),
+    (next: ReviewState, lines: ReviewLine[]): Promise<Evaluation> => {
+      const body = { lines: toPayload(next, lines), unit_words: next.unitWords };
+      const key = `${evaluateUrl}|${JSON.stringify(body)}`;
+      const last = lastEvaluate.current;
+      if (last && last.key === key && Date.now() - last.at < EVALUATE_REUSE_MS) return last.promise;
+      const promise = authedFetch<Evaluation>(evaluateUrl, { method: 'POST', body });
+      const entry = { key, at: Date.now(), promise };
+      lastEvaluate.current = entry;
+      // A failed request is never reused, so "Try again" really asks again.
+      promise.catch(() => {
+        if (lastEvaluate.current === entry) lastEvaluate.current = null;
+      });
+      return promise;
+    },
     [authedFetch, evaluateUrl],
   );
 
@@ -313,7 +328,9 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
         </View>
 
         {Object.keys(rowErrors).length > 0 ? (
-          <Banner kind="error">{strings.importCount.confirm.fixLines}</Banner>
+          <Banner kind="error">
+            {rowErrors[SHEET_ERROR] ?? strings.importCount.confirm.fixLines}
+          </Banner>
         ) : null}
 
         {failed ? (

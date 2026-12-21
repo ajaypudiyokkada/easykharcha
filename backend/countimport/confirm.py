@@ -3,10 +3,11 @@ SC-4 `evaluate_import` is run on the submitted decisions and every rule is check
 never against what the client says it saw. One transaction, all or nothing (new items, the count, pack
 sizes, aliases, the photo, the import row, the audit entries)."""
 
+import logging
 from dataclasses import dataclass
 from decimal import Decimal
 
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework.exceptions import APIException, ValidationError
@@ -30,6 +31,8 @@ from .models import (
 )
 
 DECISIONS = {"item", "new_item", "skip"}
+logger = logging.getLogger(__name__)
+
 MODES = {"add_together", "keep_last"}
 NEEDS_ADD_ANYWAY = {"SAME_PHOTO", "POSSIBLE_DUPLICATE_SHEET"}
 QUANTUM = Decimal("0.001")
@@ -94,6 +97,18 @@ def _raw_by_line(raw_lines, line_ids: list[str]) -> dict[str, dict]:
     return by_id
 
 
+# counted_qty and pack_size_base_qty are DECIMAL(10, 3): Postgres refuses anything from 10 million up
+# (SQLite does not, which is how this stayed hidden in tests). Say so on the line instead of a 500.
+MAX_STORED = Decimal("9999999.999")
+
+
+def _too_big(value) -> bool:
+    try:
+        return Decimal(str(value)) > MAX_STORED
+    except ArithmeticError:
+        return True
+
+
 def _replay(business, key: str) -> StockCount | None:
     return StockCount.objects.filter(business=business, idempotency_key=key).first()
 
@@ -120,7 +135,22 @@ def confirm_import(business, user, import_id: int, body: dict) -> ConfirmResult:
             raise ImportAlreadyConfirmed()
         if imp.status != CountImportStatus.READY or not imp.draft:
             raise ImportNotReady()
-        return _confirm(imp, business, user, body, key, count_type, add_anyway)
+        try:
+            return _confirm(imp, business, user, body, key, count_type, add_anyway)
+        except (DatabaseError, ArithmeticError, ValueError, KeyError, TypeError) as exc:
+            # A line the checks above did not foresee. Log it with the traceback, then refuse the whole
+            # sheet (nothing is saved: this block rolls back) with a plain reason, never a 500.
+            logger.exception("count import %s confirm failed: %s", import_id, type(exc).__name__)
+            raise CountValidationError(
+                [
+                    _row(
+                        "",
+                        "save",
+                        "One of the lines could not be saved. Check the units and pack sizes, "
+                        "or skip the lines you are unsure about.",
+                    )
+                ]
+            ) from exc
 
 
 def _confirm(imp, business, user, body, key, count_type, add_anyway) -> ConfirmResult:
@@ -165,6 +195,20 @@ def _confirm(imp, business, user, body, key, count_type, add_anyway) -> ConfirmR
             continue
         if "new_item_name_exists" in state["flags"]:
             errors.append(_row(line_id, "new_item", "You already have an item with this name."))
+            continue
+        pack = entry.get("pack_size_base_qty")
+        if pack not in (None, ""):
+            try:
+                pack_ok = Decimal(str(pack)) > 0 and not _too_big(pack)
+            except ArithmeticError:
+                pack_ok = False
+            if not pack_ok:
+                errors.append(
+                    _row(line_id, "pack_size", "Enter a pack size above 0 and under 10 million.")
+                )
+                continue
+        if _too_big(state["base_quantity"]):
+            errors.append(_row(line_id, "quantity", "That quantity is too large. Check it."))
             continue
         if state["decision"] == "new_item":
             name_key = normalize_name(state["new_item"]["name"])
@@ -262,6 +306,11 @@ def _confirm(imp, business, user, body, key, count_type, add_anyway) -> ConfirmR
         if entry.get("confirm_unusual") is True:
             confirm_ids.add(item.id)
     now = timezone.now()
+    for quantity in quantities.values():
+        if _too_big(quantity):
+            raise CountValidationError(
+                [_row("", "quantity", "The combined quantity for one item is too large. Check it.")]
+            )
     for item_id, quantity in quantities.items():
         if item_id in confirm_ids:
             continue
