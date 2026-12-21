@@ -57,7 +57,10 @@ export default function Count() {
   const [today, setToday] = useState<CountsTodayStatus | null>(null);
   const [items, setItems] = useState<CountFormItem[]>([]);
   const [lines, setLines] = useState<Record<number, LineState>>({});
-  const [guardItemId, setGuardItemId] = useState<number | null>(null);
+  // Every item the server flagged as unusual, asked about one after the other; the answers are kept
+  // in confirmIds and all sent together.
+  const [guardQueue, setGuardQueue] = useState<number[]>([]);
+  const [guardTotal, setGuardTotal] = useState(0);
   const [confirmIds, setConfirmIds] = useState<Set<number>>(new Set());
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -239,7 +242,9 @@ export default function Count() {
       setSaved(true);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'needs_confirmation' && err.itemIds?.length) {
-        setGuardItemId(err.itemIds[0]);
+        const asked = err.itemIds.filter((id) => !confirmSet.has(id));
+        setGuardQueue(asked);
+        setGuardTotal(asked.length);
       } else if (err instanceof ApiError && err.kind === 'offline') {
         setFormError(s.errors.offline);
       } else if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'timeout')) {
@@ -253,12 +258,14 @@ export default function Count() {
   }
 
   function confirmGuard() {
-    if (guardItemId == null) return;
+    if (guardQueue.length === 0) return;
     const nextConfirmed = new Set(confirmIds);
-    nextConfirmed.add(guardItemId);
+    nextConfirmed.add(guardQueue[0]);
     setConfirmIds(nextConfirmed);
-    setGuardItemId(null);
-    submit(nextConfirmed);
+    const rest = guardQueue.slice(1);
+    setGuardQueue(rest);
+    // Ask about the next flagged item; once every one is answered, save with all of them.
+    if (rest.length === 0) void submit(nextConfirmed);
   }
 
   if (saved) {
@@ -282,7 +289,7 @@ export default function Count() {
     );
   }
 
-  const guardItem = items.find((item) => item.id === guardItemId);
+  const guardItem = items.find((item) => item.id === guardQueue[0]);
   const guardLine = guardItem ? lines[guardItem.id] : undefined;
   const guardValue = guardLine?.countedQty ?? '';
   const guardUnit = guardLine?.entryUnit || guardItem?.unit || '';
@@ -394,13 +401,16 @@ export default function Count() {
         <View style={styles.guardOverlay}>
           <View style={styles.guardDialog}>
             <Heading level={3}>{s.guardTitle}</Heading>
+            <Body style={styles.guardQuestion}>
+              {s.guardWhich(guardItem.name, guardTotal - guardQueue.length + 1, guardTotal)}
+            </Body>
             <Body style={styles.guardQuestion}>{s.guardQuestion(guardValue, guardUnit)}</Body>
             <Button
               label={s.guardYes(guardValue, guardUnit)}
               variant="primary"
               onPress={confirmGuard}
             />
-            <Button label={s.guardFix} variant="link" onPress={() => setGuardItemId(null)} />
+            <Button label={s.guardFix} variant="link" onPress={() => setGuardQueue([])} />
           </View>
         </View>
       ) : null}

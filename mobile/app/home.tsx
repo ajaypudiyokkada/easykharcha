@@ -12,6 +12,7 @@ import type { WastageListResponse } from '../src/api/wastage';
 import { useAuth } from '../src/auth/AuthContext';
 import { can, isLimitedRole } from '../src/auth/permissions';
 import { countPhase } from '../src/countStatus';
+import { useFloorState } from '../src/kitchen/floorStore';
 import {
   formatDateTime,
   formatQty,
@@ -79,7 +80,7 @@ function countRowInfo(
     return {
       icon: 'warning',
       colour: colours.warning,
-      label: kind === 'opening' ? t.openingMissed(was) : t.closingMissed(was),
+      label: kind === 'opening' ? t.openingMissed(was) : t.closingLate,
       detail: '',
     };
   }
@@ -352,6 +353,9 @@ function OwnerHome() {
   const canRecordPurchase = can(permissions, 'purchases.create');
   const canRecordWastage = can(permissions, 'wastage.create');
   const canStartCount = can(permissions, 'counts.create');
+  // Floor is on (open orders or kitchen tokens) and this person may see it: a way in from Home.
+  const floorState = useFloorState();
+  const canSeeFloor = can(permissions, 'floor.view') && floorState.enabled === true;
   const canSeeSales = can(permissions, 'sales.view');
   const canRecordSales = can(permissions, 'sales.create');
   const orderOn = useKitchenOn(canRecordSales);
@@ -637,6 +641,13 @@ function OwnerHome() {
             onPress={() => router.push('/record-sale?returnTo=home')}
           >
             <Small style={styles.continueLink}>{th.recordManually}</Small>
+          </Pressable>
+        ) : null}
+        {canSeeFloor ? (
+          <Pressable accessibilityRole="link" onPress={() => router.push('/floor')}>
+            <Small style={styles.continueLink}>
+              {th.floorLink(floorState.running, floorState.ready)}
+            </Small>
           </Pressable>
         ) : null}
       </View>

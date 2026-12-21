@@ -300,6 +300,12 @@ async function main() {
         clicks: ['Add item', 'We make it', '+ Add ingredient', '+ Add a new item'],
       },
       { name: 'order-table-6items', path: '/orders/new', clicks: SIX_ITEMS },
+      // The "Sent to the kitchen" screen (Done returns to where the order started).
+      {
+        name: 'order-sent-done',
+        path: '/orders/new?returnTo=sales',
+        clicks: ['Add Butter naan', 'Send to kitchen'],
+      },
       // Create invoice uses the New order layout: 1, 6 and 60 items, Paid (payment sheet), and a save.
       { name: 'invoice-new-1item', path: '/invoices/new', clicks: ['Add Butter naan'] },
       { name: 'invoice-new-6items', path: '/invoices/new', clicks: SIX_ITEMS },

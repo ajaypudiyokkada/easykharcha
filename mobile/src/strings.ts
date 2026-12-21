@@ -205,6 +205,12 @@ export const strings = {
     newBill: 'New bill',
     todaysBills: "Today's bills",
     recordManually: 'Record sales manually',
+    floorLink: (running: number, ready: number) =>
+      running === 0
+        ? 'Floor'
+        : ready > 0
+          ? `Floor · ${running} running · ${ready} ready`
+          : `Floor · ${running} running`,
     bills: (n: number) => (n === 1 ? '1 bill' : `${n} bills`),
     noBills: 'No bills yet today',
     cash: (amount: string) => `Cash ${amount}`,
@@ -496,7 +502,8 @@ export const strings = {
     openingDone: 'Opening count done',
     closingDone: 'Closing count done',
     openingMissed: (time: string) => `Opening count missed (was due ${time})`,
-    closingMissed: (time: string) => `Closing count missed (was due ${time})`,
+    // The closing count can still be done after its time: it is late, not missed.
+    closingLate: 'Closing count is late',
     openingNotDoneYet: 'Opening count not done yet',
     closingLocked: 'Closing unlocks once the opening count is done, or its deadline passes.',
     closingLockedButton: 'Do opening count',
@@ -541,6 +548,8 @@ export const strings = {
     guardQuestion: (value: string, unit: string) => `Is ${value} ${unit} right?`,
     guardYes: (value: string, unit: string) => `Yes, ${value} ${unit} is right`,
     guardFix: 'Let me fix it',
+    guardWhich: (name: string, n: number, total: number) =>
+      total > 1 ? `${name} (${n} of ${total})` : name,
     savedTitle: (kind: string) => `${kind} saved. Thank you.`,
     savedBody: "You can't change this after saving. Tell the owner if something is wrong.",
     savedBodyReviewer: "You can't change this after saving.",
