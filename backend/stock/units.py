@@ -184,17 +184,21 @@ def convert_to_base(stock_item, quantity: Decimal, unit: str | None) -> BaseConv
         return BaseConversion("wrong_unit", None, str(exc))
 
 
-def _trim(value: Decimal) -> Decimal:
+def _trim(value: Decimal, places: int = 2) -> Decimal:
     """Up to 2 decimals, whole numbers shown without a trailing '.00'/'.X0' — e.g. 3.2, not 3.20;
     999, not 999.00. Decimal.normalize() is deliberately avoided: it can fall back to exponential
     notation (e.g. Decimal('999.00').normalize() == Decimal('9.99E+2')), which is fine for maths but
     wrong to hand back as a display string."""
-    quantized = value.quantize(Decimal("0.01"))
+    quantized = value.quantize(Decimal(1).scaleb(-places))
+    if quantized == 0 and value != 0:
+        # A small amount never shows as 0 (0.005 pack, 0.0004 kg): keep three decimals, at least 0.001.
+        quantized = max(value.quantize(Decimal("0.001")), Decimal("0.001"))
     if quantized == quantized.to_integral():
         return quantized.quantize(Decimal(1))
-    tenths = quantized.quantize(Decimal("0.1"))
-    if quantized == tenths:
-        return tenths
+    for shorter in range(1, places):
+        cut = quantized.quantize(Decimal(1).scaleb(-shorter))
+        if quantized == cut:
+            return cut
     return quantized
 
 
@@ -205,7 +209,8 @@ def display_quantity(base_qty: Decimal, unit: str) -> tuple[Decimal, str]:
     major_unit = MAJOR_UNIT_FOR_FAMILY.get(family)
     if major_unit is not None and base_qty >= MAJOR_UNIT_FACTOR:
         return _trim(base_qty / MAJOR_UNIT_FACTOR), major_unit
-    return _trim(base_qty), unit
+    # Packs and pieces are small fractions of a whole: up to three decimals (0.005 pack).
+    return _trim(base_qty, 3 if major_unit is None else 2), unit
 
 
 def display_price_per_major_unit(base_price: Decimal | None, unit: str) -> Decimal | None:

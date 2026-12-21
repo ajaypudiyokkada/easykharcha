@@ -13,13 +13,7 @@ import { useAuth } from '../src/auth/AuthContext';
 import { can, isLimitedRole } from '../src/auth/permissions';
 import { countPhase } from '../src/countStatus';
 import { useFloorState } from '../src/kitchen/floorStore';
-import {
-  formatDateTime,
-  formatQty,
-  formatRupees,
-  formatTimeOnly,
-  formatTodayLong,
-} from '../src/format';
+import { formatDateTime, formatQty, formatRupees, formatTodayLong } from '../src/format';
 import { greetingPeriod } from '../src/greeting';
 import { TodayBlock, TodayBlockSkeleton, type BlockLine } from '../src/home/TodayBlock';
 import { useKitchenOn } from '../src/invoices/useKitchenOn';
@@ -76,11 +70,10 @@ function countRowInfo(
   }
   // Past its time and not counted: say it was missed (in business time), in the warning style.
   if (phase === 'missed') {
-    const was = formatTimeOnly(dueIso, timezone);
     return {
       icon: 'warning',
       colour: colours.warning,
-      label: kind === 'opening' ? t.openingMissed(was) : t.closingLate,
+      label: kind === 'opening' ? t.openingLate : t.closingLate,
       detail: '',
     };
   }

@@ -187,11 +187,15 @@ export function convertEntryPrice(
 
 /** Up to 2 decimals, whole numbers shown without a trailing ".00"/".X0" — e.g. 3.2, not 3.20; 999,
  * not 999.00. Mirrors backend's `_trim`. */
-function trim(value: number): number {
-  const quantized = roundTo(value, 2);
+function trim(value: number, places = 2): number {
+  let quantized = roundTo(value, places);
+  // A small amount never shows as 0 (0.005 pack): keep three decimals, at least 0.001.
+  if (quantized === 0 && value !== 0) quantized = Math.max(roundTo(value, 3), 0.001);
   if (Number.isInteger(quantized)) return quantized;
-  const tenths = roundTo(quantized, 1);
-  if (quantized === tenths) return tenths;
+  for (let shorter = 1; shorter < places; shorter += 1) {
+    const cut = roundTo(quantized, shorter);
+    if (quantized === cut) return cut;
+  }
   return quantized;
 }
 
@@ -203,7 +207,8 @@ export function displayQuantity(baseQty: number, unit: string): [number, string]
   if (majorUnit !== undefined && baseQty >= MAJOR_UNIT_FACTOR) {
     return [trim(baseQty / MAJOR_UNIT_FACTOR), majorUnit];
   }
-  return [trim(baseQty), unit];
+  // Packs and pieces are small fractions of a whole: up to three decimals (0.005 pack).
+  return [trim(baseQty, majorUnit === undefined ? 3 : 2), unit];
 }
 
 /** The owner-facing price — always per kg/L for a weight/volume item, unchanged for anything else.

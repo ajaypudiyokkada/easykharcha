@@ -599,6 +599,8 @@ export function DishRecipeForm({
                       error={rowError?.amount}
                       missingPackSizeHint={sd.missingPackSizeHint}
                       showUnitInLabel
+                      showConversion
+                      approximateConversion
                     />
                   ) : (
                     <TextField

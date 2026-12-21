@@ -5,6 +5,7 @@ import type { CountFormItem } from '../api/counts';
 import { defaultEntryUnit } from '../forms/QuantityInput';
 import { formatIndianNumber } from '../format';
 import { useMinWidth } from '../hooks/useMinWidth';
+import { isChanged, prefillNote } from './prefill';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing, type as typeScale } from '../theme/tokens';
 import { Icon, Small, TextField } from '../ui';
@@ -23,6 +24,8 @@ type Props = {
   items: CountFormItem[];
   lines: Record<number, CompactLine>;
   onChange: (itemId: number, patch: Partial<CompactLine>) => void;
+  /** Opening count started from the last closing count: offers "Clear all" and "Show only changed". */
+  onClearAll?: () => void;
 };
 
 function groupName(item: CountFormItem): string {
@@ -32,12 +35,15 @@ function groupName(item: CountFormItem): string {
 /** The one count layout (starting stock, opening, closing): a compact row per item — name, a number
  * with – / + and the item's unit — grouped by stock category, with a search box and a "show only not
  * counted" toggle. Blank rows are skipped. A pack toggle on the row switches packs / units. */
-export function CompactCount({ items, lines, onChange }: Props) {
+export function CompactCount({ items, lines, onChange, onClearAll }: Props) {
   const twoColumns = useMinWidth(TWO_COLUMNS_FROM);
   const [query, setQuery] = useState('');
   // Rows counted when the toggle was switched on stay out of the list; a row you are typing in does
   // not vanish under your fingers.
   const [hideCounted, setHideCounted] = useState<Set<number> | null>(null);
+  // "Show only changed" works the same way: the rows changed when it was switched on.
+  const [onlyChanged, setOnlyChanged] = useState<Set<number> | null>(null);
+  const prefilled = items.some((item) => item.prefill_qty != null);
 
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -45,6 +51,7 @@ export function CompactCount({ items, lines, onChange }: Props) {
     for (const item of items) {
       if (needle && !item.name.toLowerCase().includes(needle)) continue;
       if (hideCounted?.has(item.id)) continue;
+      if (onlyChanged && !onlyChanged.has(item.id)) continue;
       const key = groupName(item);
       map.set(key, [...(map.get(key) ?? []), item]);
     }
@@ -53,7 +60,7 @@ export function CompactCount({ items, lines, onChange }: Props) {
       if (b === s.ungrouped) return -1;
       return a.localeCompare(b);
     });
-  }, [items, query, hideCounted]);
+  }, [items, query, hideCounted, onlyChanged]);
 
   function toggleOnlyNotCounted() {
     if (hideCounted) {
@@ -62,6 +69,16 @@ export function CompactCount({ items, lines, onChange }: Props) {
     }
     setHideCounted(
       new Set(items.filter((i) => (lines[i.id]?.countedQty ?? '').trim() !== '').map((i) => i.id)),
+    );
+  }
+
+  function toggleOnlyChanged() {
+    if (onlyChanged) {
+      setOnlyChanged(null);
+      return;
+    }
+    setOnlyChanged(
+      new Set(items.filter((i) => isChanged(i, lines[i.id]?.countedQty ?? '')).map((i) => i.id)),
     );
   }
 
@@ -87,6 +104,24 @@ export function CompactCount({ items, lines, onChange }: Props) {
           </View>
           <Small style={styles.toggleText}>{s.onlyNotCounted}</Small>
         </Pressable>
+        {prefilled ? (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: onlyChanged !== null }}
+            onPress={toggleOnlyChanged}
+            style={styles.toggle}
+          >
+            <View style={[styles.box, onlyChanged ? styles.boxOn : null]}>
+              {onlyChanged ? <Icon name="success" size={14} colour={colours.card} /> : null}
+            </View>
+            <Small style={styles.toggleText}>{s.onlyChanged}</Small>
+          </Pressable>
+        ) : null}
+        {prefilled && onClearAll ? (
+          <Pressable accessibilityRole="button" onPress={onClearAll} style={styles.toggle}>
+            <Small style={styles.clearAll}>{s.clearAll}</Small>
+          </Pressable>
+        ) : null}
       </View>
 
       {groups.length === 0 ? <Small style={styles.muted}>{s.nothingToShow}</Small> : null}
@@ -141,6 +176,11 @@ function CountRow({
         <Small style={styles.name}>{item.name}</Small>
         {item.last_qty ? (
           <Small style={styles.muted}>{s.lastCount(lastText(item.last_qty, item.unit))}</Small>
+        ) : null}
+        {prefillNote(item, { wastage: s.prefillWastage, bought: s.prefillBought }) ? (
+          <Small style={styles.note}>
+            {prefillNote(item, { wastage: s.prefillWastage, bought: s.prefillBought })}
+          </Small>
         ) : null}
         {packName ? (
           <View style={styles.packToggle}>
@@ -222,6 +262,8 @@ const styles = StyleSheet.create({
   boxOn: { backgroundColor: colours.primary },
   toggleText: { fontFamily: fonts.bodyExtraBold },
   muted: { color: colours.muted },
+  note: { color: colours.warning },
+  clearAll: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   group: { gap: spacing.sm },
   groupTitle: {
     color: colours.muted,

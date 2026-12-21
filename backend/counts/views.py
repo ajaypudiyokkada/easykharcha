@@ -24,6 +24,7 @@ from wastage.models import WastageEntry
 from .business_day import business_date_for
 from .gap import lines_with_gap
 from .models import CountLine, CountLineState, CountType, StockCount
+from .prefill import opening_prefill
 from .serializers import CountCreateSerializer, StockCountSerializer
 from .service import clean_idempotency_key, create_count
 from .today_status import status_for
@@ -103,7 +104,25 @@ class CountFormView(APIView):
                 wanted[line["stock_item_id"]]["last_qty"] = format(
                     line["counted_qty"].normalize(), "f"
                 )
-        return Response({"items": items})
+
+        # An opening count starts from the last closing count (owner/manager only: a staff count stays
+        # blind). The closing count itself is never prefilled.
+        prefill_info = None
+        if sees_last and count_type == CountType.OPENING and items:
+            prefill = opening_prefill(business, [item["id"] for item in items])
+            if prefill is not None:
+                for item in items:
+                    quantity, waste, buy = prefill.rows[item["id"]]
+                    item["prefill_qty"] = format(quantity.normalize(), "f")
+                    item["prefill_wastage"] = format(waste.normalize(), "f") if waste else None
+                    item["prefill_bought"] = format(buy.normalize(), "f") if buy else None
+                closing = prefill.closing
+                prefill_info = {
+                    "closing_id": closing.id,
+                    "submitted_at": closing.submitted_at.isoformat(),
+                    "counted_by_name": closing.counted_by.name if closing.counted_by else "",
+                }
+        return Response({"items": items, "prefill": prefill_info})
 
 
 class CountListCreateView(APIView):

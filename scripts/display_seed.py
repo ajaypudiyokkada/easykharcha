@@ -125,6 +125,26 @@ if _state != "starting":
     )
     for item in stock[:6]:
         CountLine.objects.create(count=count, stock_item=item, counted_qty=Decimal("5"), state=CountLineState.COUNTED)
+if _state == "opening":
+    # Late deadlines, so today's opening count is still the next thing to do at any hour of the day.
+    # (and a time zone eleven hours behind UTC, so "now" is early in the business day whenever this runs)
+    business.timezone = "Pacific/Pago_Pago"
+    business.save(update_fields=["timezone"])
+    _settings = business.settings
+    _settings.count_deadline_hour = 23
+    _settings.closing_count_hour = 23
+    _settings.save(update_fields=["count_deadline_hour", "closing_count_hour"])
+    # Yesterday's closing count (3 hours ago): today's opening count starts from it, minus the wastage
+    # and plus the purchases recorded since.
+    _closing = StockCount.objects.create(
+        business=business, count_type=CountType.CLOSING,
+        business_date=timezone.localdate() - _td(days=1), counted_by=owner, deadline_at=now,
+    )
+    StockCount.objects.filter(id=_closing.id).update(submitted_at=now - _td(hours=3))
+    for item in stock[:8]:
+        CountLine.objects.create(
+            count=_closing, stock_item=item, counted_qty=Decimal("5"), state=CountLineState.COUNTED
+        )
 for i, item in enumerate(stock[:3]):
     WastageEntry.objects.create(
         business=business, stock_item=item, quantity=Decimal("2"), reason="spoiled",

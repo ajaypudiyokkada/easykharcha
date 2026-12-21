@@ -311,7 +311,8 @@ export default function NewOrder() {
     existingOrderId !== null && openOrder
       ? openOrder.label || s.defaultLabel
       : tableMode
-        ? (selectedTable?.name ?? s.defaultLabel)
+        ? // Dine-in with "No table" is still a dine-in order: never "Counter".
+          (selectedTable?.name ?? s.types.dine_in)
         : label.trim() || (orderType === 'dine_in' ? s.types.dine_in : s.defaultLabel);
   // How this order starts: billing and adding items follow the open order; otherwise the business's
   // setting (a person who cannot take payment can only open orders).

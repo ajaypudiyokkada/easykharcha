@@ -27,6 +27,7 @@ from .config import (
 from .exceptions import CountExists, CountValidationError, NeedsConfirmation, OpeningRequired
 from .gap import ZERO
 from .models import CountLine, CountLineState, CountSource, CountType, StockCount
+from .prefill import matches_prefill, opening_prefill
 from .serializers import CountLineRowSerializer
 from .today_status import deadline_at_for, opening_missed
 
@@ -201,10 +202,17 @@ def create_count(
     if row_errors:
         raise CountValidationError(row_errors)
 
+    # An opening count starts from the last closing count: a line still at that value is not "unusual".
+    prefill = (
+        opening_prefill(business, [d["stock_item"].id for d in cleaned])
+        if count_type == CountType.OPENING
+        else None
+    )
     needs_confirmation_ids = [
         data["stock_item"].id
         for data in cleaned
         if data["stock_item"].id not in confirm_ids
+        and not matches_prefill(prefill, data["stock_item"].id, data.get("counted_qty"))
         and is_unusual(business, data["stock_item"], data.get("counted_qty"), now)
     ]
     if needs_confirmation_ids:

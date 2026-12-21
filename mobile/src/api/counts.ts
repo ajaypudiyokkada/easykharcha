@@ -16,7 +16,21 @@ export type CountFormItem = {
   group?: string;
   /** The last counted quantity in the stock unit; only sent to people who can review counts. */
   last_qty?: string | null;
+  /** Opening counts, for people who can review counts: what to start from (the last closing count,
+   * minus wastage, plus purchases since), in the stock unit, and the two parts that moved it. */
+  prefill_qty?: string;
+  prefill_wastage?: string | null;
+  prefill_bought?: string | null;
 };
+
+/** Where an opening count's starting values came from. */
+export type CountPrefill = {
+  closing_id: number;
+  submitted_at: string;
+  counted_by_name: string;
+};
+
+export type CountForm = { items: CountFormItem[]; prefill: CountPrefill | null };
 
 export type StockCount = {
   id: number;

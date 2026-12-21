@@ -47,6 +47,8 @@ type Props = {
   showUnitInLabel?: boolean;
   /** Under the field, "2 crates = 48 cans" while a pack is the entry unit. */
   showConversion?: boolean;
+  /** Words the conversion as "0.005 pack (≈5 g)" — a small amount in a pack, not an exact swap. */
+  approximateConversion?: boolean;
 };
 
 /**
@@ -67,6 +69,7 @@ export function QuantityInput({
   missingPackSizeHint,
   showUnitInLabel,
   showConversion,
+  approximateConversion,
 }: Props) {
   const allUnits = Object.keys(entryUnitsFor(stockItem)).sort();
   // An item with a named pack offers that pack ("crates") and its own unit ("cans") only.
@@ -91,7 +94,9 @@ export function QuantityInput({
         const base = convertEntryQuantity(typed, selected, stockItem);
         const from = `${formatIndianNumber(typed)} ${unitFor(selected, typed)}`;
         const to = `${formatIndianNumber(base)} ${unitFor(stockItem.unit, base)}`;
-        conversion = strings.purchase.conversion(from, to);
+        conversion = approximateConversion
+          ? strings.purchase.conversionApprox(from, to)
+          : strings.purchase.conversion(from, to);
       } catch {
         conversion = null;
       }

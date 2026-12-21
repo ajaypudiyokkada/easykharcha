@@ -3,7 +3,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { ApiError } from '../src/api/client';
-import type { CountFormItem, CountsTodayStatus, CountType } from '../src/api/counts';
+import type {
+  CountForm,
+  CountFormItem,
+  CountPrefill,
+  CountsTodayStatus,
+  CountType,
+} from '../src/api/counts';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
 import { CompactCount, type CompactLine } from '../src/count/CompactCount';
@@ -11,11 +17,15 @@ import { EntryCard } from '../src/countImport/EntryCard';
 import { defaultEntryUnit } from '../src/forms/QuantityInput';
 import { finishOnboardingAfterStartingStock } from '../src/screens/finishOnboarding';
 import { countDraftStorage, type CountDraftLine } from '../src/screens/countDraftStorage';
+import { cancelRound, confirmCurrent, startRound } from '../src/count/guard';
+import { prefillText } from '../src/count/prefill';
 import { formatDateTime } from '../src/format';
+import { unitFor } from '../src/units';
 import { strings } from '../src/strings';
 import { colours, fonts, radii, spacing } from '../src/theme/tokens';
 import {
   AppShell,
+  Banner,
   Body,
   Button,
   ConfirmDialog,
@@ -56,11 +66,14 @@ export default function Count() {
   const [locked, setLocked] = useState(false);
   const [today, setToday] = useState<CountsTodayStatus | null>(null);
   const [items, setItems] = useState<CountFormItem[]>([]);
+  // An opening count started from the last closing count: where those numbers came from.
+  const [prefillInfo, setPrefillInfo] = useState<CountPrefill | null>(null);
   const [lines, setLines] = useState<Record<number, LineState>>({});
   // Every item the server flagged as unusual, asked about one after the other; the answers are kept
   // in confirmIds and all sent together.
   const [guardQueue, setGuardQueue] = useState<number[]>([]);
   const [guardTotal, setGuardTotal] = useState(0);
+  const [prefillClosingId, setPrefillClosingId] = useState<number | null>(null);
   const [confirmIds, setConfirmIds] = useState<Set<number>>(new Set());
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -99,28 +112,48 @@ export default function Count() {
         return;
       }
       setCountType(nextType);
-      const form = await authedFetch<{ items: CountFormItem[] }>(
+      const form = await authedFetch<CountForm>(
         `/businesses/${business.id}/counts/form/?type=${nextType}`,
       );
       setItems(form.items);
+      setPrefillInfo(form.prefill ?? null);
 
-      const draft = await countDraftStorage.load(business.id, nextType);
+      const loaded = await countDraftStorage.load(business.id, nextType);
+      // A draft made from an older closing count is stale: today's prefill replaces it.
+      const draft =
+        loaded && (loaded.prefillClosingId ?? null) === (form.prefill?.closing_id ?? null)
+          ? loaded
+          : null;
+      setPrefillClosingId(form.prefill?.closing_id ?? null);
+      // A draft that has numbers in it is what the person was typing: it wins over the prefill.
+      const draftHasNumbers = Boolean(
+        draft?.lines.some((l: CountDraftLine) => l.state !== 'skipped' && l.countedQty.trim()),
+      );
       const initial: Record<number, LineState> = {};
       for (const item of form.items) {
         const draftLine = draft?.lines.find((l: CountDraftLine) => l.stockItem === item.id);
+        const start = prefillText(item);
         // An older draft's "not sure" or "skipped" rows are just uncounted or counted rows now.
-        initial[item.id] = draftLine
-          ? {
-              countedQty: draftLine.state === 'skipped' ? '' : draftLine.countedQty,
-              entryUnit: draftLine.entryUnit,
-            }
-          : { ...emptyLine(), entryUnit: defaultEntryUnit(item) };
+        initial[item.id] =
+          draftLine && (draftHasNumbers || start === null)
+            ? {
+                countedQty: draftLine.state === 'skipped' ? '' : draftLine.countedQty,
+                entryUnit: draftLine.entryUnit,
+              }
+            : start !== null
+              ? { countedQty: start, entryUnit: defaultEntryUnit(item) }
+              : { ...emptyLine(), entryUnit: defaultEntryUnit(item) };
       }
       setLines(initial);
       // Only worth saying when the restored draft really has a number in it.
+      // ...and a draft that is only the prefilled numbers, untouched, is not "where you left off".
       setResumedDraft(
         Boolean(
-          draft?.lines.some((l: CountDraftLine) => l.state !== 'skipped' && l.countedQty.trim()),
+          draft?.lines.some((l: CountDraftLine) => {
+            if (l.state === 'skipped' || !l.countedQty.trim()) return false;
+            const item = form.items.find((i) => i.id === l.stockItem);
+            return !item || prefillText(item) !== l.countedQty;
+          }),
         ),
       );
       hydrated.current = true;
@@ -149,8 +182,13 @@ export default function Count() {
         entryUnit: line.entryUnit,
       };
     });
-    countDraftStorage.save({ businessId: business.id, countType, lines: draftLines });
-  }, [lines, items, business, countType]);
+    countDraftStorage.save({
+      businessId: business.id,
+      countType,
+      lines: draftLines,
+      prefillClosingId,
+    });
+  }, [lines, items, business, countType, prefillClosingId]);
 
   if (status === 'bootstrapping') {
     return (
@@ -195,6 +233,16 @@ export default function Count() {
       ...current,
       [itemId]: { ...(current[itemId] ?? emptyLine()), ...patch },
     }));
+  }
+
+  // "Clear all": start from blank instead of the last closing count.
+  function clearAll() {
+    setLines((current) =>
+      Object.fromEntries(
+        Object.entries(current).map(([id, line]) => [id, { ...line, countedQty: '' }]),
+      ),
+    );
+    setPrefillInfo(null);
   }
 
   const isFirstCount = Boolean(today?.is_first_count);
@@ -242,9 +290,9 @@ export default function Count() {
       setSaved(true);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'needs_confirmation' && err.itemIds?.length) {
-        const asked = err.itemIds.filter((id) => !confirmSet.has(id));
-        setGuardQueue(asked);
-        setGuardTotal(asked.length);
+        const round = startRound(err.itemIds, confirmSet);
+        setGuardQueue(round.queue);
+        setGuardTotal(round.queue.length);
       } else if (err instanceof ApiError && err.kind === 'offline') {
         setFormError(s.errors.offline);
       } else if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'timeout')) {
@@ -258,14 +306,11 @@ export default function Count() {
   }
 
   function confirmGuard() {
-    if (guardQueue.length === 0) return;
-    const nextConfirmed = new Set(confirmIds);
-    nextConfirmed.add(guardQueue[0]);
-    setConfirmIds(nextConfirmed);
-    const rest = guardQueue.slice(1);
-    setGuardQueue(rest);
+    const step = confirmCurrent({ queue: guardQueue, confirmed: confirmIds });
+    setConfirmIds(step.confirmed);
+    setGuardQueue(step.queue);
     // Ask about the next flagged item; once every one is answered, save with all of them.
-    if (rest.length === 0) void submit(nextConfirmed);
+    if (step.save) void submit(step.confirmed);
   }
 
   if (saved) {
@@ -292,7 +337,11 @@ export default function Count() {
   const guardItem = items.find((item) => item.id === guardQueue[0]);
   const guardLine = guardItem ? lines[guardItem.id] : undefined;
   const guardValue = guardLine?.countedQty ?? '';
-  const guardUnit = guardLine?.entryUnit || guardItem?.unit || '';
+  // "4000 pieces", "1 piece": the unit follows the number.
+  const guardUnit = unitFor(
+    guardLine?.entryUnit || guardItem?.unit || '',
+    parseFloat(guardValue) || 0,
+  );
 
   const showForm = !failed && !loading && !bothDone && !locked;
   // Setup links are for the people who run the setup: a counts-only role just types numbers.
@@ -373,13 +422,26 @@ export default function Count() {
                 ) : null}
               </View>
             </View>
+            {prefillInfo && countType === 'opening' ? (
+              <Banner kind="info">
+                {s.prefillBanner(
+                  formatDateTime(prefillInfo.submitted_at, business?.timezone ?? 'Asia/Kolkata'),
+                  prefillInfo.counted_by_name,
+                )}
+              </Banner>
+            ) : null}
             {resumedDraft ? <Small style={styles.resumedNote}>{s.draftResumed}</Small> : null}
             {countType === 'closing' && today?.closing.missing_opening ? (
               <Small style={styles.resumedNote}>{s.missingOpeningNote}</Small>
             ) : null}
             {formError ? <Small style={styles.errorText}>{formError}</Small> : null}
 
-            <CompactCount items={items} lines={lines} onChange={updateLine} />
+            <CompactCount
+              items={items}
+              lines={lines}
+              onChange={updateLine}
+              onClearAll={prefillInfo ? clearAll : undefined}
+            />
           </>
         )}
       </Screen>
@@ -410,7 +472,17 @@ export default function Count() {
               variant="primary"
               onPress={confirmGuard}
             />
-            <Button label={s.guardFix} variant="link" onPress={() => setGuardQueue([])} />
+            <Button
+              label={s.guardFix}
+              variant="link"
+              onPress={() => {
+                // Back to the form: forget this round's answers, so the next save asks about every
+                // flagged item again.
+                const fresh = cancelRound();
+                setGuardQueue(fresh.queue);
+                setConfirmIds(fresh.confirmed);
+              }}
+            />
           </View>
         </View>
       ) : null}
