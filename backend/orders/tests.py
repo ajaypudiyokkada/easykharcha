@@ -189,8 +189,9 @@ class PrepaidFlowTests(_Base):
 
         self._enable()
         with mock.patch("orders.prepaid.create_token_for_order", side_effect=RuntimeError("boom")):
-            with self.assertRaises(RuntimeError):
-                self.client.post(self.url, self._body(), format="json")
+            failed = self.client.post(self.url, self._body(), format="json")
+        self.assertEqual(failed.status_code, 500)
+        self.assertEqual(failed.json()["error"]["code"], "server_error")
         self.assertEqual(Order.objects.count(), 0)
         self.assertEqual(OrderItem.objects.count(), 0)
         self.assertEqual(Invoice.objects.count(), 0)
