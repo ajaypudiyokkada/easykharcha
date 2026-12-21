@@ -139,6 +139,27 @@ expect("duplicate removed from others", (shakeRecipe.others ?? []).length, 2);
 expect("merge noted", dupDraft.mergedNames, ["Milk"]);
 expect("blank amount found", blankAmountLines(dupDraft), ["Ice"]);
 
+// A prep note and a differing name travel with the recipe line; the note is sent, not put in a name.
+const noteResult = {
+  ...result,
+  best_sellers: [{ key: "shake", dish_id: 5, name: "Chocolate Milkshake", reason: "", preselected: true }],
+  families: [
+    {
+      key: "shakes",
+      name: "Shakes",
+      members: [{ dish_id: 5, name: "Chocolate Milkshake", main_item: "Milk", main_note: "chilled", qty_display: "200 ml" }],
+      bases_used: [],
+      other_ingredients: [{ ...line("Sugar", "10", "g"), note: "fine", written_as: "Cane sugar" }],
+    },
+  ],
+};
+const noteDraft = draftFromResult(noteResult);
+const noteRecipe = buildApplyPayload(noteDraft).recipes[0];
+expect("main note sent", noteRecipe.main.note, "chilled");
+expect("other note sent", noteRecipe.others[0].note, "fine");
+expect("written-as kept for the hint", noteDraft.families[0].otherIngredients[0].writtenAs, "Cane sugar");
+expect("no note, no key", "note" in (dupPayload.recipes[0].main ?? {}), false);
+
 if (failures.length) {
   console.error("check_ek_payload FAILED:\n- " + failures.join("\n- "));
   process.exit(1);

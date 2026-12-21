@@ -259,7 +259,7 @@ class RecipeSuggestionView(APIView):
         if not limits.check_daily_recipe_limit(business.id, len(dish_names)):
             raise AiDailyLimitReached()
 
-        stock_by_norm = stock_items_by_normalised_name(business)
+        stock_by_norm = stock_items_by_normalised_name(business, include_inactive=False)
         suggestions_by_norm = self._cached_suggestions(business, dish_names)
 
         to_call = [name for name in dish_names if normalise(name) not in suggestions_by_norm]

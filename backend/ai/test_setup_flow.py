@@ -301,3 +301,72 @@ class EkApplyDuplicateLineTests(EkApplyDuplicateNameTests):
         self.assertEqual(entry["reason"], "no_amount")
         self.assertEqual(entry["name"], "Latte" if False else self.dish.name)
         self.assertEqual(entry["items"], ["Ice", "Milk"])
+
+
+class EkApplyCleanNamesTests(EkApplyDuplicateNameTests):
+    """Ingredient names are plain, alias names link to what the business already has, and the prep
+    note goes on the recipe line."""
+
+    def test_alias_name_links_to_an_existing_item(self):
+        from stock.models import StockItem, Unit
+
+        flour = StockItem.objects.create(
+            business=self.business,
+            name="Refined Flour",
+            unit=Unit.G,
+            unit_family="weight",
+            created_by=self.owner,
+        )
+        body = self.payload("Maida")
+        body["ingredients"][0]["unit_family"] = "g"
+        res = self.api.post(self.url, body, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["created_items"], 0)
+        self.assertEqual(res.data["matched_existing"][0]["item"], "Refined Flour")
+        self.assertEqual(self.dish.ingredients.get().stock_item_id, flour.id)
+        self.assertEqual(StockItem.objects.filter(business=self.business).count(), 2)
+
+    def test_turned_off_alias_item_is_reused_and_restored(self):
+        from stock.models import StockItem, Unit
+
+        curd = StockItem.objects.create(
+            business=self.business,
+            name="Curd",
+            unit=Unit.G,
+            unit_family="weight",
+            created_by=self.owner,
+            active=False,
+        )
+        res = self.api.post(self.url, self.payload("Yogurt"), format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        curd.refresh_from_db()
+        self.assertTrue(curd.active)
+        self.assertEqual(res.data["created_items"], 0)
+
+    def test_new_item_gets_a_plain_name_and_the_note_goes_on_the_line(self):
+        from stock.models import StockItem
+
+        body = self.payload("Onion, sliced")
+        body["recipes"][0]["main"]["note"] = "sliced"
+        res = self.api.post(self.url, body, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        created = StockItem.objects.get(business=self.business, name="Onion")
+        line = self.dish.ingredients.get()
+        self.assertEqual(line.stock_item_id, created.id)
+        self.assertEqual(line.note, "sliced")
+
+    def test_one_new_name_and_its_alias_make_a_single_item(self):
+        from stock.models import StockItem
+
+        body = self.payload("Refined flour (maida) for paratha/wrap")
+        body["ingredients"].append(
+            {"key": "i2", "name": "All-purpose flour", "create": True, "unit_family": "g"}
+        )
+        body["recipes"][0]["others"] = [{"ingredient_key": "i2", "qty": "50"}]
+        res = self.api.post(self.url, body, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertTrue(StockItem.objects.filter(business=self.business, name="Maida").exists())
+        self.assertEqual(
+            StockItem.objects.filter(business=self.business, name__icontains="flour").count(), 0
+        )
+        self.assertEqual(self.dish.ingredients.count(), 1)

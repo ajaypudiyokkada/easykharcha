@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from stock.units import display_quantity
 
+from .ingredient_names import display_name, match_key, split_note
 from .matching import normalise, unit_family
 from .models import EkSetupRun
 
@@ -65,6 +66,25 @@ def build_owner_result(raw: dict, dish_id_by_norm: dict[str, int], business=None
             ).values_list("id", "unit", "low_stock_category")
         }
 
+    # Every line name is shown as the stock item it is linked to (and written plainly): the prep note
+    # ("sliced") moves to `note`, and `written_as` carries the name EK used when it differs from the
+    # linked item's own name, so the owner can see "Maida (you call it Refined Flour)".
+    name_by_key: dict[str, str] = {}
+    for entry in raw["ingredients"]["matched"]:
+        name_by_key[match_key(entry["stock_item_name"])] = entry["stock_item_name"]
+    for entry in raw["ingredients"]["new"]:
+        name_by_key.setdefault(match_key(entry["name"]), entry["name"])
+
+    def _resolve_line(raw_name: str) -> dict:
+        plain, note = split_note(raw_name)
+        written = display_name(raw_name)
+        linked = name_by_key.get(match_key(plain), written)
+        return {
+            "name": linked,
+            "note": note,
+            "written_as": written if normalise(written) != normalise(linked) else "",
+        }
+
     best_sellers = [
         {
             "key": _slugify(pick["name"], used_keys),
@@ -83,7 +103,7 @@ def build_owner_result(raw: dict, dish_id_by_norm: dict[str, int], business=None
                 "name": base["name"],
                 "kind": base.get("type", ""),
                 "per_1000_formula": [
-                    {"name": ing["name"], **_display(ing["qty"], ing["unit"])}
+                    {**_resolve_line(ing["name"]), **_display(ing["qty"], ing["unit"])}
                     for ing in base["batch_ingredients"]
                 ],
                 "dishes": [
@@ -111,15 +131,18 @@ def build_owner_result(raw: dict, dish_id_by_norm: dict[str, int], business=None
             if member["main_item_name"] and member["qty"]:
                 d = _display(member["qty"], member["main_item_unit"])
                 qty_display = f"{d['display_qty']} {d['display_unit']}"
+            main_line = _resolve_line(member["main_item_name"]) if member["main_item_name"] else {}
             members.append(
                 {
                     **_dish_ref(member["dish_name"], dish_id_by_norm),
-                    "main_item": member["main_item_name"],
+                    "main_item": main_line.get("name", ""),
+                    "main_note": main_line.get("note", ""),
+                    "main_written_as": main_line.get("written_as", ""),
                     "qty_display": qty_display,
                 }
             )
         other_ingredients = [
-            {"name": ing["name"], **_display(ing["amount"], ing["unit"])}
+            {**_resolve_line(ing["name"]), **_display(ing["amount"], ing["unit"])}
             for ing in (family["ingredients"] + family["minor_ingredients"])
         ]
         families.append(

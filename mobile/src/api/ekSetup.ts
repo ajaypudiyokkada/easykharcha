@@ -18,6 +18,10 @@ export type EkBestSeller = EkDishRef & {
 
 export type EkDisplayQty = {
   name: string;
+  /** Prep note moved out of the ingredient name ("sliced"). */
+  note?: string;
+  /** What EK called it when that differs from the stock item it is linked to. */
+  written_as?: string;
   display_qty: string;
   display_unit: string;
 };
@@ -36,6 +40,8 @@ export type EkBase = {
 
 export type EkFamilyMember = EkDishRef & {
   main_item: string;
+  main_note?: string;
+  main_written_as?: string;
   qty_display: string;
 };
 
