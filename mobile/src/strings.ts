@@ -400,6 +400,7 @@ export const strings = {
     lineItemPlaceholder: 'Choose an item',
     lineQuantityLabel: 'Quantity',
     conversion: (from: string, to: string) => `${from} = ${to}`,
+    conversionApprox: (from: string, to: string) => `${from} (≈${to})`,
     lineUnitPriceLabel: 'Price per',
     lineTotalLabel: 'Line total',
     missingPackSizeHint:
@@ -501,8 +502,8 @@ export const strings = {
     closingDue: (time: string) => `Closing count due by ${time}`,
     openingDone: 'Opening count done',
     closingDone: 'Closing count done',
-    openingMissed: (time: string) => `Opening count missed (was due ${time})`,
     // The closing count can still be done after its time: it is late, not missed.
+    openingLate: 'Opening count is late',
     closingLate: 'Closing count is late',
     openingNotDoneYet: 'Opening count not done yet',
     closingLocked: 'Closing unlocks once the opening count is done, or its deadline passes.',
@@ -542,6 +543,12 @@ export const strings = {
     nothingToShow: 'No items to show.',
     ungrouped: 'Ungrouped',
     lastCount: (text: string) => `last: ${text}`,
+    prefillBanner: (when: string, who: string) =>
+      `Filled from last closing count (${when}${who ? `, ${who}` : ''}), minus wastage and plus purchases since then. Change anything that's different.`,
+    prefillWastage: 'wastage',
+    prefillBought: 'bought',
+    clearAll: 'Clear all',
+    onlyChanged: 'Show only changed',
     setPackSizes: 'Set pack sizes',
     importLink: 'Import a count sheet',
     guardTitle: 'That looks very different from usual.',

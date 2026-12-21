@@ -15,6 +15,8 @@ export type CountDraft = {
   businessId: number;
   countType: CountType;
   lines: CountDraftLine[];
+  /** The closing count an opening count was started from: a newer closing count makes the draft stale. */
+  prefillClosingId?: number | null;
 };
 
 function keyFor(businessId: number, countType: CountType): string {

@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "check": "npm run check:backend && npm run check:mobile && npm run check:sector-copy && npm run check:units-parity && npm run check:invoice-parity && npm run check:contact-parity && npm run check:gst-parity && npm run check:gst-math && npm run check:bill-text && npm run check:greeting && npm run check:tap-search && npm run check:payment-lines && npm run check:format && npm run check:ek-payload && npm run check:count-units && npm run check:unit-picker && npm run check:count-status && npm run check:order-layout && npm run check:sw",
+    "check": "npm run check:backend && npm run check:mobile && npm run check:sector-copy && npm run check:units-parity && npm run check:invoice-parity && npm run check:contact-parity && npm run check:gst-parity && npm run check:gst-math && npm run check:bill-text && npm run check:greeting && npm run check:tap-search && npm run check:payment-lines && npm run check:format && npm run check:ek-payload && npm run check:count-units && npm run check:count-guard && npm run check:unit-picker && npm run check:count-status && npm run check:order-layout && npm run check:sw",
     "check:backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check_backend.ps1",
     "test:postgres": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test_backend_postgres.ps1",
     "check:mobile": "npm --prefix mobile run check",
@@ -20,6 +20,7 @@
     "check:format": "node scripts/check_format.mjs",
     "check:ek-payload": "node scripts/check_ek_payload.mjs",
     "check:count-units": "node scripts/check_count_units.mjs",
+    "check:count-guard": "node scripts/check_count_guard.mjs",
     "check:unit-picker": "node scripts/check_unit_picker.mjs",
     "check:count-status": "node scripts/check_count_status.mjs",
     "check:order-layout": "node scripts/check_order_layout.mjs",
