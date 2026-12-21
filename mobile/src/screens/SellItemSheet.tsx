@@ -167,7 +167,8 @@ export function SellItemSheet({
   async function handleSave() {
     setFormError(null);
     setShortCodeError(undefined);
-    const others = existingItems.filter((item) => item.id !== editingItem?.id);
+    // Only dishes on sale own a name: a turned-off one does not block it (the server agrees).
+    const others = existingItems.filter((item) => item.active && item.id !== editingItem?.id);
     const isBought = kind === 'bought';
     // A dish can be saved with no ingredients now; it shows "Recipe needed" until it has some.
     const nextErrors = isBought

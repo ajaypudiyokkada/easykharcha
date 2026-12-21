@@ -19,6 +19,7 @@ from counts.models import CountLine, CountLineState
 from purchases.models import Purchase, PurchaseLine
 from purchases.serializers import PurchaseSerializer
 
+from .dish_delete import delete_dish, delete_unused_inactive, with_in_use
 from .exceptions import (
     BaseInUse,
     BulkValidationError,
@@ -490,7 +491,7 @@ def check_short_code_free(business, code: str, exclude_id: int | None = None) ->
     """A short code is unique within the business (blank is always fine)."""
     if not code:
         return
-    clash = business.sell_items.filter(short_code=code)
+    clash = business.sell_items.filter(short_code=code, active=True)
     if exclude_id is not None:
         clash = clash.exclude(id=exclude_id)
     other = clash.first()
@@ -578,6 +579,8 @@ class SellItemListView(APIView):
             if include_inactive
             else business.sell_items.filter(active=True)
         )
+        if include_inactive:
+            items = with_in_use(items)  # lets the screen offer Delete on dishes never sold
         return Response(SellItemSerializer(_with_ingredients(items), many=True).data)
 
     def post(self, request, business_id):
@@ -591,7 +594,7 @@ class SellItemListView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        if business.sell_items.filter(name__iexact=data["name"]).exists():
+        if business.sell_items.filter(name__iexact=data["name"], active=True).exists():
             raise ValidationError({"name": "An item with this name already exists."})
         check_short_code_free(business, data["short_code"])
         check_recipe_room(business)  # Pricing step 1: a new recipe needs room under the plan
@@ -657,8 +660,10 @@ class SellItemBulkCreateView(APIView):
         # it already created last time.
         skip_existing = bool(request.data.get("skip_existing"))
 
+        # A turned-off dish does not own its name any more.
         existing_names = {
-            name.lower() for name in business.sell_items.values_list("name", flat=True)
+            name.lower()
+            for name in business.sell_items.filter(active=True).values_list("name", flat=True)
         }
         seen_groups = _group_resolver(business.sell_items)
         seen_in_call: set[str] = set()
@@ -714,13 +719,29 @@ class SellItemDetailView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        if "name" in data:
-            clash = business.sell_items.exclude(id=item.id).filter(name__iexact=data["name"])
+        # Names and short codes are owned by ACTIVE dishes only. This dish takes part when it is (or is
+        # being turned) active; a turned-off dish can be renamed freely.
+        will_be_active = data.get("active", item.active)
+        name_after = data.get("name", item.name)
+        if will_be_active and ("name" in data or data.get("active") is True):
+            clash = business.sell_items.exclude(id=item.id).filter(
+                name__iexact=name_after, active=True
+            )
             if clash.exists():
-                raise ValidationError({"name": "An item with this name already exists."})
+                raise ValidationError(
+                    {
+                        "name": (
+                            "An item with this name already exists."
+                            if item.active
+                            else "An active dish already has this name. Rename or delete one of them."
+                        )
+                    }
+                )
 
-        if "short_code" in data:
-            check_short_code_free(business, data["short_code"], exclude_id=item.id)
+        if will_be_active and ("short_code" in data or data.get("active") is True):
+            check_short_code_free(
+                business, data.get("short_code", item.short_code), exclude_id=item.id
+            )
 
         if data.get("group"):
             data["group"] = _canonical_group(
@@ -798,6 +819,41 @@ class SellItemDetailView(APIView):
         )
         item = _with_ingredients(business.sell_items).get(id=item.id)
         return Response(SellItemSerializer(item).data)
+
+    def delete(self, request, business_id, item_id):
+        """Delete a dish that has never been sold (Owner/Manager). 409 when it has sales."""
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "sellitems.manage")
+        get_object_or_404(business.sell_items, id=item_id)
+        dish = delete_dish(business, item_id)
+        log_action(
+            user=request.user,
+            action="sell_item.delete",
+            business=business,
+            item_id=item_id,
+            name=dish.name,
+        )
+        return Response(status=204)
+
+
+class SellItemDeleteUnusedView(APIView):
+    """Delete every turned-off dish that has never been sold, in one go."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, business_id):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "sellitems.manage")
+        gone = delete_unused_inactive(business)
+        if gone:
+            log_action(
+                user=request.user,
+                action="sell_item.delete_unused",
+                business=business,
+                count=len(gone),
+                names=[name for _id, name in gone][:50],
+            )
+        return Response({"deleted": len(gone)})
 
 
 class LowStockListView(APIView):

@@ -64,6 +64,11 @@ for i, (name, group, price) in enumerate(
             business=business, name=name, selling_price=Decimal(price), group=group, created_by=owner
         )
     )
+# Turned-off dishes, never sold: What you sell shows Delete on each and "Delete all unused" on top.
+for name, price in [("Buffalo Wings 6 Wings", "320"), ("Old special thali", "250"), ("Retired roll", "90")]:
+    SellItem.objects.create(
+        business=business, name=name, selling_price=Decimal(price), active=False, created_by=owner
+    )
 butter, garlic, roti, tikka = dishes[0], dishes[1], dishes[2], dishes[3]
 
 # Stock: 14 items, bought recently, one counted.
@@ -239,7 +244,7 @@ print("SCANS", _scan.id, _scan2.id, _scan3.id)
 # Guest tabs: the switch on, one guest with two bills on an open tab.
 row.guest_tabs_enabled = True
 row.save(update_fields=["guest_tabs_enabled"])
-_dish = SellItem.objects.filter(business=business).first()
+_dish = SellItem.objects.filter(business=business, active=True).first()
 _tab_id = 0
 _guest = {"guest": {"name": "Asha Verma", "mobile": "9876543210", "room_ref": "Room 104"}}
 for _n in range(2):

@@ -2,6 +2,7 @@ import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import { ApiError } from '../../src/api/client';
 import type { Base } from '../../src/api/bases';
 import type { SellItem, StockItem } from '../../src/api/stock';
 import { useAuth } from '../../src/auth/AuthContext';
@@ -18,6 +19,7 @@ import {
   AppShell,
   Body,
   Button,
+  ConfirmDialog,
   EmptyState,
   GroupedList,
   Heading,
@@ -48,9 +50,16 @@ export default function SellItemsSettings() {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
-  const [needsIngredientsOnly, setNeedsIngredientsOnly] = useState(
-    params.filter === 'needs_ingredients',
+  // "Recipe needed" (no ingredients yet) or "Recipes to check" (an EK estimate awaiting review).
+  const [recipeFilter, setRecipeFilter] = useState<'none' | 'unconfirmed' | null>(
+    params.filter === 'needs_ingredients'
+      ? 'none'
+      : params.filter === 'check_recipes'
+        ? 'unconfirmed'
+        : null,
   );
+  const [deleting, setDeleting] = useState<SellItem | 'all' | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [sheetVisible, setSheetVisible] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<SellItem | null>(null);
@@ -117,11 +126,39 @@ export default function SellItemsSettings() {
   const matchingSearch = all.filter((item) =>
     item.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
-  const filtered = needsIngredientsOnly
-    ? matchingSearch.filter((item) => item.recipe_status !== 'confirmed')
+  // A recipe filter only ever looks at dishes that are on sale (active).
+  const filtered = recipeFilter
+    ? matchingSearch.filter((item) => item.active && item.recipe_status === recipeFilter)
     : matchingSearch;
   const activeItems = groupItems(filtered.filter((item) => item.active));
   const inactiveItems = filtered.filter((item) => !item.active);
+  const unusedInactive = inactiveItems.filter((item) => item.can_delete === true);
+
+  async function confirmDeletion() {
+    if (!business || !deleting) return;
+    setDeleteBusy(true);
+    try {
+      if (deleting === 'all') {
+        const result = await authedFetch<{ deleted: number }>(
+          `/businesses/${business.id}/sell-items/delete-unused/`,
+          { method: 'POST' },
+        );
+        setToast(ss.deletedManyToast(result.deleted));
+      } else {
+        await authedFetch(`/businesses/${business.id}/sell-items/${deleting.id}/`, {
+          method: 'DELETE',
+        });
+        setToast(ss.deletedToast);
+      }
+    } catch (err) {
+      // A dish that turned out to have sales says so in the server's own words.
+      setToast(err instanceof ApiError && err.status === 409 ? err.message : ss.deleteFailed);
+    } finally {
+      setDeleteBusy(false);
+      setDeleting(null);
+      load();
+    }
+  }
 
   return (
     <AppShell active="settings">
@@ -161,13 +198,15 @@ export default function SellItemsSettings() {
           placeholder={ss.searchPlaceholder}
         />
 
-        {needsIngredientsOnly ? (
+        {recipeFilter ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => setNeedsIngredientsOnly(false)}
+            onPress={() => setRecipeFilter(null)}
             style={styles.filterChip}
           >
-            <Small style={styles.filterChipText}>{ss.needsIngredientsFilter}</Small>
+            <Small style={styles.filterChipText}>
+              {recipeFilter === 'none' ? ss.needsIngredientsFilter : ss.checkRecipesFilter}
+            </Small>
             <Small style={styles.filterChipClear}>{ss.clearFilter}</Small>
           </Pressable>
         ) : null}
@@ -209,6 +248,13 @@ export default function SellItemsSettings() {
             {inactiveItems.length > 0 ? (
               <View style={styles.section}>
                 <Small style={styles.sectionLabel}>{ss.inactiveSection}</Small>
+                {unusedInactive.length > 0 ? (
+                  <Button
+                    label={ss.deleteUnused(unusedInactive.length)}
+                    variant="danger"
+                    onPress={() => setDeleting('all')}
+                  />
+                ) : null}
                 <View style={styles.list}>
                   {inactiveItems.map((item) => (
                     <SellRow
@@ -218,6 +264,7 @@ export default function SellItemsSettings() {
                         setEditingItem(item);
                         setSheetVisible(true);
                       }}
+                      onDelete={item.can_delete === false ? undefined : () => setDeleting(item)}
                     />
                   ))}
                 </View>
@@ -254,33 +301,62 @@ export default function SellItemsSettings() {
           load();
         }}
       />
+      <ConfirmDialog
+        visible={deleting !== null}
+        title={
+          deleting === 'all'
+            ? ss.deleteUnusedTitle(unusedInactive.length)
+            : ss.deleteTitle(deleting?.name ?? '')
+        }
+        body={deleting === 'all' ? ss.deleteUnusedBody : ss.deleteBody}
+        confirmLabel={ss.deleteConfirm}
+        cancelLabel={ss.deleteCancel}
+        confirmLoading={deleteBusy}
+        onConfirm={() => void confirmDeletion()}
+        onCancel={() => setDeleting(null)}
+      />
       <Toast message={toast} onHide={() => setToast(null)} />
     </AppShell>
   );
 }
 
-function SellRow({ item, onPress }: { item: SellItem; onPress: () => void }) {
+function SellRow({
+  item,
+  onPress,
+  onDelete,
+}: {
+  item: SellItem;
+  onPress: () => void;
+  onDelete?: () => void;
+}) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={item.name}
-      onPress={onPress}
-      style={[styles.row, !item.active ? styles.rowInactive : null]}
-    >
-      <View style={styles.rowMain}>
-        <View style={styles.rowTitleLine}>
-          <Body style={styles.rowName}>{item.name}</Body>
-          {item.recipe_status === 'none' ? <Badge label={ss.needsIngredientsBadge} /> : null}
-          {item.recipe_status === 'unconfirmed' ? (
-            <Badge label={ss.estimateConfirmBadge} warning />
-          ) : null}
+    <View style={[styles.row, styles.rowLine]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={item.name}
+        onPress={onPress}
+        style={[styles.rowPress, !item.active ? styles.rowInactive : null]}
+      >
+        <View style={styles.rowMain}>
+          <View style={styles.rowTitleLine}>
+            <Body style={styles.rowName}>{item.name}</Body>
+            {item.recipe_status === 'none' ? <Badge label={ss.needsIngredientsBadge} /> : null}
+            {item.recipe_status === 'unconfirmed' ? (
+              <Badge label={ss.estimateConfirmBadge} warning />
+            ) : null}
+          </View>
+          <Small style={styles.rowMeta}>
+            {formatRupees(item.selling_price)}
+            {item.portion_label ? ` · ${item.portion_label}` : ''}
+          </Small>
         </View>
-        <Small style={styles.rowMeta}>
-          {formatRupees(item.selling_price)}
-          {item.portion_label ? ` · ${item.portion_label}` : ''}
-        </Small>
-      </View>
-    </Pressable>
+      </Pressable>
+      {onDelete ? (
+        <View style={styles.rowAction}>
+          <Button label={ss.deleteButton} variant="danger" compact onPress={onDelete} />
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -341,11 +417,26 @@ const styles = StyleSheet.create({
   rowInactive: {
     opacity: 0.6,
   },
+  rowLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  rowPress: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  rowAction: {
+    width: 96,
+  },
   rowMain: {
     gap: 2,
   },
   rowTitleLine: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.sm,
   },

@@ -546,6 +546,12 @@ class SellItemBaseSerializer(serializers.ModelSerializer):
 class SellItemSerializer(serializers.ModelSerializer):
     ingredients = SellItemIngredientSerializer(many=True, read_only=True)
     bases = SellItemBaseSerializer(many=True, read_only=True)
+    can_delete = serializers.SerializerMethodField()
+
+    def get_can_delete(self, obj):
+        """True when never sold (so it can be deleted); None where the list did not look it up."""
+        in_use = getattr(obj, "in_use", None)
+        return None if in_use is None else not in_use
 
     class Meta:
         model = SellItem
@@ -562,6 +568,7 @@ class SellItemSerializer(serializers.ModelSerializer):
             "short_code",
             "food_type",
             "active",
+            "can_delete",
             "created_at",
         )
 

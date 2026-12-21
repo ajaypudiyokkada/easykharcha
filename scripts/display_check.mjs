@@ -239,6 +239,13 @@ async function main() {
       { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
       { name: 'purchase-sheet', path: '/stock', clicks: ['Record purchase'] },
       { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
+      // Turned-off dishes that were never sold: Delete on each row, Delete all unused on top, confirm.
+      { name: 'sell-inactive-list', path: '/settings/sell', clicks: ['=Search items|thali'] },
+      {
+        name: 'sell-inactive-delete-confirm',
+        path: '/settings/sell',
+        clicks: ['=Search items|thali', 'Delete all unused inactive dishes (1)'],
+      },
       { name: 'add-to-tab-sheet', path: `/orders/new?orderId=${orderId}&settle=1`, clicks: ['Add to tab'] },
       { name: 'tab-pay-part-sheet', path: `/tabs/${tabId}`, clicks: ['Pay part'] },
       { name: 'tab-settle-sheet', path: `/tabs/${tabId}`, clicks: ['Settle full'] },

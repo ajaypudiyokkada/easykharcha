@@ -93,3 +93,13 @@ class BaseInUse(APIException):
             detail=f"Used by: {names}. Deleting it will remove it from their recipes too — "
             "send confirm_unlink to delete anyway."
         )
+
+
+class SellItemHasSales(APIException):
+    """A dish delete was refused: it has been sold (or is on an order). Turn it off instead."""
+
+    status_code = 409
+    default_code = "SELL_ITEM_HAS_SALES"
+
+    def __init__(self):
+        super().__init__("This dish has sales, so it can only be turned off.")
