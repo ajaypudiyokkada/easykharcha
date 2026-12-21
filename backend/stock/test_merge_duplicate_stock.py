@@ -69,6 +69,37 @@ class MergeDuplicateStockTests(TestCase):
         self.assertEqual(self.other_dish.ingredients.get().stock_item_id, keeper.id)
         self.assertTrue(StockItem.objects.get(id=self.other.id).active)
 
+    def test_apply_leaves_another_business_untouched(self):
+        other = create_business(
+            user=User.objects.create_user(mobile="9100004201", name="P", password="x-Pass-1"),
+            name="Other",
+            business_type="cafe",
+        )
+        pair = [
+            StockItem.objects.create(
+                business=other,
+                name=name,
+                unit=Unit.G,
+                unit_family="weight",
+                created_by=self.owner,
+            )
+            for name in ("Onion", "Onion, sliced")
+        ]
+        theirs = SellItem.objects.create(
+            business=other, name="Soup", selling_price="50", created_by=self.owner
+        )
+        SellItemIngredient.objects.create(sell_item=theirs, stock_item=pair[0], quantity=3)
+        SellItemIngredient.objects.create(sell_item=theirs, stock_item=pair[1], quantity=4)
+        self.run_cmd("--apply")
+        for item in pair:
+            item.refresh_from_db()
+            self.assertTrue(item.active)
+        self.assertEqual([i.name for i in pair], ["Onion", "Onion, sliced"])
+        self.assertEqual(
+            sorted(theirs.ingredients.values_list("stock_item_id", "quantity")),
+            sorted([(pair[0].id, 3), (pair[1].id, 4)]),
+        )
+
     def test_refuses_any_other_business(self):
         with self.assertRaises(CommandError):
             call_command("merge_duplicate_stock", "--business", str(self.business.id + 1))

@@ -370,3 +370,48 @@ class EkApplyCleanNamesTests(EkApplyDuplicateNameTests):
             StockItem.objects.filter(business=self.business, name__icontains="flour").count(), 0
         )
         self.assertEqual(self.dish.ingredients.count(), 1)
+
+
+class EkApplyBusinessIsolationTests(EkApplyDuplicateNameTests):
+    """Matching and restoring never cross from one business to another."""
+
+    def _other_business(self, name="Other"):
+        from accounts.models import User
+        from businesses.creation import create_business
+
+        user = User.objects.create_user(mobile="9100004999", name="P", password="x-Pass-1")
+        return create_business(user=user, name=name, business_type="cafe")
+
+    def test_alias_does_not_link_to_another_businesss_item(self):
+        from stock.models import StockItem, Unit
+
+        other = self._other_business()
+        theirs = StockItem.objects.create(
+            business=other, name="Maida", unit=Unit.G, unit_family="weight", created_by=self.owner
+        )
+        body = self.payload("Refined flour")
+        body["ingredients"][0]["unit_family"] = "g"
+        res = self.api.post(self.url, body, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.data["created_items"], 1)
+        mine = self.dish.ingredients.get().stock_item
+        self.assertEqual(mine.business_id, self.business.id)
+        self.assertNotEqual(mine.id, theirs.id)
+
+    def test_other_businesss_turned_off_item_is_never_restored(self):
+        from stock.models import StockItem, Unit
+
+        other = self._other_business()
+        theirs = StockItem.objects.create(
+            business=other,
+            name="Onion",
+            unit=Unit.G,
+            unit_family="weight",
+            created_by=self.owner,
+            active=False,
+        )
+        res = self.api.post(self.url, self.payload("Onion, sliced"), format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        theirs.refresh_from_db()
+        self.assertFalse(theirs.active)
+        self.assertEqual(self.dish.ingredients.get().stock_item.business_id, self.business.id)
