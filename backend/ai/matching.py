@@ -5,6 +5,8 @@ against this business's own stock items."""
 import difflib
 import re
 
+from .ingredient_names import match_key
+
 _WHITESPACE = re.compile(r"\s+")
 
 FUZZY_CUTOFF = 0.82
@@ -36,21 +38,25 @@ def existing_dish_names(business) -> set[str]:
     return {normalise(name) for name in business.sell_items.values_list("name", flat=True)}
 
 
-def stock_items_by_normalised_name(business) -> dict[str, tuple[int, str, str]]:
-    return {
-        normalise(name): (item_id, name, unit)
-        for item_id, name, unit in business.stock_items.filter(active=True).values_list(
-            "id", "name", "unit"
-        )
-    }
+def stock_items_by_normalised_name(
+    business, include_inactive: bool = True
+) -> dict[str, tuple[int, str, str]]:
+    """Keyed by ingredient_names.match_key (case, plural, brackets and alias names all collapse), and
+    turned-off items are included: a turned-off item still owns its name, so a recipe line links to
+    it (apply turns it back on) instead of creating a twin. Active items win a key clash."""
+    items = (
+        business.stock_items.all() if include_inactive else business.stock_items.filter(active=True)
+    )
+    rows = items.order_by("active", "id").values_list("id", "name", "unit")
+    return {match_key(name): (item_id, name, unit) for item_id, name, unit in rows}
 
 
 def match_stock_item(stock_by_norm: dict[str, tuple[int, str, str]], name_hint: str | None):
     """Returns (stock_item_id, stock_item_name, unit) for the best match, or None."""
     if not name_hint:
         return None
-    norm = normalise(name_hint)
-    if norm in stock_by_norm:
-        return stock_by_norm[norm]
-    close = difflib.get_close_matches(norm, stock_by_norm.keys(), n=1, cutoff=FUZZY_CUTOFF)
+    key = match_key(name_hint)
+    if key in stock_by_norm:
+        return stock_by_norm[key]
+    close = difflib.get_close_matches(key, stock_by_norm.keys(), n=1, cutoff=FUZZY_CUTOFF)
     return stock_by_norm[close[0]] if close else None

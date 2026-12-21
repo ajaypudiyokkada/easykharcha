@@ -35,6 +35,7 @@ import {
   updateFamilyOtherLine,
   updateUsedInPortion,
   type EkBaseDraft,
+  type EkRecipeIngredientDraft,
   type EkFamilyDraft,
   type EkSetupDraft,
   matchTypedIngredient,
@@ -414,6 +415,10 @@ export default function MenuScanEk() {
         <Heading level={1}>{sek.batches.title}</Heading>
         <Small style={styles.muted}>{sek.batches.subtitle}</Small>
         {incompleteNotice ? <Banner kind="info">{incompleteNotice}</Banner> : null}
+
+        {draft.bases.filter((base) => baseIsUsed(draft, base)).length === 0 ? (
+          <Body style={styles.muted}>{sek.batches.none}</Body>
+        ) : null}
 
         <View style={styles.list}>
           {draft.bases
@@ -1118,6 +1123,7 @@ function FamilyCard({
                         ?.unit_family ?? 'g',
                     )}
                   />
+                  <LineHint line={member.main} />
                   <Small style={styles.estimateLabel}>{sek.recipes.estimateLabel}</Small>
                 </View>
               )}
@@ -1180,6 +1186,7 @@ function FamilyCard({
                     'g',
                 )}
               />
+              <LineHint line={line} />
               <Small style={styles.estimateLabel}>{sek.recipes.estimateLabel}</Small>
             </View>
             <Pressable
@@ -1283,6 +1290,7 @@ function ApplyStep({
   const dishesN = payload.recipes.length;
   const batchesN = payload.bases.length;
   const ingredientsN = payload.ingredients.length;
+  const matchedNames = payload.ingredients.filter((ing) => !ing.create).map((ing) => ing.name);
 
   async function apply() {
     setStage('applying');
@@ -1405,6 +1413,12 @@ function ApplyStep({
       <Heading level={1}>{sek.apply.title}</Heading>
       <Body style={styles.counter}>{sek.apply.summary(dishesN, batchesN, ingredientsN)}</Body>
       <Small style={styles.muted}>{sek.apply.estimateNote}</Small>
+      {matchedNames.length > 0 ? (
+        <View style={styles.list}>
+          <Small style={styles.sectionLabel}>{sek.apply.matchedTitle}</Small>
+          <Body>{matchedNames.join(', ')}</Body>
+        </View>
+      ) : null}
       {stage === 'error' ? (
         <Banner kind="error">
           {sek.apply.errorTitle} — {sek.apply.errorBody}
@@ -1412,6 +1426,15 @@ function ApplyStep({
       ) : null}
     </Screen>
   );
+}
+
+/** Under a recipe line: the match EK made ("Maida (you call it Refined flour)") and the prep note. */
+function LineHint({ line }: { line: EkRecipeIngredientDraft }) {
+  const parts: string[] = [];
+  if (line.writtenAs) parts.push(sek.recipes.youCallIt(line.writtenAs, line.name));
+  if (line.note) parts.push(line.note);
+  if (parts.length === 0) return null;
+  return <Small style={styles.muted}>{parts.join(' · ')}</Small>;
 }
 
 const styles = StyleSheet.create({

@@ -505,7 +505,9 @@ class SellItemIngredientSerializer(serializers.ModelSerializer):
             "quantity",
             "display_quantity",
             "display_unit",
+            "note",
         )
+        read_only_fields = ("note",)
 
     def get_display_quantity(self, obj: SellItemIngredient) -> str:
         value, _ = display_quantity(obj.quantity, obj.stock_item.unit)

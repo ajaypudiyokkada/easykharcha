@@ -35,6 +35,7 @@ from stock.units import UnitFamily
 from stock.units import unit_family as stock_unit_family
 
 from .exceptions import EkApplyInvalid
+from .ingredient_names import NOTE_MAX_LENGTH, display_name, match_key
 
 logger = logging.getLogger(__name__)
 
@@ -293,6 +294,11 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
         matched_by_name: list[dict] = []
         restored_items: list[str] = []
         existing_by_name = {_name_key(i.name): i for i in business.stock_items.all()}
+        # The same names read loosely (case, plural, brackets, "maida" = "refined flour"): the
+        # active item wins a clash, so a new line links to what the business already has.
+        existing_by_match: dict[str, StockItem] = {}
+        for stock_row in business.stock_items.order_by("active", "id"):
+            existing_by_match[match_key(stock_row.name)] = stock_row
 
         # Payload order, not the set's arbitrary one — so "stock_items" in the response (rule G's
         # "first 15") lines up with the order the owner saw them in on the setup screen.
@@ -319,7 +325,9 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
             if item is None:
                 # Never hit the unique constraint: a "new" ingredient whose name already exists
                 # (any case, any spacing) is linked to that item instead of created.
-                item = existing_by_name.get(_name_key(row.get("name")))
+                item = existing_by_name.get(_name_key(row.get("name"))) or existing_by_match.get(
+                    match_key(row.get("name"))
+                )
                 if item is not None:
                     if not item.active:
                         # A turned-off item still owns the name: bring it back, keep its history.
@@ -335,7 +343,7 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
                     with transaction.atomic():
                         item = StockItem.objects.create(
                             business=business,
-                            name=" ".join(str(row["name"]).split()),
+                            name=display_name(row["name"]),
                             unit=unit,
                             unit_family=stock_unit_family(unit),
                             group=_group_for(business, row["name"], known_groups),
@@ -359,6 +367,7 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
                     continue
                 created_items.append(item)
             existing_by_name[_name_key(item.name)] = item
+            existing_by_match[match_key(item.name)] = item
             stock_item_by_key[key] = item
 
         base_by_key: dict[str, Base] = {}
@@ -403,6 +412,7 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
                     # "others") are merged by summing, and a blank or zero line is dropped, never
                     # a reason to lose the whole dish.
                     merged: dict[int, list] = {}
+                    line_notes: dict[int, list[str]] = {}
                     blank_names: list[str] = []
                     candidates = []
                     if row.get("main"):
@@ -428,6 +438,9 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
                             continue
                         if quantity < 0:
                             _bad("'qty' must be greater than zero.")
+                        note = " ".join(str(line.get("note") or "").split())
+                        if note and note not in line_notes.setdefault(stock_item.id, []):
+                            line_notes[stock_item.id].append(note)
                         if stock_item.id in merged:
                             merged[stock_item.id][1] += quantity
                             logger.info(
@@ -437,7 +450,10 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
                             )
                         else:
                             merged[stock_item.id] = [stock_item, quantity]
-                    ingredient_rows = [(item, qty) for item, qty in merged.values()]
+                    ingredient_rows = [
+                        (item, qty, "; ".join(line_notes.get(item.id, []))[:NOTE_MAX_LENGTH])
+                        for item, qty in merged.values()
+                    ]
 
                     base_rows = []
                     for link in row.get("bases") or []:
@@ -460,8 +476,10 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
 
                     dish.ingredients.all().delete()
                     SellItemIngredient.objects.bulk_create(
-                        SellItemIngredient(sell_item=dish, stock_item=stock_item, quantity=quantity)
-                        for stock_item, quantity in ingredient_rows
+                        SellItemIngredient(
+                            sell_item=dish, stock_item=stock_item, quantity=quantity, note=note
+                        )
+                        for stock_item, quantity, note in ingredient_rows
                     )
                     dish.bases.all().delete()
                     SellItemBase.objects.bulk_create(

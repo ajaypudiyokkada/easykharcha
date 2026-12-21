@@ -61,6 +61,10 @@ export type EkRecipeIngredientDraft = {
   name: string;
   amount: string;
   entryUnit: string;
+  /** Prep note for this recipe line only ("sliced") — never part of the stock item's name. */
+  note?: string;
+  /** What EK called it, when the line was linked to an item the business names differently. */
+  writtenAs?: string;
 };
 
 export type EkFamilyBaseUseDraft = {
@@ -322,6 +326,8 @@ export function draftFromResult(result: EkSetupResult): EkSetupDraft {
             name: member.main_item,
             amount,
             entryUnit: unit,
+            note: member.main_note ?? '',
+            writtenAs: member.main_written_as ?? '',
           },
         };
       }),
@@ -340,6 +346,8 @@ export function draftFromResult(result: EkSetupResult): EkSetupDraft {
       name: line.name,
       amount: line.display_qty,
       entryUnit: line.display_unit,
+      note: line.note ?? '',
+      writtenAs: line.written_as ?? '',
     })),
   }));
 
@@ -908,8 +916,8 @@ export type EkApplyPayload = {
   recipes: {
     dish_id: number | null;
     selected: boolean;
-    main?: { ingredient_key: string; qty: string };
-    others?: { ingredient_key: string; qty: string }[];
+    main?: { ingredient_key: string; qty: string; note?: string };
+    others?: { ingredient_key: string; qty: string; note?: string }[];
     bases?: { base_key: string; qty_per_portion: string }[];
   }[];
 };
@@ -943,7 +951,7 @@ export function buildApplyPayload(draft: EkSetupDraft): EkApplyPayload {
       }
 
       // The main item is optional: a dish without one still sends its other lines and bases.
-      let main: { ingredient_key: string; qty: string } | undefined;
+      let main: { ingredient_key: string; qty: string; note?: string } | undefined;
       if (member.main.ingredientKey) {
         usedIngredientKeys.add(member.main.ingredientKey);
         const mainIng = ingredientsByKey.get(member.main.ingredientKey);
@@ -952,6 +960,7 @@ export function buildApplyPayload(draft: EkSetupDraft): EkApplyPayload {
         main = {
           ingredient_key: member.main.ingredientKey,
           qty: String(convertEntryQuantity(mainAmount, member.main.entryUnit, mainStockItem)),
+          ...(member.main.note ? { note: member.main.note } : {}),
         };
       }
 
@@ -979,6 +988,7 @@ export function buildApplyPayload(draft: EkSetupDraft): EkApplyPayload {
           return {
             ingredient_key: line.ingredientKey,
             qty: String(convertEntryQuantity(amount, line.entryUnit, stockItem)),
+            ...(line.note ? { note: line.note } : {}),
           };
         });
 

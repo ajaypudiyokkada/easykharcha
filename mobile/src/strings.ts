@@ -2583,6 +2583,7 @@ export const strings = {
       stepHeader: (step: number) => `Kitchen setup: ${step} of 4`,
       batches: {
         title: 'Things you make in batches',
+        none: 'No batches needed for these dishes. You can add your own below.',
         subtitle: 'EK suggests these — check them before you rely on them.',
         usedInDishes: (n: number) => `Used in ${n} dish${n === 1 ? '' : 'es'}`,
         keep: 'Keep',
@@ -2625,6 +2626,7 @@ export const strings = {
         subtitle:
           'EK grouped similar dishes together — check what goes into each before you rely on it.',
         mainItemLabel: (dishName: string) => `Main item — ${dishName}`,
+        youCallIt: (written: string, name: string) => `${written} (you call it ${name})`,
         mainItemNotSet: 'Main item: not set',
         addMainItem: '+ Add main item',
         mainItemName: 'Main item name',
@@ -2647,6 +2649,7 @@ export const strings = {
       },
       apply: {
         title: 'Ready to set up your kitchen?',
+        matchedTitle: 'Matched to stock you already have',
         summary: (dishes: number, batches: number, ingredients: number) =>
           `${dishes} dish${dishes === 1 ? '' : 'es'}, ${batches} batch${batches === 1 ? '' : 'es'}, ` +
           `${ingredients} ingredient${ingredients === 1 ? '' : 's'}`,

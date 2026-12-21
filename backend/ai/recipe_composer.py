@@ -17,6 +17,7 @@ from . import limits
 from .base_discovery import _word_tokens, discover_bases
 from .classification import classify_dishes
 from .exceptions import AiDailyLimitReached, AiUnavailable
+from .ingredient_names import display_name, split_note
 from .knowledge import load_library
 from .matching import match_stock_item, normalise, stock_items_by_normalised_name, unit_family
 from .models import AiFamilyRecipeCache, AiUsageKind
@@ -751,8 +752,7 @@ _COOKED = re.compile(r"\bcooked\b")
 
 
 def _strip_descriptors(name: str) -> str:
-    stripped = _COMMA_DESCRIPTOR.sub("", _BRACKETED.sub(" ", name)).strip()
-    return " ".join(stripped.split()) or name
+    return split_note(name)[0] or name
 
 
 def _is_cooked_derived(name: str) -> bool:
@@ -799,7 +799,7 @@ def _canonical_ingredient_name(name: str, alias_lookup: dict[str, str]) -> str:
     for phrase in sorted(alias_lookup, key=len, reverse=True):
         if re.search(rf"\b{re.escape(phrase)}\b", norm):
             return alias_lookup[phrase]
-    return cleaned
+    return display_name(name)
 
 
 # Step EK-3c Fix D: never a stock item — Water/Ice are consumed in the kitchen but nobody buys them

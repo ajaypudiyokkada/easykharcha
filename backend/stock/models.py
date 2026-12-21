@@ -220,6 +220,9 @@ class SellItemIngredient(models.Model):
     # nothing still points at it), so this is a backstop, not a path the app exercises normally.
     stock_item = models.ForeignKey(StockItem, on_delete=models.PROTECT, related_name="used_in")
     quantity = models.DecimalField(max_digits=10, decimal_places=3)
+    # Preparation note for this line only ("sliced", "for the wrap") — never part of the stock
+    # item's own name.
+    note = models.CharField(max_length=120, blank=True, default="")
 
     class Meta:
         ordering = ("id",)

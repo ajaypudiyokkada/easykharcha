@@ -219,11 +219,11 @@ EkSetupRun.objects.create(
                 "key": "f1",
                 "name": "Breads",
                 "members": [
-                    {"dish_id": _dishes[0].id, "name": _dishes[0].name, "main_item": "Potato", "qty_display": "200 g"},
+                    {"dish_id": _dishes[0].id, "name": _dishes[0].name, "main_item": "Potato", "main_note": "sliced", "qty_display": "200 g"},
                     {"dish_id": _dishes[1].id, "name": _dishes[1].name, "main_item": "", "qty_display": ""},
                 ],
                 "bases_used": [],
-                "other_ingredients": [{"name": "Oil", "display_qty": "10", "display_unit": "ml"}],
+                "other_ingredients": [{"name": "Oil", "written_as": "Refined oil", "note": "for frying", "display_qty": "10", "display_unit": "ml"}],
             }
         ],
         "ingredients": [
