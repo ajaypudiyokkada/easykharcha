@@ -30,8 +30,8 @@ from stock.units import (
 )
 
 from .matching import rematch_name
-from .models import StockCountImport
-from .quantity import normalize_unit
+from .models import CountUnitWord, StockCountImport
+from .quantity import NO_UNIT_WORD, normalize_unit
 from .sheets import _add_unit_flags, _as_number
 
 DECISIONS = {"item", "new_item", "skip", "uncounted"}
@@ -39,6 +39,8 @@ DECISIONS = {"item", "new_item", "skip", "uncounted"}
 _TEXT_FLAGS_KEPT_ON_EDIT = {"crossed_out"}
 _GENERIC_PACK_UNITS = {"piece", "pack"}  # on a weight/volume item these mean "one pack"
 NOT_ON_SHEET_NAMES = 10
+# What an owner can answer to "what does PC mean on this sheet?".
+UNIT_ANSWERS = ("piece", "pack", "packet", "bottle", "can", "box", "kg", "g", "L", "ml")
 
 
 def is_owner(business, user) -> bool:
@@ -110,6 +112,22 @@ def clean_decisions(raw, line_ids: set[str], items: dict, owner: bool) -> dict[s
     return cleaned
 
 
+def clean_unit_words(raw, business) -> dict[str, str]:
+    """{written unit word: unit} — what this business has answered before, overridden by the answers
+    sent now. An answer that is not one of UNIT_ANSWERS is refused."""
+    words = {w.word: w.unit for w in CountUnitWord.objects.filter(business=business)}
+    if raw in (None, ""):
+        return words
+    if not isinstance(raw, dict):
+        raise ValidationError({"unit_words": "Send the unit answers as a list of word and unit."})
+    for word, unit in raw.items():
+        unit = normalize_unit(str(unit or ""))
+        if unit not in {normalize_unit(a) for a in UNIT_ANSWERS}:
+            raise ValidationError({"unit_words": f"Choose a unit for '{word}'."})
+        words[str(word)[:20]] = unit
+    return words
+
+
 # --- one line ------------------------------------------------------------------------------------
 
 
@@ -143,7 +161,9 @@ def _unit_state(subject, quantity, unit: str) -> dict:
     }
 
 
-def _line_state(line: dict, decision: dict | None, items: dict, owner: bool, business, now) -> dict:
+def _line_state(
+    line: dict, decision: dict | None, items: dict, owner: bool, business, now, unit_words: dict
+) -> dict:
     match = line["match"]
     decision = decision or {}
     chosen = decision.get("decision")
@@ -161,10 +181,20 @@ def _line_state(line: dict, decision: dict | None, items: dict, owner: bool, bus
     if decision.get("quantity") is not None:
         quantity = _as_number(decision["quantity"])
         flags = [f for f in flags if f in _TEXT_FLAGS_KEPT_ON_EDIT]
+    # A photographed sheet's unit is only used as written when it cannot mean two things (kg, g, L,
+    # ml). "PC", "pkt" or no unit is the owner's call: one answer per written word, or one for this line.
+    written_clear = line.get("unit_clear", True)
+    unit_word = line.get("unit_word")
+    answered_by = None
     if decision.get("unit"):
-        unit = decision["unit"]
+        unit, answered_by = decision["unit"], "line"
+    elif not written_clear:
+        answer = unit_words.get(unit_word or "")
+        unit, answered_by = (answer, "word") if answer else ("", None)
+    unit_unclear = not written_clear and answered_by is None
     flags = [f for f in flags if f != "fractional_count"]
-    _add_unit_flags(flags, quantity, unit)
+    if not unit_unclear:
+        _add_unit_flags(flags, quantity, unit)
     if match.get("variant_differs") and chosen is None:
         flags.append("variant_differs")
 
@@ -202,10 +232,13 @@ def _line_state(line: dict, decision: dict | None, items: dict, owner: bool, bus
             flags.append("new_item_name_exists")
 
     state: dict = {"unit_state": None}
-    if effective not in ("skip", "uncounted") and subject is not None:
-        state = _unit_state(subject, quantity, unit)
-    elif effective not in ("skip", "uncounted") and quantity is None:
-        state = {"unit_state": "needs_quantity"}
+    if effective not in ("skip", "uncounted"):
+        if quantity is None:
+            state = {"unit_state": "needs_quantity"}
+        elif unit_unclear:
+            state = {"unit_state": "unit_not_clear"}
+        elif subject is not None:
+            state = _unit_state(subject, quantity, unit)
     if state.get("unit_state") == "ok" and unit_item is not None:
         if is_unusual(business, unit_item, Decimal(state["base_quantity"]), now):
             flags.append("unusual_quantity")
@@ -227,6 +260,9 @@ def _line_state(line: dict, decision: dict | None, items: dict, owner: bool, bus
         "quantity": quantity,
         "unit_as_written": unit,
         "unit_as_written_raw": line.get("unit_as_written_raw", unit),
+        "unit_clear": written_clear,
+        "unit_word": unit_word,
+        "unit_answered_by": answered_by,
         "section": line.get("section"),
         "confidence": line.get("confidence"),
         "match": match,
@@ -356,8 +392,56 @@ def sheet_checks(
     return sorted(checks, key=lambda c: order[c["severity"]])
 
 
+def _group_totals(states: list[dict], items: dict) -> None:
+    """Several sheet lines on ONE stock item are added together ("3 lines add up to 126"). Each line is
+    already in the item's own unit (an unclear or mismatched line has no quantity yet), so the total is
+    only given once every line in the group is fine."""
+    groups: dict[int, list[dict]] = {}
+    for state in states:
+        if state["decision"] == "item" and state["resolved_stock_item_id"] is not None:
+            groups.setdefault(state["resolved_stock_item_id"], []).append(state)
+    for item_id, group in groups.items():
+        if len(group) < 2:
+            continue
+        ready = all(st.get("unit_state") == "ok" for st in group)
+        total = sum((Decimal(st["base_quantity"]) for st in group), Decimal(0)) if ready else None
+        for state in group:
+            state["group_total"] = {
+                "lines": len(group),
+                "total": format(total.normalize(), "f") if total is not None else None,
+                "unit": items[item_id].unit,
+            }
+
+
+def _unit_questions(states: list[dict], unit_words: dict, remembered: dict) -> list[dict]:
+    """One question per written unit word that is not clear ("PC"), with the lines it covers, the
+    answer in use and the one remembered from an earlier sheet. A line the owner fixed on its own
+    is no longer part of the question."""
+    questions: dict[str, dict] = {}
+    for state in states:
+        if state.get("unit_clear", True) or state["decision"] in ("skip", "uncounted"):
+            continue
+        if state.get("unit_answered_by") == "line":
+            continue
+        word = state.get("unit_word") or NO_UNIT_WORD
+        question = questions.setdefault(
+            word,
+            {
+                "word": word,
+                "written": state.get("unit_as_written_raw") or "",
+                "lines": 0,
+                "answer": unit_words.get(word),
+                "remembered": remembered.get(word),
+            },
+        )
+        question["lines"] += 1
+        if not question["written"] and state.get("unit_as_written_raw"):
+            question["written"] = state["unit_as_written_raw"]
+    return list(questions.values())
+
+
 def evaluate_import(
-    imp, business, user, *, count_date=None, count_type=None, decisions=None
+    imp, business, user, *, count_date=None, count_type=None, decisions=None, unit_words=None
 ) -> dict:
     """The recomputed per-line states, the summary and the sheet checks for a READY import."""
     draft = imp.draft
@@ -365,6 +449,8 @@ def evaluate_import(
     items = {i.id: i for i in business.stock_items.filter(active=True)}
     line_ids = {ln["line_id"] for ln in draft["lines"]}
     chosen = clean_decisions(decisions, line_ids, items, owner)
+    remembered = {w.word: w.unit for w in CountUnitWord.objects.filter(business=business)}
+    words = clean_unit_words(unit_words, business)
     now = timezone.now()
 
     # A corrected name is matched again (no AI call) before the line is judged.
@@ -375,7 +461,7 @@ def evaluate_import(
         for line in draft["lines"]
     ]
     states = [
-        _line_state(line, chosen.get(line["line_id"]), items, owner, business, now)
+        _line_state(line, chosen.get(line["line_id"]), items, owner, business, now, words)
         for line in sheet_lines
     ]
 
@@ -390,6 +476,7 @@ def evaluate_import(
                 state["flags"].append("listed_twice")
             state["listed_twice_with"] = [i for i in by_item[item_id] if i != state["line_id"]]
 
+    _group_totals(states, items)
     mentioned = set(by_item)
     not_on_sheet = [i for item_id, i in items.items() if item_id not in mentioned]
     summary = {
@@ -405,6 +492,7 @@ def evaluate_import(
             or (s["decision"] is None and s["match"]["status"] == "new_item")
         ),
         "needs_quantity": sum(1 for s in states if s.get("unit_state") == "needs_quantity"),
+        "unit_not_clear": sum(1 for s in states if s.get("unit_state") == "unit_not_clear"),
         "skipped": sum(1 for s in states if s["decision"] in ("skip", "uncounted")),
         # Items not on the sheet stay UNCOUNTED, never zero.
         "not_on_sheet": {
@@ -426,5 +514,7 @@ def evaluate_import(
         "lines": states,
         "summary": summary,
         "checks": checks,
+        "unit_questions": _unit_questions(states, words, remembered),
+        "unit_words": words,
         "blocked": any(c["severity"] == "block" for c in checks),
     }

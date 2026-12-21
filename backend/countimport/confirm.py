@@ -16,12 +16,18 @@ from counts.business_day import business_date_for
 from counts.exceptions import CountExists, CountValidationError
 from counts.models import CountLineState, CountSource, StockCount
 from counts.service import clean_idempotency_key, create_count, is_unusual
+from invoices.models import StoredImage
 from invoices.normalize import normalize_name
 from stock.services import create_stock_items, remember_pack_size
-from stock.units import UnitFamily
 
 from .evaluate import _parse_date, draft_signature, evaluate_import
-from .models import CountImportStatus, StockCountImport, StockItemAlias, StockItemAliasKind
+from .models import (
+    CountImportStatus,
+    CountUnitWord,
+    StockCountImport,
+    StockItemAlias,
+    StockItemAliasKind,
+)
 
 DECISIONS = {"item", "new_item", "skip"}
 MODES = {"add_together", "keep_last"}
@@ -136,6 +142,7 @@ def _confirm(imp, business, user, body, key, count_type, add_anyway) -> ConfirmR
         count_date=count_date,
         count_type=count_type,
         decisions=[raw[i] for i in line_ids],
+        unit_words=body.get("unit_words"),
     )
     states = result["lines"]
     errors: list[dict] = []
@@ -152,6 +159,7 @@ def _confirm(imp, business, user, body, key, count_type, add_anyway) -> ConfirmR
             message = state.get("message") or {
                 "needs_quantity": "Enter a quantity or skip this line.",
                 "missing_unit": "Choose the unit this was counted in.",
+                "unit_not_clear": "The unit is not clear: choose what it was counted in.",
             }.get(state.get("unit_state"), "Fix this line's quantity and unit first.")
             errors.append(_row(line_id, state.get("unit_state") or "unit", message))
             continue
@@ -178,15 +186,10 @@ def _confirm(imp, business, user, body, key, count_type, add_anyway) -> ConfirmR
     for resolution in body.get("listed_twice") or []:
         if isinstance(resolution, dict) and resolution.get("mode") in MODES:
             modes[resolution.get("stock_item_id")] = resolution["mode"]
+    # Several lines on one item are added together unless the owner chose to keep only the last one.
     for item_id, group in groups.items():
-        if len(group) > 1 and item_id not in modes:
-            errors.append(
-                _row(
-                    group[-1][0]["line_id"],
-                    "listed_twice",
-                    "This item is on the sheet twice: add them together or keep the last one.",
-                )
-            )
+        if len(group) > 1:
+            modes.setdefault(item_id, "add_together")
 
     items = {i.id: i for i in business.stock_items.filter(active=True)}
     for state, entry in counted:
@@ -313,13 +316,22 @@ def _confirm(imp, business, user, body, key, count_type, add_anyway) -> ConfirmR
         if decision_size is None or decision_size <= 0:
             continue
         item = item_for(state)
-        if item.unit_family not in (UnitFamily.WEIGHT, UnitFamily.VOLUME):
-            continue
+        if entry.get("remember_pack_size") is False:
+            continue  # used for this count only
         if entry.get("update_pack_size") is True:
             item.pack_size_base_qty = decision_size
             item.save(update_fields=["pack_size_base_qty"])
         else:
             remember_pack_size(item, decision_size)
+
+    # What the owner said "PC" (or any unit word) means on their sheets: pre-filled next time.
+    for question in result["unit_questions"]:
+        if question["answer"]:
+            CountUnitWord.objects.update_or_create(
+                business=business,
+                word=question["word"],
+                defaults={"unit": question["answer"]},
+            )
 
     # Aliases the owner asked to remember.
     for state in states:
@@ -341,9 +353,11 @@ def _confirm(imp, business, user, body, key, count_type, add_anyway) -> ConfirmR
             defaults={"kind": kind, "stock_item": item, "created_by": user},
         )
 
-    if imp.image is not None and imp.image.removed_at is None:
-        imp.image.attached = True
-        imp.image.save(update_fields=["attached"])
+    StoredImage.objects.filter(
+        id__in=[i for i in [imp.image_id, *(imp.extra_image_ids or [])] if i],
+        business=business,
+        removed_at__isnull=True,
+    ).update(attached=True)
     imp.status = CountImportStatus.CONFIRMED
     imp.confirmed_count = count
     imp.sheet_signature = base_signature

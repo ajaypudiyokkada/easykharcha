@@ -25,6 +25,7 @@ export const reviewStorage = {
         choices: parsed.choices && typeof parsed.choices === 'object' ? parsed.choices : {},
         listedTwice:
           parsed.listedTwice && typeof parsed.listedTwice === 'object' ? parsed.listedTwice : {},
+        unitWords: parsed.unitWords && typeof parsed.unitWords === 'object' ? parsed.unitWords : {},
       };
     } catch {
       return emptyState();

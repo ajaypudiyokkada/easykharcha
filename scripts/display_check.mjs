@@ -143,6 +143,7 @@ async function main() {
   const scans = seedOut.match(/SCANS (\d+) (\d+) (\d+)/);
   const reviewScan = scans?.[1];
   const tabId = seedOut.match(/TAB (\d+)/)?.[1];
+  const countImportId = seedOut.match(/COUNTIMPORT (\d+)/)?.[1];
   const ekScan = scans?.[2];
   const ekDoneScan = scans?.[3];
 
@@ -184,6 +185,8 @@ async function main() {
     ['invoice-new', '/invoices/new'],
     ['take-payment', `/orders/new?orderId=${orderId}&settle=1`],
     ['count', '/count'],
+    // A read sheet waiting for review: the app resumes the import it has saved on the device.
+    ...(countImportId ? [['count-import', '/import-count', { [`easykharcha.count_import.${bid}`]: countImportId }]] : []),
     ...(tabId ? [['tabs', '/tabs'], ['tab', `/tabs/${tabId}`]] : []),
     ['what-you-buy', '/settings/stock'],
     ['what-you-sell', '/settings/sell'],
@@ -200,15 +203,16 @@ async function main() {
   const problems = [];
   try {
     for (const size of SIZES) {
-      for (const [name, path] of routesToRun) {
+      for (const [name, path, store] of routesToRun) {
         const page = await browser.newPage();
         await page.setViewport({ width: size.width, height: size.height });
-        await page.evaluateOnNewDocument((a, r) => {
+        await page.evaluateOnNewDocument((a, r, st) => {
           // The EK setup draft is kept in localStorage and pages share it: start each from scratch.
           for (const k of Object.keys(localStorage)) if (/ek.?setup|invoice_draft/i.test(k)) localStorage.removeItem(k);
           localStorage.setItem('easykharcha.access', a);
           localStorage.setItem('easykharcha.refresh', r);
-        }, access, refresh);
+          for (const [k, v] of Object.entries(st || {})) localStorage.setItem(k, v);
+        }, access, refresh, store);
         // A fresh load of the URL is the deep link / reload test.
         await page.goto(`${APP}${path}`, { waitUntil: 'networkidle2', timeout: 120_000 }).catch(() => {});
         await new Promise((r) => setTimeout(r, 2500));

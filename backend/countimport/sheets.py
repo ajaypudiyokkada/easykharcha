@@ -17,7 +17,8 @@ from ai.count_schema import looks_like_non_item
 from invoices.normalize import normalize_name
 from stock.units import MAJOR_UNIT_FOR_FAMILY, unit_family
 
-from .quantity import normalize_unit, parse_quantity
+from .brands import trusted_english
+from .quantity import is_clear_unit, normalize_unit, parse_quantity, unit_word_key
 
 MAX_SHEET_FILE_BYTES = 2 * 1024 * 1024
 MAX_DATA_ROWS = 500
@@ -478,14 +479,41 @@ def lines_from_reading(reading_lines: list[dict]) -> tuple[list[dict], int]:
             "quantity": quantity,
             "unit_as_written": unit,
             "unit_as_written_raw": unit_raw,
+            # Only kg, g, L and ml are taken as written. Anything else ("PC", "pkt", no unit) is asked
+            # about once per written word on the review; the word is the key of the owner's answer.
+            "unit_clear": is_clear_unit(unit),
+            "unit_word": unit_word_key(unit_raw),
             "section": item["section"],
             "flags": flags,
             "confidence": round(confidence, 2),
         }
-        if item.get("name_english"):
-            line["name_english"] = item["name_english"]
+        english = trusted_english(name, item.get("name_english"))
+        if english:
+            line["name_english"] = english
         lines.append(line)
     return lines, dropped
+
+
+def merge_page_readings(readings: list[dict]) -> list[dict]:
+    """The lines of several photographed pages as ONE list, in page order. A line that is exactly the
+    same as one already taken from an earlier page (same name, quantity text and unit: the overlap
+    between two photos) is dropped; a repeat inside one page is kept, as written."""
+    seen: set[tuple[str, str, str]] = set()
+    merged: list[dict] = []
+    for reading in readings:
+        page_keys: set[tuple[str, str, str]] = set()
+        for line in reading["lines"]:
+            key = (
+                normalize_name(line["name_as_written"]),
+                " ".join(str(line.get("quantity_text") or "").split()).lower(),
+                " ".join(str(line.get("unit_as_written") or "").split()).lower(),
+            )
+            if key in seen:
+                continue
+            page_keys.add(key)
+            merged.append(line)
+        seen |= page_keys
+    return merged
 
 
 # --- template -----------------------------------------------------------------------------------

@@ -153,4 +153,54 @@ FIXTURES["mostly_new"] = {
         _l("Sugar", "1 kg"),
     ],
 }
+
+
+def _en(name, qty, english=None, unit=""):
+    line = _l(name, qty, unit)
+    line["name_english"] = english
+    return line
+
+
+# Count-sheet import fixes: lines of a real 37-line handwritten sheet (a bar and grill), as the model
+# reads it with prompt v3: spelling fixed in name_english, brands kept (Fast&Up, never 7UP), units left
+# inside the quantity text, no unit where none is written. Two pages so the multi-photo read is covered;
+# page 2 repeats one page-1 line exactly (the overlap between two pictures).
+FIXTURES["wings_page_1"] = {
+    "readability": {"ok": True, "reason": ""},
+    "sheet_date_printed": None,
+    "sheet_date": None,
+    "lines": [
+        _en("Coffe Powder", "1 PC", "Coffee Powder"),
+        _en("Tea Powder", "100 ML"),
+        _en("BBQ Sauch", "6 PC", "BBQ Sauce"),
+        _en("Nacho Cheese Sauch", "1 PC", "Nacho Cheese Sauce"),
+        _en("Fast up (Fuel)", "14", "Fast&Up (Fuel)"),
+        _en("Fast UP (Lemon)", "6", "Fast&Up (Lemon)"),
+        _en("Fast up (orange)", "54", "Fast&Up (Orange)"),
+    ],
+}
+FIXTURES["wings_page_2"] = {
+    "readability": {"ok": True, "reason": ""},
+    "sheet_date_printed": None,
+    "sheet_date": None,
+    "lines": [
+        _en("Fast up (orange)", "54", "Fast&Up (Orange)"),
+        _en("Coca Cola (Canned)", "36"),
+        _en("Sprite (canned)", "33"),
+        _en("Diet Coke", "84"),
+        _en("Fanta", "7"),
+        _en("Zero Coke", "2"),
+        _en("Water (1L)", "196"),
+        _en("Ketchup", "½ PC"),
+        _en("Onion", "1 kg"),
+        _en("Sugar", "100 ML"),
+    ],
+}
+# A model that swaps a brand: the server drops the reading and keeps the name as written.
+FIXTURES["wings_brand_swap"] = {
+    "readability": {"ok": True, "reason": ""},
+    "sheet_date_printed": None,
+    "sheet_date": None,
+    "lines": [_en("Fast up", "4", "7UP"), _en("Sprite", "3", "Fanta")],
+}
 DEFAULT_FIXTURE = "handwritten_sheet"

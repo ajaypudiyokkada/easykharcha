@@ -23,6 +23,7 @@ import logging
 import re
 from decimal import Decimal
 
+from ai.ingredient_names import _singular_word
 from ai.limits import record_usage
 from ai.models import AiUsageKind
 from ai.provider import match_stock_lines
@@ -46,6 +47,7 @@ logger = logging.getLogger(__name__)
 WORD_MATCH = 0.75  # two words count as the same word from this similarity (typos, plurals)
 VARIANT_CAP = 0.91  # just under CLOSE_SCORE: a different variant is never a sure match
 NEVER_MERGE_SCORE = 0.3  # below even the alternatives list
+SAME_PRODUCT_FLOOR = 0.75  # the same product named with a size or pack is at least a "Looks like"
 
 _BRACKET = re.compile(r"[\(\[]([^\)\]]*)[\)\]]")
 _SIZE = re.compile(
@@ -81,6 +83,36 @@ def _never_merge_conflict(a: str, b: str, pairs: list) -> bool:
     from ai.recipe_composer import _never_merge_conflict as conflict
 
     return conflict(a, b, pairs)
+
+
+# Words that only say how a thing is packed or sold. "Water (1L)" and "Water bottle" are one product;
+# "Sprite bottle" and "Water bottle" are not, even though both end in "bottle".
+_PACKING_WORDS = frozenset(
+    {
+        "bottle", "can", "canned", "tin", "pack", "packet", "pkt", "box", "carton", "crate", "jar",
+        "sachet", "pouch", "pc", "pcs", "piece", "nos", "loose", "and", "of", "the", "with", "for",
+    }
+)  # fmt: skip
+
+
+def product_words(name: str) -> list[str]:
+    """What the product IS: its singular words with bracketed text, sizes and packing words taken out
+    ("Water (1L)" -> [water], "Tea Powder" -> [tea, powder], "Coca Cola (Canned)" -> [coca, cola]).
+    A name made only of packing words keeps them."""
+    lowered = _SIZE.sub(" ", _BRACKET.sub(" ", str(name or "").lower()))
+    words = [_singular_word(w) for w in normalize_name(lowered).split()]
+    core = [w for w in words if w not in _PACKING_WORDS]
+    return core or words
+
+
+def same_product(a: str, b: str) -> bool:
+    """Is this the same THING, not just a similar name? Tea powder is not Coffee powder, BBQ sauce is
+    not Soy sauce, Nacho cheese sauce is not a Cheese slice, Fast&Up Orange is not Pulpy Orange. The
+    words that make up the product must all be on both sides (a typo still counts: coffe ~ coffee)."""
+    words_a, words_b = product_words(a), product_words(b)
+    if not words_a or not words_b:
+        return False
+    return _covered(words_a, words_b) and _covered(words_b, words_a)
 
 
 def _ref(item: dict, score: float | None = None) -> dict:
@@ -120,7 +152,9 @@ def _covered(words: list[str], others: list[str]) -> bool:
 
 def word_relation(line_name: str, item_norm: str) -> str:
     """equal | line_more (every item word is in the line, which has extra words) | item_more | other."""
-    line_words, item_words = normalize_name(line_name).split(), item_norm.split()
+    # Brackets, sizes and packing words are not part of what the product IS (see product_words).
+    line_words = product_words(line_name)
+    item_words = [w for w in item_norm.split() if w not in _PACKING_WORDS] or item_norm.split()
     if not line_words or not item_words:
         return "other"
     item_in_line = _covered(item_words, line_words)
@@ -152,9 +186,12 @@ def _scored(name: str, items: list[dict], pairs: list) -> list[tuple[float, bool
     rows = []
     for item in items:
         raw = similarity(norm, item["norm"])
-        if _never_merge_conflict(name, item["name"], pairs):
+        if _never_merge_conflict(name, item["name"], pairs) or not same_product(name, item["name"]):
             rows.append((NEVER_MERGE_SCORE, False, item))
             continue
+        # The same product with only a size or pack in the name ("Water (1L)" ~ "Water bottle") is
+        # worth a "Looks like", never a sure match (the variant rule below caps it).
+        raw = max(raw, SAME_PRODUCT_FLOOR)
         same = quals == item["quals"]
         rows.append((raw if same else min(raw, VARIANT_CAP), same, item))
     rows.sort(key=lambda r: -r[0])
@@ -237,7 +274,10 @@ def suggest_new_item(line: dict) -> dict | None:
         return None
     return {
         "name": name,
-        "unit": _suggest_unit(line.get("unit_as_written")),
+        # An unclear written unit ("PC") is the owner's call, never a guess.
+        "unit": _suggest_unit(line.get("unit_as_written"))
+        if line.get("unit_clear", True)
+        else None,
         "low_stock_category": suggest_low_stock_category(name),
     }
 
@@ -273,6 +313,8 @@ def match_draft_lines(business, lines: list[dict], *, provider=None, record: boo
             pick = picks.get(line["line_id"])
             if pick and pick["stock_item_id"] in by_id:
                 item = by_id[pick["stock_item_id"]]
+                if not any(same_product(n, item["name"]) for n in _candidate_names(line)):
+                    continue  # the AI's pick is a different product: no suggestion
                 same = any(qualifiers(n) == item["quals"] for n in _candidate_names(line))
                 if any(
                     word_relation(n, item["norm"]) == "line_more" for n in _candidate_names(line)

@@ -22,7 +22,13 @@ export type SuggestedNewItem = {
 };
 
 export type UnitState =
-  'ok' | 'needs_quantity' | 'needs_pack_size' | 'unit_mismatch' | 'missing_unit' | null;
+  | 'ok'
+  | 'needs_quantity'
+  | 'needs_pack_size'
+  | 'unit_mismatch'
+  | 'missing_unit'
+  | 'unit_not_clear'
+  | null;
 
 export type ReviewLine = {
   line_id: string;
@@ -32,6 +38,13 @@ export type ReviewLine = {
   name_edited?: boolean;
   quantity: number | null;
   unit_as_written: string;
+  /** A photographed sheet's unit is only taken as written when it is kg, g, L or ml. */
+  unit_clear?: boolean;
+  /** The unit word as written ("pc"), the key of the owner's answer; "(none)" when nothing is written. */
+  unit_word?: string;
+  unit_answered_by?: 'word' | 'line' | null;
+  /** Several sheet lines on this one stock item are added together. */
+  group_total?: { lines: number; total: string | null; unit: string };
   section?: string | null;
   match: StockMatch;
   suggested_new_item: SuggestedNewItem | null;
@@ -58,8 +71,18 @@ export type ReviewSummary = {
   to_check: number;
   new: number;
   needs_quantity: number;
+  unit_not_clear?: number;
   skipped: number;
   not_on_sheet: { count: number; first_names: string[] };
+};
+
+/** "On this sheet, what does 'PC' mean?" — one per unit word that is not clear. */
+export type UnitQuestion = {
+  word: string;
+  written: string;
+  lines: number;
+  answer: string | null;
+  remembered: string | null;
 };
 
 export type Evaluation = {
@@ -68,6 +91,7 @@ export type Evaluation = {
   lines: ReviewLine[];
   summary: ReviewSummary;
   checks: SheetCheck[];
+  unit_questions?: UnitQuestion[];
   blocked: boolean;
 };
 
@@ -82,6 +106,7 @@ export type LineChoice = {
   quantity?: string;
   unit?: string;
   packSize?: string;
+  /** Unticked = the pack size is used for this count only, not saved on the item. */
   packRemember?: boolean;
   updatePackSize?: boolean;
   confirmUnusual?: boolean;
@@ -93,4 +118,6 @@ export type ListedTwiceMode = 'add_together' | 'keep_last';
 export type ReviewState = {
   choices: Record<string, LineChoice>;
   listedTwice: Record<string, ListedTwiceMode>;
+  /** The owner's answer per unit word on this sheet: { pc: 'packet' }. */
+  unitWords: Record<string, string>;
 };

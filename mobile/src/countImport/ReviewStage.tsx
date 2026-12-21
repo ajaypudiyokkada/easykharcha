@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import type { CountImport } from '../api/countImports';
+import type { CountImport, ReadyDraft } from '../api/countImports';
 import type {
   Evaluation,
   LineChoice,
@@ -19,7 +19,16 @@ import { rowErrorStore } from './confirmStore';
 import { EditNameSheet } from './EditNameSheet';
 import { LineCard } from './LineCard';
 import { PickStockItemSheet } from './PickStockItemSheet';
-import { emptyState, groupOf, reviewTotals, toPayload, type LineGroup } from './review';
+import {
+  UNIT_ANSWERS,
+  emptyState,
+  groupOf,
+  newItemUnitFor,
+  reviewTotals,
+  sameAnswer,
+  toPayload,
+  type LineGroup,
+} from './review';
 import { reviewStorage } from './reviewStore';
 
 const s = strings.importCount.review;
@@ -94,7 +103,7 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
     async (next: ReviewState, lines: ReviewLine[]): Promise<Evaluation> =>
       authedFetch<Evaluation>(evaluateUrl, {
         method: 'POST',
-        body: { lines: toPayload(next, lines) },
+        body: { lines: toPayload(next, lines), unit_words: next.unitWords },
       }),
     [authedFetch, evaluateUrl],
   );
@@ -162,6 +171,10 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
     setEditLine(null);
   }
 
+  function setUnitWord(word: string, unit: string) {
+    setState((current) => ({ ...current, unitWords: { ...current.unitWords, [word]: unit } }));
+  }
+
   function setListedTwice(itemId: number | null, mode: ListedTwiceMode) {
     if (itemId === null) return;
     setState((current) => ({
@@ -202,13 +215,20 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
     setState((current) => {
       const choices = { ...current.choices };
       for (const line of evaluation.lines) {
-        if (line.decision === null && line.match.status === 'new_item' && line.suggested_new_item) {
+        const unit = newItemUnitFor(line);
+        // A line whose unit is still unclear is never added: the owner answers the unit first.
+        if (
+          unit &&
+          line.decision === null &&
+          line.match.status === 'new_item' &&
+          line.suggested_new_item
+        ) {
           choices[line.line_id] = {
             ...choices[line.line_id],
             decision: 'new_item',
             newItem: {
               name: line.suggested_new_item.name,
-              unit: line.suggested_new_item.unit ?? 'piece',
+              unit,
               category: line.suggested_new_item.low_stock_category,
             },
           };
@@ -222,6 +242,8 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
   const pendingNew = evaluation.lines.filter(
     (line) => line.decision === null && line.match.status === 'new_item' && line.suggested_new_item,
   );
+  const addable = pendingNew.filter((line) => newItemUnitFor(line) !== null);
+  const needUnit = pendingNew.length - addable.length;
   const everythingNew =
     evaluation.lines.length > 0 &&
     evaluation.lines.every((line) => line.match.status === 'new_item');
@@ -245,11 +267,15 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
         name:
           newLineObj.suggested_new_item?.name ??
           (newLineObj.name_english || newLineObj.name_as_written),
-        unit: newLineObj.suggested_new_item?.unit ?? 'piece',
+        unit: newItemUnitFor(newLineObj) ?? '',
         category: newLineObj.suggested_new_item?.low_stock_category ?? 'dry_staples',
       })
-    : { name: '', unit: 'piece', category: 'dry_staples' };
+    : { name: '', unit: '', category: 'dry_staples' };
   const summary = evaluation.summary;
+  const questions = evaluation.unit_questions ?? [];
+  const readyDraft = imp.draft as ReadyDraft | undefined;
+  const pages = readyDraft?.pages;
+  const dropped = readyDraft?.counts?.duplicates_dropped ?? 0;
   const notOnSheet = summary.not_on_sheet;
 
   const bar = (
@@ -299,6 +325,45 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
           </Banner>
         ) : null}
 
+        {pages && pages.unreadable.length > 0 ? (
+          <Banner kind="warning">{s.pagesUnreadable(pages.unreadable)}</Banner>
+        ) : null}
+        {dropped > 0 ? <Small style={styles.muted}>{s.duplicatesDropped(dropped)}</Small> : null}
+
+        {questions.length > 0 ? (
+          <View style={styles.notice}>
+            <Heading level={3}>{s.unitQuestionTitle}</Heading>
+            {questions.map((question) => {
+              const answer = state.unitWords[question.word] ?? question.answer;
+              return (
+                <View key={question.word} style={styles.question}>
+                  <Body style={styles.bold}>
+                    {question.word === '(none)'
+                      ? s.unitQuestionNone
+                      : s.unitQuestion(question.written || question.word)}
+                  </Body>
+                  <Small style={styles.muted}>
+                    {s.unitQuestionLines(question.lines)}
+                    {question.remembered && !state.unitWords[question.word]
+                      ? ` · ${s.unitRemembered}`
+                      : ''}
+                  </Small>
+                  <View style={styles.chips}>
+                    {UNIT_ANSWERS.map((unit) => (
+                      <Chip
+                        key={unit}
+                        label={unit}
+                        active={sameAnswer(answer, unit)}
+                        onPress={() => setUnitWord(question.word, unit)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+
         {notOnSheet.count > 0 ? (
           <View style={styles.notice}>
             <Body style={styles.bold}>{s.notOnSheet(notOnSheet.count)}</Body>
@@ -318,19 +383,19 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
           </View>
         ) : null}
 
-        {everythingNew && isOwner && pendingNew.length > 0 ? (
+        {everythingNew && isOwner && addable.length > 0 ? (
           <View style={styles.notice}>
             <Heading level={3}>{s.allNew(evaluation.lines.length)}</Heading>
             <Small style={styles.muted}>{s.allNewBody}</Small>
             <Button
-              label={s.addAll(pendingNew.length)}
+              label={s.addAll(addable.length)}
               variant="primary"
               onPress={() => setAddAllOpen(true)}
             />
           </View>
-        ) : pendingNew.length > 1 && isOwner ? (
+        ) : addable.length > 1 && isOwner ? (
           <Button
-            label={s.addAll(pendingNew.length)}
+            label={s.addAll(addable.length)}
             variant="secondary"
             onPress={() => setAddAllOpen(true)}
           />
@@ -430,12 +495,13 @@ export function ReviewStage({ imp, businessId, isOwner, onLeave, onContinue }: P
       <Sheet visible={addAllOpen} onClose={() => setAddAllOpen(false)} title={s.addAllTitle}>
         <View style={styles.sheetStack}>
           <Small style={styles.muted}>{s.addAllBody}</Small>
-          {pendingNew.map((line) => (
+          {addable.map((line) => (
             <View key={line.line_id} style={styles.addAllRow}>
               <Body style={[styles.bold, styles.flex]}>{line.suggested_new_item?.name}</Body>
-              <Small style={styles.muted}>{line.suggested_new_item?.unit ?? 'piece'}</Small>
+              <Small style={styles.muted}>{newItemUnitFor(line)}</Small>
             </View>
           ))}
+          {needUnit > 0 ? <Small style={styles.warn}>{s.addAllNeedUnit(needUnit)}</Small> : null}
           <Button label={s.addAllConfirm} variant="primary" onPress={addAllNew} />
           <Button label={s.cancel} variant="secondary" onPress={() => setAddAllOpen(false)} />
         </View>
@@ -455,6 +521,8 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 const styles = StyleSheet.create({
   page: { gap: spacing.md },
+  question: { gap: spacing.xs },
+  warn: { color: colours.warning, fontFamily: fonts.bodyBold },
   flex: { flex: 1, minWidth: 0 },
   muted: { color: colours.muted },
   bold: { fontFamily: fonts.bodyExtraBold },

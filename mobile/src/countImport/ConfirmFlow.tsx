@@ -28,7 +28,14 @@ import { MIN_TOUCH_TARGET } from '../ui/constants';
 import { Chip } from './AddNewItemSheet';
 import { confirmStorage, rowErrorStore, type ConfirmProgress } from './confirmStore';
 import { countImportStorage } from './importStore';
-import { emptyState, reviewTotals, toConfirmLines, toListedTwice, toPayload } from './review';
+import {
+  emptyState,
+  reviewTotals,
+  toConfirmLines,
+  toListedTwice,
+  toPayload,
+  toUnitWords,
+} from './review';
 import { reviewStorage } from './reviewStore';
 
 const s = strings.importCount;
@@ -110,6 +117,7 @@ export function ConfirmFlow({ business, importId, fromStarting }: Props) {
           ...(countDate ? { count_date: countDate } : {}),
           count_type: countType,
           lines: toPayload(state, sheetLines),
+          unit_words: toUnitWords(state),
         },
       }),
     [authedFetch, base],
@@ -250,6 +258,7 @@ export function ConfirmFlow({ business, importId, fromStarting }: Props) {
           add_anyway: needsAddAnyway && addAnyway,
           lines: toConfirmLines(review, lines),
           listed_twice: toListedTwice(review),
+          unit_words: toUnitWords(review),
         },
       });
       await saved(count, count.id, status === 200);

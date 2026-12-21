@@ -47,6 +47,10 @@ export function AddNewItemSheet({ visible, onClose, initial, onSave }: Props) {
       setError(s.nameNeeded);
       return;
     }
+    if (!unit) {
+      setError(s.unitNeeded);
+      return;
+    }
     setBusy(true);
     const problem = await onSave({ name: name.trim(), unit, category });
     setBusy(false);

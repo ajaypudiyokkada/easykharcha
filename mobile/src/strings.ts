@@ -1021,7 +1021,7 @@ export const strings = {
     cancel: 'Cancel',
     photoStart: {
       title: 'Use a photo of your sheet',
-      subtitle: 'Take a clear photo of one stock count sheet.',
+      subtitle: 'Take a clear photo of your stock count sheet. A long sheet can be several photos.',
       tipsTitle: 'For a clear photo',
       tips: [
         'Lay the sheet flat and use good light.',
@@ -1029,14 +1029,18 @@ export const strings = {
         'Write one item per line, with the name, quantity and unit.',
       ],
       take: 'Take a photo',
-      choose: 'Choose photo',
+      choose: 'Choose photos',
     },
     preview: {
-      title: 'Check your photo',
-      body: 'Make sure the whole sheet is clear before you send it.',
-      use: 'Use this photo',
-      retake: 'Retake',
-      alt: 'Your stock sheet photo',
+      title: 'Check your photos',
+      body: 'Make sure each page is clear. Add another photo for the next page.',
+      use: (n: number) => (n === 1 ? 'Use this photo' : `Use these ${n} photos`),
+      retake: 'Start again',
+      alt: (page: number) => `Page ${page} of your stock sheet`,
+      page: (n: number) => `Page ${n}`,
+      addMore: 'Add another photo',
+      remove: 'Remove',
+      tooMany: 'You can add up to 8 photos.',
     },
     wrongPhoto: {
       title: 'This photo cannot be used',
@@ -1183,9 +1187,25 @@ export const strings = {
       noMatch: 'No matching item',
       needsQuantity: 'Type the quantity for this line.',
       missingUnit: 'Choose the unit this was counted in.',
+      unitNotClear: 'Unit not clear',
+      unitNotClearBody: 'Choose what this was counted in.',
+      unitQuestionTitle: 'What do the units mean?',
+      unitQuestion: (written: string) => `On this sheet, what does '${written}' mean?`,
+      unitQuestionNone: 'Some lines have no unit written. What were they counted in?',
+      unitQuestionLines: (n: number) => (n === 1 ? '1 line' : `${n} lines`),
+      unitRemembered: 'From your last sheet. Change it if it is wrong.',
+      pagesUnreadable: (pages: number[]) =>
+        pages.length === 1
+          ? `Page ${pages[0]} could not be read. Its lines are not in this list.`
+          : `Pages ${pages.join(', ')} could not be read. Their lines are not in this list.`,
+      duplicatesDropped: (n: number) =>
+        n === 1
+          ? '1 line was on two photos and is listed once.'
+          : `${n} lines were on two photos and are listed once.`,
       unitMismatch: (written: string, counted: string) =>
         `You wrote ${written} but this item is counted in ${counted}. Change the unit.`,
-      packSize: (written: string, base: string) => `1 ${written} = how many ${base}?`,
+      packSize: (written: string, base: string, item?: string) =>
+        item ? `1 ${written} of ${item} = how many ${base}?` : `1 ${written} = how many ${base}?`,
       packSizeRemember: 'Remember for next time',
       packSizeDiffers: (saved: string, base: string) =>
         `Saved size is ${saved} ${base}. Use the new size or keep the saved one.`,
@@ -1193,9 +1213,12 @@ export const strings = {
       keepSaved: 'Keep the saved size',
       unusual: (qty: string) => `Check this: ${qty}`,
       unusualRight: 'This is right',
-      listedTwice: 'This item is on the sheet twice.',
+      listedTwice: 'This item is on the sheet more than once.',
+      keepLastNote: 'Only the last of these lines is counted.',
+      groupTotal: (lines: number, total: string) => `${lines} lines add up to ${total}`,
+      groupTotalWaiting: (lines: number) => `${lines} lines will be added together`,
       addTogether: 'Add them together',
-      keepLast: 'Keep the last one',
+      keepLast: 'Keep only the last one',
       fractional: 'A part of a piece was written. Check the quantity.',
       checkQuantity: 'The quantity was hard to read. Check it.',
       lowConfidence: 'Hard to read',
@@ -1216,6 +1239,10 @@ export const strings = {
       addAll: (n: number) => (n === 1 ? 'Add 1 new item' : `Add all ${n} new items`),
       addAllTitle: 'Add these new items?',
       addAllBody: 'They are created when you save the count, not before.',
+      addAllNeedUnit: (n: number) =>
+        n === 1
+          ? '1 line has no unit yet and is not added. Answer the unit question first.'
+          : `${n} lines have no unit yet and are not added. Answer the unit question first.`,
       addAllConfirm: 'Add them',
       cancel: 'Cancel',
       counted: (n: number) => (n === 1 ? '1 line will be counted' : `${n} lines will be counted`),
@@ -1245,6 +1272,7 @@ export const strings = {
       cancel: 'Cancel',
       nameExists: 'You already have an item with this name',
       nameNeeded: 'Enter a name.',
+      unitNeeded: 'Choose a unit.',
     },
     // Step SC-8: count date and type, confirm, saving, save failed, success.
     done: {
