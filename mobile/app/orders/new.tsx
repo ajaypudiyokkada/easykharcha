@@ -293,6 +293,8 @@ export default function NewOrder() {
 
   // The same money rules as Create invoice: GST modes ignore the flat tax; the server judges the
   // final numbers.
+  // "Sent to the kitchen" lines only make sense when the business uses kitchen tokens.
+  const kitchenOn = settings?.kitchen_tokens_enabled === true;
   const requireProof = settings?.require_payment_proof === true;
   const gstMode = settings?.gst_mode ?? 'off';
   const gstRate = settings?.gst_food_rate ?? null;
@@ -488,6 +490,9 @@ export default function NewOrder() {
       setSplitTotal(totals.total);
       setSplitErrors({ lines: {} });
     }
+    // The name typed with the order type (Takeaway · Rahul) is the customer's name: carry it over
+    // unless one was already typed. A table or a default label is not a customer name.
+    if (orderType !== 'dine_in' && label.trim() && !name.trim()) setName(label.trim());
     setStage({ kind: 'payment' });
   }
 
@@ -962,9 +967,11 @@ export default function NewOrder() {
       <Screen>
         <View style={styles.page}>
           {payHeader}
-          <Small style={styles.muted}>
-            {settleMode ? s.paymentSubtitleOpen : s.paymentSubtitle}
-          </Small>
+          {settleMode || kitchenOn ? (
+            <Small style={styles.muted}>
+              {settleMode ? s.paymentSubtitleOpen : s.paymentSubtitle}
+            </Small>
+          ) : null}
 
           {payNotices}
           <View style={styles.card}>
