@@ -20,7 +20,7 @@ from businesses.permissions import require_permission
 from businesses.plans import consume_ai_photos
 from counts.serializers import StockCountSerializer
 from invoices.images import ImageTooLarge, InvalidImage, absolute_path, delete_file, store_image
-from invoices.models import StoredImageKind
+from invoices.models import StoredImage, StoredImageKind
 
 from .confirm import confirm_import
 from .evaluate import evaluate_import
@@ -39,6 +39,7 @@ from .sheets import (
 )
 
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
+MAX_PHOTOS = 8  # pictures of one sheet in one import
 _PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
 _SHEET_EXTENSIONS = (".xlsx", ".csv")
 PERMISSION = "counts.import"
@@ -56,8 +57,24 @@ class PhotoRemoved(APIException):
     default_code = "PHOTO_REMOVED"
 
 
+class TooManyPhotos(APIException):
+    status_code = 400
+    default_detail = f"Add up to {MAX_PHOTOS} photos of a sheet at a time."
+    default_code = "TOO_MANY_PHOTOS"
+
+
+def too_many_photos() -> APIException:
+    return TooManyPhotos()
+
+
+def _is_photo(upload) -> bool:
+    name = (upload.name or "").lower()
+    return name.endswith(_PHOTO_EXTENSIONS) or (upload.content_type or "").startswith("image/")
+
+
 def _payload(imp: StockCountImport, user) -> dict:
     image = imp.image
+    pages = _page_stored_images(imp)
     data = {
         "id": imp.id,
         "source": imp.source,
@@ -70,6 +87,7 @@ def _payload(imp: StockCountImport, user) -> dict:
         "finished_at": imp.finished_at.isoformat() if imp.finished_at else None,
         "photo_available": image is not None and image.removed_at is None,
         "photo_removed": image is not None and image.removed_at is not None,
+        "photo_count": len(pages),
         "confirmed_count_id": imp.confirmed_count_id,
     }
     if imp.draft is not None and imp.status in (
@@ -98,6 +116,15 @@ def _get_import(business, import_id) -> StockCountImport:
     )
 
 
+def _page_stored_images(imp: StockCountImport) -> list:
+    """The stored photos of this import in page order (page 1 is `image`)."""
+    ids = [i for i in [imp.image_id, *(imp.extra_image_ids or [])] if i]
+    if not ids:
+        return []
+    by_id = {img.id: img for img in StoredImage.objects.filter(id__in=ids, business=imp.business)}
+    return [by_id[i] for i in ids if i in by_id]
+
+
 class StockCountImportCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -105,14 +132,19 @@ class StockCountImportCreateView(APIView):
         business = get_object_or_404(Business, id=business_id)
         require_permission(business, request.user, PERMISSION)
 
-        upload = request.FILES.get("file")
-        if upload is None:
+        uploads = request.FILES.getlist("file")
+        if not uploads:
             raise wrong_file_type()
-        name = (upload.name or "").lower()
+        first = uploads[0]
+        name = (first.name or "").lower()
         if name.endswith(_SHEET_EXTENSIONS):
-            return self._sheet(request, business, upload)
-        if name.endswith(_PHOTO_EXTENSIONS) or (upload.content_type or "").startswith("image/"):
-            return self._photo(request, business, upload)
+            if len(uploads) > 1:  # an Excel/CSV file is one file; photos are the many-page case
+                raise wrong_file_type()
+            return self._sheet(request, business, first)
+        if all(_is_photo(upload) for upload in uploads):
+            if len(uploads) > MAX_PHOTOS:
+                raise too_many_photos()
+            return self._photo(request, business, uploads)
         raise wrong_file_type()
 
     def _sheet(self, request, business, upload):
@@ -143,8 +175,8 @@ class StockCountImportCreateView(APIView):
         )
         return Response(_payload(imp, request.user), status=201)
 
-    def _photo(self, request, business, upload):
-        if upload.size > MAX_PHOTO_BYTES:
+    def _photo(self, request, business, uploads):
+        if any(upload.size > MAX_PHOTO_BYTES for upload in uploads):
             raise too_big()
         # Its own daily bucket: over it, the import is created already failed (nothing stored/read).
         if not limits.check_daily_stock_count_limit(business.id):
@@ -157,28 +189,40 @@ class StockCountImportCreateView(APIView):
                 finished_at=timezone.now(),
             )
             return Response(_payload(imp, request.user), status=202)
-        # Pricing step 1: one sheet read is one photo against the plan's monthly allowance.
-        consume_ai_photos(business, 1)
+        # Pricing step 1: every picture read is one photo against the plan's monthly allowance.
+        consume_ai_photos(business, len(uploads))
+        stored_images = []
         try:
-            stored = store_image(
-                business=business,
-                user=request.user,
-                kind=StoredImageKind.STOCK_COUNT_SHEET,
-                upload=upload,
-            )
+            for upload in uploads:
+                stored_images.append(
+                    store_image(
+                        business=business,
+                        user=request.user,
+                        kind=StoredImageKind.STOCK_COUNT_SHEET,
+                        upload=upload,
+                    )
+                )
         except ImageTooLarge:
             raise too_big() from None
         except InvalidImage:
             raise wrong_file_type() from None
         fixture = ""
         if settings.AI_FAKE:
-            fixture = str(request.data.get("fixture", "")).strip()[:40]
+            fixture = str(request.data.get("fixture", "")).strip()[:120]
+        # One page: the photo's own hash (so the same photo is recognised later). Several pages: a hash
+        # of all the page hashes in order.
+        sha = (
+            stored_images[0].sha256
+            if len(stored_images) == 1
+            else hashlib.sha256("".join(i.sha256 for i in stored_images).encode()).hexdigest()
+        )
         imp = StockCountImport.objects.create(
             business=business,
             created_by=request.user,
             source=CountImportSource.PHOTO,
-            image=stored,
-            file_sha256=stored.sha256,
+            image=stored_images[0],
+            extra_image_ids=[i.id for i in stored_images[1:]],
+            file_sha256=sha,
             fixture=fixture,
         )
         log_action(
@@ -187,6 +231,7 @@ class StockCountImportCreateView(APIView):
             business=business,
             import_id=imp.id,
             source="photo",
+            pages=len(stored_images),
         )
         if settings.AI_FAKE:
             process_stock_count_import(imp.id)
@@ -209,10 +254,11 @@ class StockCountImportDetailView(APIView):
         imp = _get_import(business, import_id)
         if imp.status != CountImportStatus.ABANDONED:
             now = timezone.now()
-            if imp.image is not None and imp.image.removed_at is None:
-                delete_file(imp.image)
-                imp.image.removed_at = now
-                imp.image.save(update_fields=["removed_at"])
+            for stored in _page_stored_images(imp):
+                if stored.removed_at is None:
+                    delete_file(stored)
+                    stored.removed_at = now
+                    stored.save(update_fields=["removed_at"])
             imp.status = CountImportStatus.ABANDONED
             imp.abandoned_at = now
             imp.draft = None
@@ -275,6 +321,7 @@ class StockCountImportEvaluateView(APIView):
             count_date=request.data.get("count_date"),
             count_type=request.data.get("count_type"),
             decisions=request.data.get("lines"),
+            unit_words=request.data.get("unit_words"),
         )
         return Response(result)
 
@@ -311,7 +358,12 @@ class StockCountImportPhotoView(APIView):
         business = get_object_or_404(Business, id=business_id)
         require_permission(business, request.user, PERMISSION)
         imp = _get_import(business, import_id)
-        image = imp.image
+        pages = _page_stored_images(imp)
+        try:
+            page = int(request.query_params.get("page", 1))
+        except (TypeError, ValueError):
+            page = 1
+        image = pages[page - 1] if 1 <= page <= len(pages) else imp.image
         if image is None:
             raise (
                 PhotoRemoved() if imp.status == CountImportStatus.ABANDONED else PhotoNotAvailable()

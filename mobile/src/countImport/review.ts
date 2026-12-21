@@ -1,11 +1,26 @@
 import type { Evaluation, LineChoice, ReviewLine, ReviewState } from '../api/countReview';
 
-export const UNIT_CHOICES = ['kg', 'g', 'L', 'ml', 'piece', 'pack', 'packet', 'dozen', 'tray'];
+export const UNIT_CHOICES = [
+  'kg',
+  'g',
+  'L',
+  'ml',
+  'piece',
+  'pack',
+  'packet',
+  'bottle',
+  'can',
+  'box',
+  'dozen',
+  'tray',
+];
+/** What the owner can answer to "what does PC mean on this sheet?" (and pick for one line). */
+export const UNIT_ANSWERS = ['piece', 'pack', 'bottle', 'can', 'box', 'kg', 'g', 'L', 'ml'];
 export const NEW_ITEM_UNITS = ['g', 'kg', 'ml', 'L', 'piece', 'pack', 'dozen'];
 // Only units the server accepts for a stock item (its `Unit` choices).
-export const NEW_ITEM_MORE_UNITS = ['tray', 'bottle', 'box', 'bag'];
+export const NEW_ITEM_MORE_UNITS = ['tray', 'bottle', 'can', 'box', 'bag'];
 
-export const emptyState = (): ReviewState => ({ choices: {}, listedTwice: {} });
+export const emptyState = (): ReviewState => ({ choices: {}, listedTwice: {}, unitWords: {} });
 
 /** What the evaluate endpoint is sent: one entry per line the owner has touched. A line with typed
  * edits but no decision yet is sent only when the server already treats it as matched (an edit
@@ -46,7 +61,7 @@ export function toPayload(state: ReviewState, lines: ReviewLine[]) {
   return out;
 }
 
-export type Attention = 'choose' | 'fix' | 'name' | 'confirm' | 'twice' | null;
+export type Attention = 'choose' | 'fix' | 'name' | 'confirm' | null;
 
 /** Does this line still block Continue? The server's states decide; this only reads them. */
 export function attentionFor(
@@ -59,12 +74,9 @@ export function attentionFor(
   if (line.unit_state !== 'ok') return 'fix';
   if (line.flags.includes('new_item_name_exists')) return 'name';
   if (line.flags.includes('unusual_quantity') && !choice?.confirmUnusual) return 'confirm';
-  if (
-    line.flags.includes('listed_twice') &&
-    (line.resolved_stock_item_id === null || !listedTwice[String(line.resolved_stock_item_id)])
-  ) {
-    return 'twice';
-  }
+  // Several lines on one item are simply added together; nothing to decide unless the owner wants
+  // only the last one.
+  void listedTwice;
   return null;
 }
 
@@ -92,6 +104,22 @@ export function groupOf(
   return attentionFor(line, choice, listedTwice) !== null ? 'check' : 'matched';
 }
 
+/** The unit a NEW stock item takes from its sheet line: what the sheet clearly said (kg, g, L, ml) or
+ * what the owner answered for it. Null while the unit is still unclear: such a line is never added. */
+export function newItemUnitFor(line: ReviewLine): string | null {
+  if (line.suggested_new_item?.unit) return line.suggested_new_item.unit;
+  if (line.unit_state === 'unit_not_clear' || line.unit_clear === false) {
+    if (!line.unit_answered_by) return null;
+  }
+  const unit = line.unit_as_written;
+  if (!unit) return null;
+  return unit === 'packet' ? 'pack' : unit;
+}
+
+/** "pack" and "packet" are one answer. */
+export const sameAnswer = (a: string | null | undefined, b: string) =>
+  (a === 'packet' ? 'pack' : a) === (b === 'packet' ? 'pack' : b);
+
 export function baseUnitOf(unit: string): string {
   if (unit === 'kg' || unit === 'g' || unit === 'tonne') return 'g';
   if (unit === 'L' || unit === 'ml') return 'ml';
@@ -118,9 +146,13 @@ export function toConfirmLines(state: ReviewState, lines: ReviewLine[]) {
       ...(choice?.remember === true ? { remember: true } : {}),
       ...(choice?.confirmUnusual ? { confirm_unusual: true } : {}),
       ...(choice?.updatePackSize ? { update_pack_size: true } : {}),
+      ...(choice?.packRemember === false ? { remember_pack_size: false } : {}),
     };
   });
 }
+
+/** The owner's answer to each unit word, sent with every evaluate and the confirm. */
+export const toUnitWords = (state: ReviewState) => state.unitWords;
 
 /** The "this item is on the sheet twice" answers, in the shape confirm expects. */
 export function toListedTwice(state: ReviewState) {

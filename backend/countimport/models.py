@@ -53,7 +53,10 @@ class StockCountImport(models.Model):
         blank=True,
         related_name="stock_count_imports",
     )
-    # AI_FAKE only: which canned sheet reading to return.
+    # Pages 2, 3... of a sheet photographed in several pictures (StoredImage ids, in page order); `image`
+    # is page 1. Empty for a one-photo sheet and for Excel/CSV.
+    extra_image_ids = models.JSONField(default=list, blank=True)
+    # AI_FAKE only: which canned sheet reading to return (one name per page, comma separated).
     fixture = models.CharField(max_length=40, blank=True, default="")
     draft = models.JSONField(null=True, blank=True)
     model_used = models.CharField(max_length=60, blank=True, default="")
@@ -110,3 +113,24 @@ class StockItemAlias(models.Model):
 
     def __str__(self) -> str:
         return f"{self.normalized_alias} -> {self.stock_item_id or 'not an item'}"
+
+
+class CountUnitWord(models.Model):
+    """What this business means by a unit word on its count sheets ("PC" = pack). Asked once per word on
+    the review of a photographed sheet, then pre-filled (and still changeable) on the next one. Written
+    only by the confirm step, from what the owner chose."""
+
+    business = models.ForeignKey(
+        Business, on_delete=models.CASCADE, related_name="count_unit_words"
+    )
+    word = models.CharField(max_length=20)
+    unit = models.CharField(max_length=10)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["business", "word"], name="unique_count_unit_word")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.word} = {self.unit}"

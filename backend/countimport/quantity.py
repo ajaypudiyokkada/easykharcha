@@ -179,3 +179,20 @@ def _parse_clean(raw: str) -> QuantityParse:
         return QuantityParse(_quantized(value), unit, flags, unit_word)
 
     return QuantityParse(None, None, ["ambiguous" if re.search(r"\d", raw) else "unreadable"])
+
+
+# Photo sheets: only a unit that cannot mean two things is filled in. "PC", "pcs", "nos", "pkt" or no
+# unit at all could be a piece, a pack, a bottle... so the owner is asked once per written word.
+CLEAR_UNITS = frozenset({"kg", "g", "L", "ml"})
+NO_UNIT_WORD = "(none)"
+
+
+def is_clear_unit(unit: str | None) -> bool:
+    return (unit or "") in CLEAR_UNITS
+
+
+def unit_word_key(raw: str | None) -> str:
+    """The key the owner's answer to "what does PC mean?" is stored under: the unit word as written,
+    lower-cased ("PC" and "Pc" are one word); NO_UNIT_WORD when the line has no unit at all."""
+    word = re.sub(r"\s+", " ", str(raw or "")).strip().rstrip(".").lower()
+    return word[:20] if word else NO_UNIT_WORD

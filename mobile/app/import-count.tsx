@@ -23,6 +23,7 @@ const POLL_MS = 2000;
 const SLOW_AFTER_MS = 30_000;
 const TOO_LONG_AFTER_MS = 180_000;
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const MAX_PHOTOS = 8; // pictures of one sheet in one import (the server allows the same)
 const MAX_SHEET_BYTES = 2 * 1024 * 1024;
 
 type Mode = 'photo' | 'file';
@@ -34,7 +35,7 @@ type Stage =
   | { kind: 'photoStart' }
   | { kind: 'fileStart' }
   | { kind: 'badFile'; mode: Mode; problem: Problem }
-  | { kind: 'preview'; file: File; previewUrl: string }
+  | { kind: 'preview'; pages: { file: File; url: string }[] }
   | { kind: 'uploading' }
   | { kind: 'mapping'; imp: CountImport; error: string | null }
   | { kind: 'reading'; imp: CountImport }
@@ -143,22 +144,32 @@ export default function ImportCount() {
     };
   }, [readingId, business, authedFetch, showImport]);
 
-  async function choosePhoto(camera: boolean) {
+  /** Photos of the sheet, one or several (a long sheet is photographed in pages). The camera takes
+   * one at a time; the gallery picker takes many. Each one is added after the ones already chosen. */
+  async function choosePhoto(camera: boolean, existing: { file: File; url: string }[] = []) {
     const files = await pickFiles({
       accept: 'image/jpeg,image/png,image/webp',
       capture: camera ? 'environment' : undefined,
+      multiple: !camera,
     });
-    const file = files[0];
-    if (!file) return;
-    if (validateImageType(file)) {
-      setStage({ kind: 'badFile', mode: 'photo', problem: 'wrong_type' });
+    if (files.length === 0) {
+      if (existing.length > 0) setStage({ kind: 'preview', pages: existing });
       return;
     }
-    if (file.size > MAX_PHOTO_BYTES) {
-      setStage({ kind: 'badFile', mode: 'photo', problem: 'too_big' });
-      return;
+    const pages = [...existing];
+    for (const file of files) {
+      if (validateImageType(file) || file.size > MAX_PHOTO_BYTES) {
+        pages.forEach((page) => URL.revokeObjectURL(page.url));
+        setStage({
+          kind: 'badFile',
+          mode: 'photo',
+          problem: validateImageType(file) ? 'wrong_type' : 'too_big',
+        });
+        return;
+      }
+      if (pages.length < MAX_PHOTOS) pages.push({ file, url: URL.createObjectURL(file) });
     }
-    setStage({ kind: 'preview', file, previewUrl: URL.createObjectURL(file) });
+    setStage({ kind: 'preview', pages });
   }
 
   async function chooseSheetFile() {
@@ -174,21 +185,22 @@ export default function ImportCount() {
       setStage({ kind: 'badFile', mode: 'file', problem: 'too_big' });
       return;
     }
-    await upload(file, 'file');
+    await upload([file], 'file');
   }
 
   function dropPreview() {
-    if (stage.kind === 'preview') URL.revokeObjectURL(stage.previewUrl);
+    if (stage.kind === 'preview') stage.pages.forEach((page) => URL.revokeObjectURL(page.url));
   }
 
-  async function upload(file: File, mode: Mode) {
+  async function upload(files: File[], mode: Mode) {
     if (!business || uploadingRef.current) return;
     uploadingRef.current = true;
     setStage({ kind: 'uploading' });
     try {
-      const toSend = mode === 'photo' ? await resizeImageForUpload(file) : file;
+      const toSend = mode === 'photo' ? await Promise.all(files.map(resizeImageForUpload)) : files;
       const form = new FormData();
-      form.append('file', toSend, toSend.name);
+      // The pages go in the order they were added: that is the order the sheet is read in.
+      toSend.forEach((file) => form.append('file', file, file.name));
       const imp = await authedFetch<CountImport>(
         `/businesses/${business.id}/stock-count-imports/`,
         {
@@ -202,6 +214,8 @@ export default function ImportCount() {
       const code = err instanceof ApiError ? err.code : undefined;
       if (code === 'WRONG_FILE_TYPE' || code === 'INVALID_FILE') {
         setStage({ kind: 'badFile', mode, problem: 'wrong_type' });
+      } else if (code === 'TOO_MANY_PHOTOS') {
+        setStage({ kind: 'badFile', mode, problem: 'too_big' });
       } else if (code === 'TOO_BIG') {
         setStage({ kind: 'badFile', mode, problem: 'too_big' });
       } else if (code === 'TOO_MANY_ROWS') {
@@ -446,22 +460,49 @@ export default function ImportCount() {
               }}
             />
             <Small style={styles.muted}>{s.preview.body}</Small>
-            <View style={styles.previewBox}>
-              {React.createElement('img', {
-                src: stage.previewUrl,
-                alt: s.preview.alt,
-                style: { maxWidth: '100%', maxHeight: 420, objectFit: 'contain' },
-              })}
-            </View>
+            {stage.pages.map((page, index) => (
+              <View key={page.url} style={styles.previewBox}>
+                <View style={styles.row}>
+                  <Body style={[styles.bold, styles.flex]}>{s.preview.page(index + 1)}</Body>
+                  {stage.pages.length > 1 ? (
+                    <Button
+                      label={s.preview.remove}
+                      variant="link"
+                      onPress={() => {
+                        URL.revokeObjectURL(page.url);
+                        setStage({
+                          kind: 'preview',
+                          pages: stage.pages.filter((p) => p !== page),
+                        });
+                      }}
+                    />
+                  ) : null}
+                </View>
+                {React.createElement('img', {
+                  src: page.url,
+                  alt: s.preview.alt(index + 1),
+                  style: { maxWidth: '100%', maxHeight: 360, objectFit: 'contain' },
+                })}
+              </View>
+            ))}
             <Button
-              label={s.preview.use}
+              label={s.preview.use(stage.pages.length)}
               variant="primary"
               onPress={() => {
-                const { file } = stage;
+                const files = stage.pages.map((page) => page.file);
                 dropPreview();
-                void upload(file, 'photo');
+                void upload(files, 'photo');
               }}
             />
+            {stage.pages.length < MAX_PHOTOS ? (
+              <Button
+                label={s.preview.addMore}
+                variant="secondary"
+                onPress={() => void choosePhoto(false, stage.pages)}
+              />
+            ) : (
+              <Small style={styles.muted}>{s.preview.tooMany}</Small>
+            )}
             <Button
               label={s.preview.retake}
               variant="secondary"

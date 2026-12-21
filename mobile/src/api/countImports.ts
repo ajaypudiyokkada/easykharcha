@@ -25,6 +25,9 @@ export type MappingDraft = {
 export type ReadyDraft = {
   lines: { line_id: string; name_as_written: string }[];
   sheet_date?: string | null;
+  /** Pictures read, and the page numbers that could not be read. */
+  pages?: { total: number; unreadable: number[] };
+  counts?: { duplicates_dropped?: number };
 };
 
 export type CountImport = {
@@ -36,6 +39,8 @@ export type CountImport = {
   created_at: string;
   photo_available: boolean;
   photo_removed: boolean;
+  /** How many pictures of the sheet were read (1 for a one-photo sheet). */
+  photo_count?: number;
   /** Set once the sheet has been saved as a count. */
   confirmed_count_id?: number | null;
   draft?: MappingDraft | ReadyDraft;

@@ -3,11 +3,12 @@ import { StyleSheet, View } from 'react-native';
 
 import type { LineChoice, ListedTwiceMode, ReviewLine } from '../api/countReview';
 import type { StockItem } from '../api/stock';
+import { formatQtyPlural } from '../format';
 import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Body, Button, Checkbox, Small, TextField } from '../ui';
 import { Chip } from './AddNewItemSheet';
-import { UNIT_CHOICES, attentionFor, baseUnitOf } from './review';
+import { UNIT_ANSWERS, UNIT_CHOICES, attentionFor, baseUnitOf } from './review';
 
 const s = strings.importCount.review;
 
@@ -186,6 +187,23 @@ export function LineCard({
       {!unresolved && line.unit_state === 'needs_quantity' ? (
         <Small style={styles.warn}>{s.needsQuantity}</Small>
       ) : null}
+      {line.unit_state === 'unit_not_clear' ? (
+        <View style={styles.block}>
+          <Small style={styles.warn}>
+            {s.unitNotClear}. {s.unitNotClearBody}
+          </Small>
+          <View style={styles.chips}>
+            {UNIT_ANSWERS.map((unit) => (
+              <Chip
+                key={unit}
+                label={unit}
+                active={choice?.unit === unit}
+                onPress={() => onChange({ unit })}
+              />
+            ))}
+          </View>
+        </View>
+      ) : null}
       {!unresolved && line.unit_state === 'missing_unit' ? (
         <View style={styles.block}>
           <Small style={styles.warn}>{s.missingUnit}</Small>
@@ -223,7 +241,7 @@ export function LineCard({
       {!unresolved && line.unit_state === 'needs_pack_size' ? (
         <View style={styles.block}>
           <TextField
-            label={s.packSize(unitValue || 'pack', baseUnit)}
+            label={s.packSize(unitValue || 'pack', baseUnit, item?.name ?? line.new_item?.name)}
             value={choice?.packSize ?? ''}
             keyboardType="decimal-pad"
             onChangeText={(value) => onChange({ packSize: value })}
@@ -268,31 +286,33 @@ export function LineCard({
       ) : null}
       {flags.includes('listed_twice') && line.resolved_stock_item_id !== null ? (
         <View style={styles.block}>
-          <Small style={styles.warn}>{s.listedTwice}</Small>
-          <View style={styles.actions}>
-            <View style={styles.flex}>
-              <Button
-                label={s.addTogether}
-                variant={
-                  listedTwice[String(line.resolved_stock_item_id)] === 'add_together'
-                    ? 'primary'
-                    : 'secondary'
-                }
-                onPress={() => onListedTwice('add_together')}
-              />
-            </View>
-            <View style={styles.flex}>
-              <Button
-                label={s.keepLast}
-                variant={
-                  listedTwice[String(line.resolved_stock_item_id)] === 'keep_last'
-                    ? 'primary'
-                    : 'secondary'
-                }
-                onPress={() => onListedTwice('keep_last')}
-              />
-            </View>
-          </View>
+          <Small style={styles.warn}>
+            {listedTwice[String(line.resolved_stock_item_id)] === 'keep_last'
+              ? s.keepLastNote
+              : line.group_total?.total
+                ? s.groupTotal(
+                    line.group_total.lines,
+                    formatQtyPlural(line.group_total.total, line.group_total.unit),
+                  )
+                : line.group_total
+                  ? s.groupTotalWaiting(line.group_total.lines)
+                  : s.listedTwice}
+          </Small>
+          <Button
+            label={
+              listedTwice[String(line.resolved_stock_item_id)] === 'keep_last'
+                ? s.addTogether
+                : s.keepLast
+            }
+            variant="link"
+            onPress={() =>
+              onListedTwice(
+                listedTwice[String(line.resolved_stock_item_id)] === 'keep_last'
+                  ? 'add_together'
+                  : 'keep_last',
+              )
+            }
+          />
         </View>
       ) : null}
       {flags.includes('new_item_name_exists') ? (

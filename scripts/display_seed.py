@@ -259,4 +259,56 @@ for _n in range(2):
 
         _tab_guest = Tab.objects.get(id=_tab_id).guest_id
 print("TAB", _tab_id)
+# A read count sheet (the Wings sheet, two pages) waiting for review: units to ask about, a different
+# powder that must not be matched, three Fast&Up lines that add up. No photo, no AI call.
+from ai.count_schema import SheetReading
+from ai.provider.count_fixtures import FIXTURES as _COUNT_FIXTURES
+from ai.provider.errors import AiProviderCallError
+from countimport.matching import match_draft_lines
+from countimport.models import CountImportSource, CountImportStatus, StockCountImport
+from countimport.sheets import draft_counts, lines_from_reading, merge_page_readings
+from stock.models import Unit
+
+for _name, _unit, _family in (
+    ("Coffee powder", Unit.G, "weight"),
+    ("Water bottle", Unit.BOTTLE, "count"),
+    ("Fast & Up", Unit.PIECE, "count"),
+    ("Canned drink", Unit.CAN, "count"),
+):
+    StockItem.objects.get_or_create(
+        business=business,
+        name=_name,
+        defaults={"unit": _unit, "unit_family": _family, "created_by": owner},
+    )
+
+
+def _no_ai(lines, items):
+    raise AiProviderCallError("display seed: no AI")
+
+
+_readings = [
+    SheetReading.model_validate(_COUNT_FIXTURES[k]).sanitized()
+    for k in ("wings_page_1", "wings_page_2")
+]
+_merged = merge_page_readings(_readings)
+_sheet_lines, _sheet_dropped = lines_from_reading(_merged)
+match_draft_lines(business, _sheet_lines, provider=_no_ai, record=False)
+_counts = draft_counts(_sheet_lines, _sheet_dropped)
+_counts["duplicates_dropped"] = sum(len(r["lines"]) for r in _readings) - len(_merged)
+_count_import = StockCountImport.objects.create(
+    business=business,
+    created_by=owner,
+    source=CountImportSource.PHOTO,
+    status=CountImportStatus.READY,
+    finished_at=timezone.now(),
+    draft={
+        "source": "photo",
+        "lines": _sheet_lines,
+        "sheet_date": None,
+        "sheet_date_printed": None,
+        "counts": _counts,
+        "pages": {"total": 2, "unreadable": []},
+    },
+)
+print("COUNTIMPORT", _count_import.id)
 print("SEED OK", business.id, t1["order_id"])
