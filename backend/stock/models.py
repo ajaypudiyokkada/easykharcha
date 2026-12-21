@@ -192,13 +192,18 @@ class SellItem(models.Model):
     class Meta:
         ordering = ("name",)
         constraints = [
+            # Only ACTIVE dishes own a name or a short code: a turned-off dish never blocks a new or
+            # renamed one (turning it back on is checked in the view).
             models.UniqueConstraint(
-                Lower("name"), "business", name="unique_sell_item_name_per_business"
+                Lower("name"),
+                "business",
+                condition=models.Q(active=True),
+                name="unique_sell_item_name_per_business",
             ),
             models.UniqueConstraint(
                 "business",
                 "short_code",
-                condition=~models.Q(short_code=""),
+                condition=~models.Q(short_code="") & models.Q(active=True),
                 name="unique_sell_item_short_code_per_business",
             ),
         ]

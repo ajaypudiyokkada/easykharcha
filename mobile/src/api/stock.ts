@@ -105,6 +105,8 @@ export type SellItem = {
   /** Step F2: the food mark; blank means not set. */
   food_type: FoodType;
   active: boolean;
+  /** Owner/Manager list only: true when this dish was never sold, so it can be deleted. */
+  can_delete?: boolean | null;
   created_at: string;
 };
 

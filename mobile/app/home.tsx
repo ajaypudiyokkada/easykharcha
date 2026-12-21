@@ -337,6 +337,7 @@ function OwnerHome() {
   );
   const [salesDay, setSalesDay] = useState<SaleDay | null>(null);
   const [needsIngredientsCount, setNeedsIngredientsCount] = useState(0);
+  const [checkRecipesCount, setCheckRecipesCount] = useState(0);
   const [lowStockCount, setLowStockCount] = useState<number | null>(null);
   const [weekCost, setWeekCost] = useState<SalesVsCost | null>(null);
   const [recipeCoveragePct, setRecipeCoveragePct] = useState<string | null>(null);
@@ -377,11 +378,12 @@ function OwnerHome() {
     }
     if (isOwner) {
       authedFetch<SellItem[]>(`/businesses/${business.id}/sell-items/`)
-        .then((items) =>
-          setNeedsIngredientsCount(
-            items.filter((item) => item.recipe_status !== 'confirmed').length,
-          ),
-        )
+        .then((items) => {
+          // Only dishes on sale: no ingredients yet vs an EK estimate waiting to be checked.
+          const live = items.filter((item) => item.active);
+          setNeedsIngredientsCount(live.filter((item) => item.recipe_status === 'none').length);
+          setCheckRecipesCount(live.filter((item) => item.recipe_status === 'unconfirmed').length);
+        })
         .catch(() => {});
     }
     if (canSeeAlerts && alertsOnPlan) {
@@ -440,7 +442,8 @@ function OwnerHome() {
   const checklistDismissed = Boolean(business.checklist_dismissed_at);
   const setupOpen = isOwner && skippedSteps.length > 0 && !checklistDismissed;
   const firstCountLeft = isOwner && today?.is_first_count === true;
-  const recipesLeft = isOwner && needsIngredientsCount > 0;
+  const recipesLeft = isOwner && needsIngredientsCount + checkRecipesCount > 0;
+  const recipesFilter = needsIngredientsCount > 0 ? 'needs_ingredients' : 'check_recipes';
   const setupLeft = (firstCountLeft ? 1 : 0) + (recipesLeft ? 1 : 0);
 
   async function handleDismissChecklist() {
@@ -457,7 +460,7 @@ function OwnerHome() {
   }
 
   function openSetupLeft() {
-    router.push(firstCountLeft ? '/count' : '/settings/sell?filter=needs_ingredients');
+    router.push(firstCountLeft ? '/count' : `/settings/sell?filter=${recipesFilter}`);
   }
 
   // --- Sales ---
@@ -591,16 +594,20 @@ function OwnerHome() {
         <Pressable
           accessibilityRole="button"
           style={styles.setupCard}
-          onPress={() => router.push('/settings/sell?filter=needs_ingredients')}
+          onPress={() => router.push(`/settings/sell?filter=${recipesFilter}`)}
         >
           <View style={styles.setupIcon}>
             <Icon name="info" size={20} colour={colours.card} />
           </View>
           <View style={styles.entryMain}>
             <Body style={styles.attentionTitle}>
-              {s.needsIngredientsTitle(needsIngredientsCount)}
+              {needsIngredientsCount > 0
+                ? s.needsIngredientsTitle(needsIngredientsCount)
+                : s.checkRecipesTitle(checkRecipesCount)}
             </Body>
-            <Small style={styles.entryMeta}>{s.needsIngredientsBody}</Small>
+            <Small style={styles.entryMeta}>
+              {needsIngredientsCount > 0 ? s.needsIngredientsBody : s.checkRecipesBody}
+            </Small>
           </View>
           <Icon name="chevronRight" size={20} colour={colours.muted} />
         </Pressable>

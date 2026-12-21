@@ -6,6 +6,7 @@ from .views import (
     BaseUsedInView,
     LowStockListView,
     SellItemBulkCreateView,
+    SellItemDeleteUnusedView,
     SellItemDetailView,
     SellItemGroupOrderView,
     SellItemListView,
@@ -66,6 +67,11 @@ urlpatterns = [
         "businesses/<int:business_id>/bases/<int:base_id>/used-in/",
         BaseUsedInView.as_view(),
         name="base-used-in",
+    ),
+    path(
+        "businesses/<int:business_id>/sell-items/delete-unused/",
+        SellItemDeleteUnusedView.as_view(),
+        name="sell-item-delete-unused",
     ),
     path(
         "businesses/<int:business_id>/sell-items/<int:item_id>/",
