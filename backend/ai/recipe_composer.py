@@ -9,6 +9,8 @@ that wasn't in the dish list or a sector's own knowledge library."""
 import hashlib
 import logging
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from decimal import Decimal
 
 from django.conf import settings
@@ -17,7 +19,7 @@ from . import limits
 from .base_discovery import _word_tokens, discover_bases
 from .classification import classify_dishes
 from .exceptions import AiDailyLimitReached, AiUnavailable
-from .ingredient_names import display_name, split_note
+from .ingredient_names import display_name, name_words, split_note
 from .knowledge import load_library
 from .matching import match_stock_item, normalise, stock_items_by_normalised_name, unit_family
 from .models import AiFamilyRecipeCache, AiUsageKind
@@ -41,6 +43,106 @@ MAX_FAMILY_FAILURE_RATIO = 0.20
 # how many genuinely distinct recipe shapes a menu has, not AI spend. _merge_small_families still
 # merges same-type families first whenever the cap is actually hit.
 MAX_FAMILIES_PER_MENU = 60
+# How many family AI calls run at once during setup (each is an HTTP call, so threads are enough).
+MAX_PARALLEL_FAMILY_CALLS = 4
+
+# A dish that names one of these must include it (and it is the main item). Used only when the AI
+# left it out: (display name, unit, a plain per-portion amount). Owners check every amount anyway.
+_DISH_NAMED_DEFAULTS = (
+    ("Chicken", "g", 120.0),
+    ("Paneer", "g", 80.0),
+    ("Mutton", "g", 120.0),
+    ("Fish", "g", 120.0),
+    ("Prawn", "g", 100.0),
+    ("Egg", "pieces", 1.0),
+    ("Potato", "g", 100.0),
+    ("Noodles", "g", 150.0),
+    ("Rice", "g", 150.0),
+    ("Curd", "g", 100.0),
+    ("Cheese", "g", 30.0),
+    ("Mushroom", "g", 80.0),
+    ("Gobi", "g", 100.0),
+    ("Corn", "g", 50.0),
+    ("Tofu", "g", 80.0),
+)
+
+
+def _dish_named_ingredient(dish_name: str, shared: list[dict], excluded_keys: set[str]):
+    """The ingredient a dish's own name promises ("Noodles" for Hakka Noodles, "Curd" for Curd Rice):
+    ("shared", line) when the family's shared lists already have it, ("default", (name, unit, qty))
+    when they don't, or None. A base-covered ingredient never counts."""
+    dish_words = name_words(dish_name)
+    best = None
+    for line in shared:
+        words = name_words(line["name"])
+        if words and words <= dish_words and (best is None or len(words) > len(best[0])):
+            best = (words, line)
+    if best is not None:
+        return "shared", best[1]
+    for name, unit, qty in _DISH_NAMED_DEFAULTS:
+        words = name_words(name)
+        if words <= dish_words and _merge_key(name) not in excluded_keys:
+            return "default", (name, unit, qty)
+    return None
+
+
+def _ensure_dish_ingredients(
+    members: list[dict],
+    ingredients: list[dict],
+    minor_ingredients: list[dict],
+    excluded_keys: set[str],
+    flags: list[str],
+    corrections: list[str],
+) -> None:
+    """After the AI answers: a dish named for an ingredient must use it, and it should be the main
+    item. Fills an empty main from the matching line (or a default), and adds a missing one. A shared
+    line is only moved into the main item when the family has one dish — otherwise it would leave
+    the other dishes without it."""
+    single = len(members) == 1
+    for member in members:
+        named = _dish_named_ingredient(
+            member["dish_name"], ingredients + minor_ingredients, excluded_keys
+        )
+        if named is None:
+            continue
+        kind, found = named
+        main = member["main_item_name"]
+        label = found["name"] if kind == "shared" else found[0]
+        if main and name_words(label) <= name_words(main):
+            continue  # the main item already is it
+        if kind == "shared":
+            if main or not single:
+                continue  # already in the recipe through the shared list
+            for bucket in (ingredients, minor_ingredients):
+                if found in bucket:
+                    bucket.remove(found)
+            member.update(
+                main_item_name=found["name"],
+                main_item_unit=found["unit"],
+                qty=float(found["amount"]),
+            )
+            corrections.append(f'"{member["dish_name"]}": {found["name"]} set as its main item')
+            continue
+        name, unit, qty = found
+        if not main:
+            member.update(main_item_name=name, main_item_unit=unit, qty=qty)
+            corrections.append(f'"{member["dish_name"]}": {name} set as its main item')
+        elif single:
+            ingredients.append(
+                {
+                    "name": name,
+                    "amount": qty,
+                    "unit": unit,
+                    "role": "main",
+                    "confidence": 0.5,
+                    "matched_stock_name": None,
+                }
+            )
+            corrections.append(f'"{member["dish_name"]}": {name} added')
+        else:
+            flags.append(f'check this: "{member["dish_name"]}" has no {name} in its recipe')
+
+
 MIN_BEST_SELLERS = 8
 MAX_BEST_SELLERS = 12
 MIN_BEST_SELLER_CATEGORIES = 4
@@ -559,23 +661,63 @@ def compose_family_recipes(
             )
 
     failed_family_count = 0
+
+    # Cache lookups first (database), then the uncached families' AI calls run side by side (HTTP
+    # only, at most MAX_PARALLEL_FAMILY_CALLS at a time), then everything is processed in order.
+    prepared = []
     for family in capped:
-        if on_progress is not None:
-            on_progress()
         excluded = _base_ingredient_names_for_family(family["dishes"], bases)
-        excluded_keys = {_merge_key(n) for n in excluded}
         cache_key = _family_cache_key(sector, family["name"], family["dishes"])
         cached = AiFamilyRecipeCache.objects.filter(
             sector=sector, family_hash=cache_key, prompt_version=FAMILY_RECIPE_PROMPT_VERSION
         ).first()
+        prepared.append((excluded, cache_key, cached))
+
+    def _timed_compose(family, excluded):
+        started = time.monotonic()
+        try:
+            return compose(family["name"], family["dishes"], business_type, stock_items, excluded)
+        finally:
+            logger.info(
+                "ek_setup.ai_call family=%s dishes=%s seconds=%.1f",
+                family["name"],
+                len(family["dishes"]),
+                time.monotonic() - started,
+            )
+
+    outcomes: dict[int, tuple[str, object]] = {}
+    to_call = [i for i, (_e, _k, cached) in enumerate(prepared) if cached is None]
+    started_all = time.monotonic()
+    if to_call:
+        with ThreadPoolExecutor(max_workers=MAX_PARALLEL_FAMILY_CALLS) as pool:
+            futures = {pool.submit(_timed_compose, capped[i], prepared[i][0]): i for i in to_call}
+            for future in as_completed(futures):
+                if on_progress is not None:
+                    on_progress()
+                try:
+                    outcomes[futures[future]] = ("ok", future.result())
+                except (AiProviderCallError, AiSchemaError) as exc:
+                    outcomes[futures[future]] = ("failed", exc)
+        logger.info(
+            "ek_setup.ai_calls families=%s seconds=%.1f",
+            len(to_call),
+            time.monotonic() - started_all,
+        )
+
+    for index, family in enumerate(capped):
+        if on_progress is not None:
+            on_progress()
+        excluded, cache_key, cached = prepared[index]
+        excluded_keys = {_merge_key(n) for n in excluded}
         call_failed = False
         if cached:
             recipe = cached.result
         else:
+            status, payload = outcomes[index]
             try:
-                result = compose(
-                    family["name"], family["dishes"], business_type, stock_items, excluded
-                )
+                if status == "failed":
+                    raise payload
+                result = payload
             except (AiProviderCallError, AiSchemaError) as exc:
                 # provider/base.py's run_with_fallback has already retried the same model once and
                 # tried the fallback model — this is a genuinely failed family, not a transient blip.
@@ -689,6 +831,10 @@ def compose_family_recipes(
             for ing in recipe.get("minor_ingredients", [])
             if _merge_key(ing["name"]) not in excluded_keys
         ]
+
+        _ensure_dish_ingredients(
+            members, ingredients, minor_ingredients, excluded_keys, flags, corrections
+        )
 
         results.append(
             {

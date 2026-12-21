@@ -447,7 +447,7 @@ FAMILY_RECIPE_TOOL_NAME = "record_family_recipe"
 # member dish now gets its own main item instead of one shared main_item_qty with overrides, since a
 # family's "main item" was proving to be a label, not a real shared ingredient (Gobi Pepper uses
 # Gobi, Chicken Pepper uses Chicken, a plain rice/veg member may use none at all).
-FAMILY_RECIPE_PROMPT_VERSION = 5
+FAMILY_RECIPE_PROMPT_VERSION = 6
 
 FAMILY_RECIPE_SYSTEM_PROMPT = (
     "You suggest a realistic shared per-portion recipe for a FAMILY of dishes sold by a small "
@@ -481,6 +481,8 @@ FAMILY_RECIPE_SYSTEM_PROMPT = (
     "every quantity afterwards. Name every ingredient plainly with no preparation words or "
     "brackets (write Onion, not Onion, sliced or Onion (chopped)). When one of the owner's stock item "
     "names fits an ingredient, use that name exactly as written instead of inventing a new one. "
+    "A dish whose name contains an ingredient (Curd Rice, Paneer Roll, Egg Roll, Chicken Burger, "
+    "Hakka Noodles, Fried Rice) MUST include that ingredient, and it must be that dish's main item. "
     "Record your answer "
     "with the record_family_recipe tool."
 )

@@ -98,6 +98,11 @@ def split_note(name) -> tuple[str, str]:
     return plain, note[:NOTE_MAX_LENGTH].strip()
 
 
+def name_words(name) -> set[str]:
+    """The singular words of a name with its notes dropped: {"hakka", "noodle"} for "Hakka Noodles"."""
+    return set(_base_key(split_note_plain(name)[0]).split())
+
+
 def is_clean_name(name) -> bool:
     """True when the name has no prep words, brackets or "for ..." text in it."""
     return split_note_plain(name)[0] == " ".join(str(name or "").split())
