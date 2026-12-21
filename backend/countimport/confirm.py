@@ -113,6 +113,13 @@ def _replay(business, key: str) -> StockCount | None:
     return StockCount.objects.filter(business=business, idempotency_key=key).first()
 
 
+def locked_imports():
+    """The import row, locked. Postgres refuses FOR UPDATE on the nullable side of the outer join that
+    select_related("image") makes (SQLite has no row locks, so tests there never saw it): lock this
+    table's row only."""
+    return StockCountImport.objects.select_for_update(of=("self",)).select_related("image")
+
+
 def confirm_import(business, user, import_id: int, body: dict) -> ConfirmResult:
     key = clean_idempotency_key(body.get("idempotency_key"))
     if key is None:
@@ -124,7 +131,7 @@ def confirm_import(business, user, import_id: int, body: dict) -> ConfirmResult:
 
     with transaction.atomic():
         imp = get_object_or_404(
-            StockCountImport.objects.select_for_update().select_related("image"),
+            locked_imports(),
             id=import_id,
             business=business,
         )

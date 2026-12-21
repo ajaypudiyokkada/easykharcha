@@ -243,8 +243,8 @@ class OrderFlowTests(Base):
         )
 
         with mock.patch("orders.prepaid.create_token_for_order", side_effect=RuntimeError("boom")):
-            with self.assertRaises(RuntimeError):
-                self.place()
+            failed = self.place()
+        self.assertEqual(failed.status_code, 500)
         self.assertEqual(
             (Invoice.objects.count(), Token.objects.count(), Order.objects.count()), (1, 1, 1)
         )

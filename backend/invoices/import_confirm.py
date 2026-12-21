@@ -116,7 +116,8 @@ def confirm_import(*, business, user, import_id: int, data) -> tuple[Invoice, bo
     with transaction.atomic():
         # Locks this import: a second simultaneous confirm waits here, then sees it confirmed.
         imp = (
-            InvoiceImport.objects.select_for_update()
+            # of=("self",): Postgres refuses FOR UPDATE on the nullable side of select_related's joins.
+            InvoiceImport.objects.select_for_update(of=("self",))
             .select_related("image", "invoice")
             .filter(id=import_id, business=business)
             .first()

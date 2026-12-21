@@ -24,6 +24,39 @@ jobs:
       - run: python manage.py check
       - run: python manage.py makemigrations --check --dry-run
 
+  backend-tests:
+    # The whole backend suite on Postgres (what production runs). SQLite has no row locks and is more
+    # forgiving about numbers, so some errors only show here.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: easykharcha
+          POSTGRES_USER: easykharcha
+          POSTGRES_PASSWORD: easykharcha
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U easykharcha -d easykharcha"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://easykharcha:easykharcha@localhost:5432/easykharcha
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt psycopg2-binary==2.9.10
+      - run: python manage.py test --noinput
+
   mobile:
     runs-on: ubuntu-latest
     defaults:
