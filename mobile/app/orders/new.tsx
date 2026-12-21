@@ -140,10 +140,13 @@ export default function NewOrder() {
   const addonMode = existingOrderId !== null && !settleMode;
   const canTakePay = can(permissions, 'sales.create');
   const presetTable = params.table ? Number(params.table) : null;
+  // Where the order started: Floor, Sales or Home. Done and Back return there, not to Record sales.
   const hubPath =
     params.returnTo === 'floor' || !canTakePay
       ? '/floor'
-      : `/record-sale?returnTo=${params.returnTo === 'sales' ? 'sales' : 'home'}`;
+      : params.returnTo === 'sales'
+        ? '/sales'
+        : '/home';
   const exitPath = existingOrderId !== null ? `/orders/${existingOrderId}` : hubPath;
 
   const [prefs, setPrefs] = useState<OrderPrefs>({ labels: [], type: 'dine_in' });
@@ -309,7 +312,7 @@ export default function NewOrder() {
       ? openOrder.label || s.defaultLabel
       : tableMode
         ? (selectedTable?.name ?? s.defaultLabel)
-        : label.trim() || s.defaultLabel;
+        : label.trim() || (orderType === 'dine_in' ? s.types.dine_in : s.defaultLabel);
   // How this order starts: billing and adding items follow the open order; otherwise the business's
   // setting (a person who cannot take payment can only open orders).
   const openAllowed = settings?.open_orders_enabled === true;
