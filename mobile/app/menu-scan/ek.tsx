@@ -954,11 +954,6 @@ function RecipesStep({
       {showBlank && blank.length > 0 ? (
         <Small style={styles.blankError}>{sek.recipes.blankBlocked(blank.join(', '))}</Small>
       ) : null}
-      {(draft.mergedNames ?? []).map((name) => (
-        <Small key={name} style={styles.muted}>
-          {sek.recipes.mergedDuplicate(name)}
-        </Small>
-      ))}
 
       <View style={styles.list}>
         {familiesWithSelection.map((family) => (
@@ -1123,7 +1118,10 @@ function FamilyCard({
                         ?.unit_family ?? 'g',
                     )}
                   />
-                  <LineHint line={member.main} />
+                  <LineHint
+                    line={member.main}
+                    merged={(draft.mergedNames ?? []).includes(member.main.name)}
+                  />
                   <Small style={styles.estimateLabel}>{sek.recipes.estimateLabel}</Small>
                 </View>
               )}
@@ -1428,11 +1426,13 @@ function ApplyStep({
   );
 }
 
-/** Under a recipe line: the match EK made ("Maida (you call it Refined flour)") and the prep note. */
-function LineHint({ line }: { line: EkRecipeIngredientDraft }) {
+/** Under a recipe line (the title is the stock item's name): the prep note, or — only when there is
+ * no note — what EK called it if that differs. A repeated ingredient says it was combined. */
+function LineHint({ line, merged }: { line: EkRecipeIngredientDraft; merged?: boolean }) {
   const parts: string[] = [];
-  if (line.writtenAs) parts.push(sek.recipes.youCallIt(line.writtenAs, line.name));
   if (line.note) parts.push(line.note);
+  else if (line.writtenAs) parts.push(sek.recipes.suggested(line.writtenAs));
+  if (merged) parts.push(sek.recipes.listedTwice(line.name));
   if (parts.length === 0) return null;
   return <Small style={styles.muted}>{parts.join(' · ')}</Small>;
 }
