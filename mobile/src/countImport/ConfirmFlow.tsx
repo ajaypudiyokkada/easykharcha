@@ -26,7 +26,7 @@ import {
 } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
 import { Chip } from './AddNewItemSheet';
-import { confirmStorage, rowErrorStore, type ConfirmProgress } from './confirmStore';
+import { confirmStorage, rowErrorStore, SHEET_ERROR, type ConfirmProgress } from './confirmStore';
 import { countImportStorage } from './importStore';
 import {
   emptyState,
@@ -295,7 +295,8 @@ export function ConfirmFlow({ business, importId, fromStarting }: Props) {
     } else if (err.status === 422 && err.rowErrors?.length) {
       const rows: Record<string, string> = {};
       for (const row of err.rowErrors) {
-        if (row.line_id && !rows[row.line_id]) rows[row.line_id] = row.message;
+        const key = row.line_id || SHEET_ERROR;
+        if (!rows[key]) rows[key] = row.message;
       }
       rowErrorStore.set(rows);
       toReview();

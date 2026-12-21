@@ -79,6 +79,9 @@ export const confirmStorage = {
  * memory only: they are about this moment, not worth keeping on the device. */
 let pendingRowErrors: Record<string, string> = {};
 
+// A refusal that belongs to the whole sheet (no line id) is kept under this key.
+export const SHEET_ERROR = '_sheet';
+
 export const rowErrorStore = {
   set(errors: Record<string, string>) {
     pendingRowErrors = errors;
