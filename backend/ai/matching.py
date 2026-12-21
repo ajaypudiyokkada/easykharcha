@@ -5,7 +5,7 @@ against this business's own stock items."""
 import difflib
 import re
 
-from .ingredient_names import match_key
+from .ingredient_names import is_clean_name, match_key
 
 _WHITESPACE = re.compile(r"\s+")
 
@@ -47,8 +47,11 @@ def stock_items_by_normalised_name(
     items = (
         business.stock_items.all() if include_inactive else business.stock_items.filter(active=True)
     )
-    rows = items.order_by("active", "id").values_list("id", "name", "unit")
-    return {match_key(name): (item_id, name, unit) for item_id, name, unit in rows}
+    rows = items.values_list("id", "name", "unit", "active")
+    # Later entries win a key clash: an active item beats a turned-off one, and an item named
+    # plainly ("Green chilli") beats one with prep words ("Green chilli, chopped").
+    ordered = sorted(rows, key=lambda r: (r[3], is_clean_name(r[1]), -r[0]))
+    return {match_key(name): (item_id, name, unit) for item_id, name, unit, _active in ordered}
 
 
 def match_stock_item(stock_by_norm: dict[str, tuple[int, str, str]], name_hint: str | None):

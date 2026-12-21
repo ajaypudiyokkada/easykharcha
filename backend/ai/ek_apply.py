@@ -35,7 +35,7 @@ from stock.units import UnitFamily
 from stock.units import unit_family as stock_unit_family
 
 from .exceptions import EkApplyInvalid
-from .ingredient_names import NOTE_MAX_LENGTH, display_name, match_key
+from .ingredient_names import NOTE_MAX_LENGTH, display_name, is_clean_name, match_key
 
 logger = logging.getLogger(__name__)
 
@@ -297,7 +297,10 @@ def apply_ek_setup(run, payload: dict, user) -> dict:
         # The same names read loosely (case, plural, brackets, "maida" = "refined flour"): the
         # active item wins a clash, so a new line links to what the business already has.
         existing_by_match: dict[str, StockItem] = {}
-        for stock_row in business.stock_items.order_by("active", "id"):
+        for stock_row in sorted(
+            business.stock_items.all(),
+            key=lambda i: (i.active, is_clean_name(i.name), -i.id),
+        ):
             existing_by_match[match_key(stock_row.name)] = stock_row
 
         # Payload order, not the set's arbitrary one — so "stock_items" in the response (rule G's
