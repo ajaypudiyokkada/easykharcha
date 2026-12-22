@@ -84,3 +84,25 @@ class CountLine(models.Model):
 
     def __str__(self) -> str:
         return f"{self.stock_item_id} on count {self.count_id}: {self.state}"
+
+
+class OpeningSkip(models.Model):
+    """The owner chose "Skip opening today": the closing count may be done for this business day
+    without an opening count. One per business day."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="opening_skips")
+    business_date = models.DateField()
+    skipped_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="opening_skips"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "business_date"], name="unique_opening_skip_per_day"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"Opening skipped for business {self.business_id} on {self.business_date}"

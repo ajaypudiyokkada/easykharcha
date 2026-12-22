@@ -146,7 +146,9 @@ class StockItemListView(APIView):
             if request.query_params.get("include_inactive")
             else business.stock_items.filter(active=True)
         )
-        items = attach_on_hand(_with_last_count_info(_with_last_purchase_info(base)))
+        items = attach_on_hand(
+            _with_last_count_info(_with_last_purchase_info(base)), business=business
+        )
         return Response(StockItemSerializer(items, many=True).data)
 
 
@@ -162,7 +164,7 @@ class StockItemDetailView(APIView):
             ),
             id=item_id,
         )
-        attach_on_hand([item])
+        attach_on_hand([item], business=business)
 
         price_points = list(
             PurchaseLine.objects.filter(stock_item=item, purchase__is_deleted=False)

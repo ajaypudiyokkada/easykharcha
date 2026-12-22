@@ -1,4 +1,4 @@
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
@@ -55,6 +55,9 @@ function isCounted(line: LineState): boolean {
 
 export default function Count() {
   const router = useRouter();
+  // From the Stock list's "Count" link on an item that was never counted: scroll to that row.
+  const { item: focusParam } = useLocalSearchParams<{ item?: string }>();
+  const focusItemId = focusParam ? Number(focusParam) : null;
   const { status, user, businesses, authedFetch, refreshMe } = useAuth();
   const business = businesses[0];
   const permissions = business?.permissions ?? [];
@@ -74,6 +77,8 @@ export default function Count() {
   const [guardQueue, setGuardQueue] = useState<number[]>([]);
   const [guardTotal, setGuardTotal] = useState(0);
   const [prefillClosingId, setPrefillClosingId] = useState<number | null>(null);
+  const [skipVisible, setSkipVisible] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   const [confirmIds, setConfirmIds] = useState<Set<number>>(new Set());
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -245,6 +250,24 @@ export default function Count() {
     setPrefillInfo(null);
   }
 
+  // Owner only, and only for an opening count that is not the very first one: "Skip opening today".
+  const canSkipOpening =
+    business?.role === 'owner' && countType === 'opening' && !today?.is_first_count;
+  async function skipOpening() {
+    if (!business) return;
+    setSkipping(true);
+    try {
+      await authedFetch(`/businesses/${business.id}/counts/skip-opening/`, { method: 'POST' });
+      setSkipVisible(false);
+      await load();
+    } catch {
+      setSkipVisible(false);
+      setFormError(s.skipFailed);
+    } finally {
+      setSkipping(false);
+    }
+  }
+
   const isFirstCount = Boolean(today?.is_first_count);
   const canReview = can(permissions, 'counts.review');
   const canEditStock = can(permissions, 'stockitems.manage');
@@ -411,6 +434,15 @@ export default function Count() {
                     <Small style={styles.linkText}>{s.importLink}</Small>
                   </Pressable>
                 ) : null}
+                {canSkipOpening ? (
+                  <Pressable
+                    accessibilityRole="link"
+                    onPress={() => setSkipVisible(true)}
+                    style={styles.link}
+                  >
+                    <Small style={styles.linkText}>{s.skipOpening}</Small>
+                  </Pressable>
+                ) : null}
                 {needsPackSizes ? (
                   <Pressable
                     accessibilityRole="link"
@@ -422,6 +454,9 @@ export default function Count() {
                 ) : null}
               </View>
             </View>
+            {countType === 'opening' && today?.opening.state === 'late' ? (
+              <Banner kind="warning">{s.openingLateNote}</Banner>
+            ) : null}
             {prefillInfo && countType === 'opening' ? (
               <Banner kind="info">
                 {s.prefillBanner(
@@ -441,6 +476,7 @@ export default function Count() {
               lines={lines}
               onChange={updateLine}
               onClearAll={prefillInfo ? clearAll : undefined}
+              focusItemId={focusItemId}
             />
           </>
         )}
@@ -457,6 +493,17 @@ export default function Count() {
           router.push('/import-count?returnTo=count');
         }}
         onCancel={() => setDiscardVisible(false)}
+      />
+
+      <ConfirmDialog
+        visible={skipVisible}
+        title={s.skipTitle}
+        body={s.skipBody}
+        confirmLabel={s.skipYes}
+        cancelLabel={s.skipNo}
+        confirmLoading={skipping}
+        onConfirm={() => void skipOpening()}
+        onCancel={() => setSkipVisible(false)}
       />
 
       {guardItem ? (

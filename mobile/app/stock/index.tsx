@@ -16,7 +16,7 @@ import { formatDate, formatQtyPlural, formatRupees } from '../../src/format';
 import { contentWidthFor } from '../../src/orders/orderLayout';
 import { RecordPurchaseSheet } from '../../src/screens/RecordPurchaseSheet';
 import { PurchasesPane } from '../../src/stock/PurchasesPane';
-import { onHandLabel } from '../../src/stock/onHand';
+import { needsFirstCount, onHandHint, onHandLabel } from '../../src/stock/onHand';
 import { strings } from '../../src/strings';
 import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
@@ -229,7 +229,10 @@ export default function Stock() {
               >
                 <View style={styles.rowMain}>
                   <Body style={styles.rowName}>{item.name}</Body>
-                  <Small style={styles.rowQty}>{onHandLabel(item, timezone)}</Small>
+                  <Small style={styles.rowQty}>{onHandLabel(item)}</Small>
+                  {onHandHint(item) ? (
+                    <Small style={styles.rowMeta}>{onHandHint(item)}</Small>
+                  ) : null}
                   {item.last_counted_qty ? (
                     <Small style={styles.rowMeta}>
                       {s.lastCounted(formatQtyPlural(item.last_counted_qty, item.unit))}
@@ -247,9 +250,16 @@ export default function Stock() {
                     <Small style={styles.rowMeta}>
                       {formatDate(item.last_purchased_at, timezone)}
                     </Small>
-                  ) : (
-                    <Small style={styles.rowMeta}>{s.neverPurchased}</Small>
-                  )}
+                  ) : null}
+                  {needsFirstCount(item) && canCount ? (
+                    <Pressable
+                      accessibilityRole="link"
+                      accessibilityLabel={`${s.countLink} ${item.name}`}
+                      onPress={() => router.push(`/count?item=${item.id}`)}
+                    >
+                      <Small style={styles.countLink}>{s.countLink}</Small>
+                    </Pressable>
+                  ) : null}
                 </View>
               </Pressable>
             ))}
@@ -343,6 +353,11 @@ const styles = StyleSheet.create({
   },
   rowMeta: {
     color: colours.muted,
+  },
+  countLink: {
+    color: colours.primary,
+    fontFamily: fonts.bodyExtraBold,
+    textDecorationLine: 'underline',
   },
   rowSide: {
     alignItems: 'flex-end',

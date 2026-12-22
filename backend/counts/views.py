@@ -23,7 +23,7 @@ from wastage.models import WastageEntry
 
 from .business_day import business_date_for
 from .gap import lines_with_gap
-from .models import CountLine, CountLineState, CountType, StockCount
+from .models import CountLine, CountLineState, CountType, OpeningSkip, StockCount
 from .prefill import opening_prefill
 from .serializers import CountCreateSerializer, StockCountSerializer
 from .service import clean_idempotency_key, create_count
@@ -283,6 +283,33 @@ class CountDetailView(APIView):
                 "lines": result_lines,
             }
         )
+
+
+class SkipOpeningView(APIView):
+    """Owner only: "Skip opening today". The closing count may then be done without an opening count
+    for this business day. The app asks the owner to confirm before calling this."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, business_id):
+        business = get_object_or_404(Business, id=business_id)
+        owner_access_or_403(business, request.user)
+        business_date = business_date_for(business)
+        if StockCount.objects.filter(
+            business=business, count_type=CountType.OPENING, business_date=business_date
+        ).exists():
+            raise ValidationError({"detail": "Today's opening count is already done."})
+        _, created = OpeningSkip.objects.get_or_create(
+            business=business, business_date=business_date, defaults={"skipped_by": request.user}
+        )
+        if created:
+            log_action(
+                user=request.user,
+                action="count.skip_opening",
+                business=business,
+                business_date=business_date.isoformat(),
+            )
+        return Response({"skipped": True}, status=201 if created else 200)
 
 
 class CountRemindView(APIView):
