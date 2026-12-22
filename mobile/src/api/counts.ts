@@ -140,7 +140,7 @@ export type CountLineDraft = {
   countedQty: string;
 };
 
-export type OpeningCountState = 'due' | 'late' | 'done';
+export type OpeningCountState = 'due' | 'late' | 'done' | 'skipped';
 export type ClosingCountState = 'locked' | 'due' | 'late' | 'done';
 export type NextCountAction = 'opening' | 'closing' | 'none';
 
@@ -155,6 +155,8 @@ export type TodayStatus = {
   opening: {
     state: OpeningCountState;
     due_by: string;
+    /** The owner chose "Skip opening today". */
+    skipped?: boolean;
     done_at: string | null;
     by: string | null;
   };

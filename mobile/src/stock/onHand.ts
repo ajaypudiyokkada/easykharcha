@@ -1,35 +1,32 @@
 import { strings } from '../strings';
 import { displayQuantity, pluralUnit } from '../units';
-import { formatIndianNumber, formatDate } from '../format';
+import { formatIndianNumber } from '../format';
 
-type OnHandItem = {
+export type OnHandItem = {
   unit: string;
   stock_on_hand?: string | null;
   on_hand_basis?: 'counted' | 'bought_only' | 'none' | null;
-  last_purchased_at: string | null;
 };
 
 const s = strings.stock;
 
-function ymd(iso: string, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone }).format(new Date(iso));
-}
-
-/** "48 cans" for a counted item (the last count plus what was bought since); "48 cans · bought
- * today" when it was never counted and only purchases are known; "Not counted yet" otherwise. Count
- * units take their plural ("cans"), weight and volume show kg / L once past 1000. */
-export function onHandLabel(item: OnHandItem, timeZone: string, now: Date = new Date()): string {
+/** "48 cans": the last count plus what was bought since, minus wastage and usage (the server works
+ * it out). An item bought but never counted shows what was bought; one with neither says
+ * "Not counted yet". Count units take their plural ("cans"), weight and volume show kg / L past 1000. */
+export function onHandLabel(item: OnHandItem): string {
   if (item.stock_on_hand == null || item.on_hand_basis === 'none' || !item.on_hand_basis) {
     return s.neverCounted;
   }
   const [value, unit] = displayQuantity(Number(item.stock_on_hand), item.unit);
-  const qty = `${formatIndianNumber(value)} ${value === 1 ? unit : pluralUnit(unit)}`;
-  if (item.on_hand_basis === 'counted') return qty;
-  if (!item.last_purchased_at) return qty;
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(now);
-  const when =
-    ymd(item.last_purchased_at, timeZone) === today
-      ? s.boughtToday
-      : s.boughtOn(formatDate(item.last_purchased_at, timeZone));
-  return `${qty} · ${when}`;
+  return `${formatIndianNumber(value)} ${value === 1 ? unit : pluralUnit(unit)}`;
+}
+
+/** The line under the number: bought but never counted asks for it in the next count. */
+export function onHandHint(item: OnHandItem): string | null {
+  return item.on_hand_basis === 'bought_only' ? s.boughtNotCounted : null;
+}
+
+/** Neither counted nor bought: the row offers a Count link. */
+export function needsFirstCount(item: OnHandItem): boolean {
+  return !item.on_hand_basis || item.on_hand_basis === 'none';
 }

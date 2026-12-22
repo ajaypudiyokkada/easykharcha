@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import type { CountFormItem } from '../api/counts';
 import { defaultEntryUnit } from '../forms/QuantityInput';
@@ -26,6 +26,8 @@ type Props = {
   onChange: (itemId: number, patch: Partial<CompactLine>) => void;
   /** Opening count started from the last closing count: offers "Clear all" and "Show only changed". */
   onClearAll?: () => void;
+  /** Scrolls to (and highlights) this item's row once the list is on screen. */
+  focusItemId?: number | null;
 };
 
 function groupName(item: CountFormItem): string {
@@ -35,7 +37,7 @@ function groupName(item: CountFormItem): string {
 /** The one count layout (starting stock, opening, closing): a compact row per item — name, a number
  * with – / + and the item's unit — grouped by stock category, with a search box and a "show only not
  * counted" toggle. Blank rows are skipped. A pack toggle on the row switches packs / units. */
-export function CompactCount({ items, lines, onChange, onClearAll }: Props) {
+export function CompactCount({ items, lines, onChange, onClearAll, focusItemId }: Props) {
   const twoColumns = useMinWidth(TWO_COLUMNS_FROM);
   const [query, setQuery] = useState('');
   // Rows counted when the toggle was switched on stay out of the list; a row you are typing in does
@@ -61,6 +63,16 @@ export function CompactCount({ items, lines, onChange, onClearAll }: Props) {
       return a.localeCompare(b);
     });
   }, [items, query, hideCounted, onlyChanged]);
+
+  useEffect(() => {
+    if (focusItemId == null || Platform.OS !== 'web' || items.length === 0) return;
+    const timer = setTimeout(() => {
+      document
+        .getElementById(`count-row-${focusItemId}`)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [focusItemId, items.length]);
 
   function toggleOnlyNotCounted() {
     if (hideCounted) {
@@ -135,6 +147,7 @@ export function CompactCount({ items, lines, onChange, onClearAll }: Props) {
                   item={item}
                   line={lines[item.id] ?? { countedQty: '', entryUnit: null }}
                   onChange={(patch) => onChange(item.id, patch)}
+                  focused={item.id === focusItemId}
                 />
               </View>
             ))}
@@ -155,10 +168,12 @@ function CountRow({
   item,
   line,
   onChange,
+  focused,
 }: {
   item: CountFormItem;
   line: CompactLine;
   onChange: (patch: Partial<CompactLine>) => void;
+  focused?: boolean;
 }) {
   const ownUnit = defaultEntryUnit(item);
   const packName = item.pack_size_base_qty && item.pack_name ? item.pack_name : null;
@@ -171,7 +186,10 @@ function CountRow({
   }
 
   return (
-    <View style={[styles.row, counted ? styles.rowCounted : null]}>
+    <View
+      nativeID={`count-row-${item.id}`}
+      style={[styles.row, counted ? styles.rowCounted : null, focused ? styles.rowFocused : null]}
+    >
       <View style={styles.nameCol}>
         <Small style={styles.name}>{item.name}</Small>
         {item.last_qty ? (
@@ -291,6 +309,7 @@ const styles = StyleSheet.create({
     backgroundColor: colours.card,
   },
   rowCounted: { borderColor: colours.primary },
+  rowFocused: { borderColor: colours.warning, borderWidth: 3 },
   nameCol: { flex: 1, minWidth: 0, gap: 2 },
   name: { fontFamily: fonts.bodyExtraBold, fontSize: typeScale.sm, color: colours.text },
   packToggle: { flexDirection: 'row', gap: spacing.xs, marginTop: 2 },

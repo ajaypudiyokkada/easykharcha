@@ -8,6 +8,7 @@ from .views import (
     CountRemindView,
     CountSheetPhotoView,
     CountsTodayStatusView,
+    SkipOpeningView,
     TodayView,
 )
 
@@ -21,6 +22,11 @@ urlpatterns = [
         "businesses/<int:business_id>/counts/today/",
         CountsTodayStatusView.as_view(),
         name="count-today-status",
+    ),
+    path(
+        "businesses/<int:business_id>/counts/skip-opening/",
+        SkipOpeningView.as_view(),
+        name="count-skip-opening",
     ),
     path(
         "businesses/<int:business_id>/counts/remind/",

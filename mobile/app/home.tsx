@@ -65,6 +65,9 @@ function countRowInfo(
         info.done_at && info.by ? t.doneBy(formatDateTime(info.done_at, timezone), info.by) : '',
     };
   }
+  if (phase === 'skipped') {
+    return { icon: 'clock', colour: colours.muted, label: t.openingSkipped, detail: '' };
+  }
   if (phase === 'locked') {
     return { icon: 'clock', colour: colours.muted, label: t.closingLocked, detail: '' };
   }
@@ -332,6 +335,8 @@ function OwnerHome() {
   const [salesDay, setSalesDay] = useState<SaleDay | null>(null);
   const [needsIngredientsCount, setNeedsIngredientsCount] = useState(0);
   const [checkRecipesCount, setCheckRecipesCount] = useState(0);
+  // The Today status could not be loaded: the Stock card still shows, with a way in and a retry.
+  const [todayFailed, setTodayFailed] = useState(false);
   const [lowStockCount, setLowStockCount] = useState<number | null>(null);
   const [weekCost, setWeekCost] = useState<SalesVsCost | null>(null);
   const [recipeCoveragePct, setRecipeCoveragePct] = useState<string | null>(null);
@@ -406,9 +411,10 @@ function OwnerHome() {
           .catch(() => {});
       });
     }
+    setTodayFailed(false);
     authedFetch<TodayStatus>(`/businesses/${business.id}/today/`)
       .then(setToday)
-      .catch(() => {});
+      .catch(() => setTodayFailed(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     business.id,
@@ -499,7 +505,9 @@ function OwnerHome() {
   if (today) {
     const opening = countRowInfo('opening', today.opening, timezone, today.is_first_count);
     const closing = countRowInfo('closing', today.closing, timezone, today.is_first_count);
-    const lead = opening.icon === 'success' && closing.label ? closing : opening;
+    // The opening count leads until it is done (or skipped for today); then the closing count.
+    const openingSettled = today.opening.state === 'done' || today.opening.state === 'skipped';
+    const lead = openingSettled && closing.label ? closing : opening;
     stockHeadline = lead.label;
     stockHeadlineColour = lead.colour;
     const other = lead === opening ? closing : opening;
@@ -671,6 +679,19 @@ function OwnerHome() {
           onPress={() => setPurchaseSheetVisible(true)}
         />
       ) : null}
+    </TodayBlock>
+  ) : todayFailed ? (
+    <TodayBlock
+      title={th.stock}
+      icon="stock"
+      headline={th.stockUnavailable}
+      headlineSmall
+      lines={[]}
+    >
+      {canStartCount ? (
+        <Button label={th.countStock} variant="outline" onPress={() => router.push('/count')} />
+      ) : null}
+      <Button label={th.retry} variant="outline" onPress={loadToday} />
     </TodayBlock>
   ) : (
     <TodayBlockSkeleton />

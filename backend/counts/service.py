@@ -29,7 +29,7 @@ from .gap import ZERO
 from .models import CountLine, CountLineState, CountSource, CountType, StockCount
 from .prefill import matches_prefill, opening_prefill
 from .serializers import CountLineRowSerializer
-from .today_status import deadline_at_for, opening_missed
+from .today_status import deadline_at_for, opening_skipped
 
 # A count dated further back than this is allowed but flagged (`date_is_old`) so the screen can ask
 # the owner to check the date.
@@ -150,7 +150,8 @@ def create_count(
             business=business, count_type=CountType.OPENING, business_date=business_date
         ).exists()
         if not opening_done:
-            if not opening_missed(business, business_date, now):
+            # No closing count without the opening, unless the owner skipped it for today.
+            if not opening_skipped(business, business_date):
                 raise OpeningRequired()
             missing_opening = True
 
