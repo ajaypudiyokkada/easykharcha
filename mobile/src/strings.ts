@@ -545,8 +545,8 @@ export const strings = {
     nothingToShow: 'No items to show.',
     ungrouped: 'Ungrouped',
     lastCount: (text: string) => `last: ${text}`,
-    prefillBanner: (when: string, who: string) =>
-      `Filled from last closing count (${when}${who ? `, ${who}` : ''}), minus wastage and plus purchases since then. Change anything that's different.`,
+    prefillBanner:
+      "Filled from each item's last count, plus purchases and minus wastage since then. Change anything that's different.",
     prefillWastage: 'wastage',
     prefillBought: 'bought',
     clearAll: 'Clear all',

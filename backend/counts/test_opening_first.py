@@ -212,6 +212,92 @@ class OpeningFirstTests(TestCase):
         self.assertEqual(row["on_hand_basis"], "bought_only")
         self.assertEqual(Decimal(row["stock_on_hand"]), Decimal("750"))
 
+    def test_a_bought_only_item_goes_down_with_sales_and_wastage(self):
+        chicken = StockItem.objects.create(
+            business=self.business,
+            name="Chicken",
+            unit=Unit.G,
+            unit_family="weight",
+            created_by=self.owner,
+        )
+        bought_at = timezone.now() - timedelta(hours=3)
+        purchase = Purchase.objects.create(
+            business=self.business,
+            purchase_date_time=bought_at,
+            total_amount=Decimal("10"),
+            recorded_by=self.owner,
+        )
+        PurchaseLine.objects.create(
+            purchase=purchase,
+            stock_item=chicken,
+            quantity=Decimal("2000"),
+            unit_price=Decimal("1"),
+            line_total=Decimal("10"),
+        )
+        row = self.stock()["Chicken"]
+        self.assertEqual(row["on_hand_basis"], "bought_only")
+        self.assertEqual(Decimal(row["stock_on_hand"]), Decimal("2000"))
+
+        dish = SellItem.objects.create(
+            business=self.business,
+            name="Tikka",
+            selling_price=Decimal("200"),
+            recipe_status=RecipeStatus.CONFIRMED,
+            created_by=self.owner,
+        )
+        SellItemIngredient.objects.create(
+            sell_item=dish, stock_item=chicken, quantity=Decimal("150")
+        )
+        Sale.objects.create(
+            business=self.business,
+            sell_item=dish,
+            business_date=business_date_for(self.business),
+            quantity=Decimal("4"),
+            amount=Decimal("800"),
+            recorded_by=self.owner,
+        )
+        WastageEntry.objects.create(
+            business=self.business,
+            stock_item=chicken,
+            quantity=Decimal("200"),
+            reason=WastageReason.values[0],
+            recorded_by=self.owner,
+        )
+        row = self.stock()["Chicken"]
+        # 2000 bought - (4 sold x 150) used - 200 wasted
+        self.assertEqual(Decimal(row["stock_on_hand"]), Decimal("1200"))
+        self.assertEqual(row["on_hand_basis"], "bought_only")
+
+    def test_a_bought_only_item_never_goes_below_zero(self):
+        chicken = StockItem.objects.create(
+            business=self.business,
+            name="Chicken",
+            unit=Unit.G,
+            unit_family="weight",
+            created_by=self.owner,
+        )
+        purchase = Purchase.objects.create(
+            business=self.business,
+            purchase_date_time=timezone.now() - timedelta(hours=3),
+            total_amount=Decimal("10"),
+            recorded_by=self.owner,
+        )
+        PurchaseLine.objects.create(
+            purchase=purchase,
+            stock_item=chicken,
+            quantity=Decimal("100"),
+            unit_price=Decimal("1"),
+            line_total=Decimal("10"),
+        )
+        WastageEntry.objects.create(
+            business=self.business,
+            stock_item=chicken,
+            quantity=Decimal("500"),
+            reason=WastageReason.values[0],
+            recorded_by=self.owner,
+        )
+        self.assertEqual(Decimal(self.stock()["Chicken"]["stock_on_hand"]), Decimal("0"))
+
     def test_an_item_never_counted_or_bought_has_nothing_to_show(self):
         StockItem.objects.create(
             business=self.business,

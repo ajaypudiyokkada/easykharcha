@@ -105,8 +105,8 @@ class CountFormView(APIView):
                     line["counted_qty"].normalize(), "f"
                 )
 
-        # An opening count starts from the last closing count (owner/manager only: a staff count stays
-        # blind). The closing count itself is never prefilled.
+        # An opening count starts from each item's own last count (owner/manager only: a staff count
+        # stays blind). The closing count itself is never prefilled.
         prefill_info = None
         if sees_last and count_type == CountType.OPENING and items:
             prefill = opening_prefill(business, [item["id"] for item in items])
@@ -116,12 +116,7 @@ class CountFormView(APIView):
                     item["prefill_qty"] = format(quantity.normalize(), "f")
                     item["prefill_wastage"] = format(waste.normalize(), "f") if waste else None
                     item["prefill_bought"] = format(buy.normalize(), "f") if buy else None
-                closing = prefill.closing
-                prefill_info = {
-                    "closing_id": closing.id,
-                    "submitted_at": closing.submitted_at.isoformat(),
-                    "counted_by_name": closing.counted_by.name if closing.counted_by else "",
-                }
+                prefill_info = {"latest_count_id": prefill.latest_count_id}
         return Response({"items": items, "prefill": prefill_info})
 
 

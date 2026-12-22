@@ -203,7 +203,7 @@ def create_count(
     if row_errors:
         raise CountValidationError(row_errors)
 
-    # An opening count starts from the last closing count: a line still at that value is not "unusual".
+    # An opening count starts from each item's last count: a line still at that value is not "unusual".
     prefill = (
         opening_prefill(business, [d["stock_item"].id for d in cleaned])
         if count_type == CountType.OPENING
