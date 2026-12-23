@@ -18,7 +18,8 @@ import { defaultEntryUnit } from '../src/forms/QuantityInput';
 import { finishOnboardingAfterStartingStock } from '../src/screens/finishOnboarding';
 import { countDraftStorage, type CountDraftLine } from '../src/screens/countDraftStorage';
 import { cancelRound, confirmCurrent, startRound } from '../src/count/guard';
-import { prefillText } from '../src/count/prefill';
+import { FixNumberSheet } from '../src/count/FixNumberSheet';
+import { isChanged, isSameAsBefore, prefillText } from '../src/count/prefill';
 import { formatDateTime } from '../src/format';
 import { unitFor } from '../src/units';
 import { strings } from '../src/strings';
@@ -78,6 +79,12 @@ export default function Count() {
   const [guardTotal, setGuardTotal] = useState(0);
   const [prefillClosingId, setPrefillClosingId] = useState<number | null>(null);
   const [skipVisible, setSkipVisible] = useState(false);
+  // Items the server flagged because they fell to (almost) nothing: asked about in their own words.
+  const [dropIds, setDropIds] = useState<Set<number>>(new Set());
+  // "It's only 6:28 pm. Are you closing for the day?" and whether that was answered yes.
+  const [earlyMessage, setEarlyMessage] = useState<string | null>(null);
+  const closeEarly = useRef(false);
+  const [fixOpen, setFixOpen] = useState<'opening' | 'closing' | null>(null);
   const [skipping, setSkipping] = useState(false);
   const [confirmIds, setConfirmIds] = useState<Set<number>>(new Set());
   const [formError, setFormError] = useState<string | null>(null);
@@ -126,10 +133,10 @@ export default function Count() {
       const loaded = await countDraftStorage.load(business.id, nextType);
       // A draft made from an older closing count is stale: today's prefill replaces it.
       const draft =
-        loaded && (loaded.prefillClosingId ?? null) === (form.prefill?.latest_count_id ?? null)
+        loaded && (loaded.prefillClosingId ?? null) === (form.prefill?.source_count_id ?? null)
           ? loaded
           : null;
-      setPrefillClosingId(form.prefill?.latest_count_id ?? null);
+      setPrefillClosingId(form.prefill?.source_count_id ?? null);
       // A draft that has numbers in it is what the person was typing: it wins over the prefill.
       const draftHasNumbers = Boolean(
         draft?.lines.some((l: CountDraftLine) => l.state !== 'skipped' && l.countedQty.trim()),
@@ -278,6 +285,14 @@ export default function Count() {
       : s.openingTitle;
   const handCounted = items.filter((item) => isCounted(lines[item.id] ?? emptyLine())).length;
   const canSave = handCounted >= 1;
+  // With a starting value on the rows: how many were changed and how many are the same as before.
+  const hasPrefill = items.some((item) => prefillText(item) !== null);
+  const changedRows = items.filter((item) =>
+    isChanged(item, lines[item.id]?.countedQty ?? ''),
+  ).length;
+  const sameRows = items.filter((item) =>
+    isSameAsBefore(item, lines[item.id]?.countedQty ?? ''),
+  ).length;
   async function submit(extraConfirmIds?: Set<number>) {
     if (!business || !countType) return;
     setFormError(null);
@@ -297,8 +312,11 @@ export default function Count() {
             state: skipped ? 'skipped' : 'counted',
             counted_qty: skipped ? null : line.countedQty.trim(),
             entry_unit: skipped ? null : line.entryUnit,
+            // A row left at the value the form started it at (the server checks it really is).
+            prefilled: !skipped && isSameAsBefore(item, line.countedQty),
           };
         }),
+        ...(closeEarly.current ? { close_early: true } : {}),
       };
       await authedFetch(`/businesses/${business.id}/counts/`, { method: 'POST', body: payload });
       await countDraftStorage.clear(business.id, countType);
@@ -312,10 +330,17 @@ export default function Count() {
       }
       setSaved(true);
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'needs_confirmation' && err.itemIds?.length) {
+      if (err instanceof ApiError && err.code === 'closing_early') {
+        setEarlyMessage(err.message);
+      } else if (
+        err instanceof ApiError &&
+        err.code === 'needs_confirmation' &&
+        err.itemIds?.length
+      ) {
         const round = startRound(err.itemIds, confirmSet);
         setGuardQueue(round.queue);
         setGuardTotal(round.queue.length);
+        setDropIds(new Set((err.extra?.drop_item_ids as number[] | undefined) ?? []));
       } else if (err instanceof ApiError && err.kind === 'offline') {
         setFormError(s.errors.offline);
       } else if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'timeout')) {
@@ -366,6 +391,31 @@ export default function Count() {
     parseFloat(guardValue) || 0,
   );
 
+  // "Fix a number" on today's counts that are done: the owner, or whoever did that count.
+  const fixable = (['opening', 'closing'] as const).filter((kind) => {
+    const info = today?.[kind];
+    return Boolean(
+      info?.count_id && (business?.role === 'owner' || (user && info.by_id === user.id)),
+    );
+  });
+  const fixLinks =
+    fixable.length > 0 ? (
+      <View style={styles.links}>
+        {fixable.map((kind) => (
+          <Pressable
+            key={kind}
+            accessibilityRole="link"
+            onPress={() => setFixOpen(kind)}
+            style={styles.link}
+          >
+            <Small style={styles.linkText}>
+              {fixable.length > 1 ? `${s.fixNumber} (${kind})` : s.fixNumber}
+            </Small>
+          </Pressable>
+        ))}
+      </View>
+    ) : null;
+
   const showForm = !failed && !loading && !bothDone && !locked;
   // Setup links are for the people who run the setup: a counts-only role just types numbers.
   const needsPackSizes = canEditStock && items.some((item) => !item.pack_size_base_qty);
@@ -382,7 +432,11 @@ export default function Count() {
         bottomBar={
           showForm ? (
             <BottomActionBar
-              primaryLabel={s.saveCounted(handCounted, items.length)}
+              primaryLabel={
+                hasPrefill
+                  ? s.saveChanged(changedRows, sameRows)
+                  : s.saveCounted(handCounted, items.length)
+              }
               onPrimaryPress={() => submit()}
               primaryLoading={saving}
               primaryDisabled={!canSave}
@@ -399,6 +453,7 @@ export default function Count() {
         ) : bothDone ? (
           <View style={styles.doneWrap}>
             <Heading level={3}>{s.bothDoneTitle}</Heading>
+            {fixLinks}
             {today?.opening.done_at && today.opening.by ? (
               <Body style={styles.subtitle}>
                 {s.doneAt(
@@ -457,9 +512,14 @@ export default function Count() {
             {countType === 'opening' && today?.opening.state === 'late' ? (
               <Banner kind="warning">{s.openingLateNote}</Banner>
             ) : null}
-            {prefillInfo && countType === 'opening' ? (
-              <Banner kind="info">{s.prefillBanner}</Banner>
+            {prefillInfo ? (
+              <Banner kind="info">
+                {prefillInfo.source_type
+                  ? s.prefillBanner(prefillInfo.source_type)
+                  : s.prefillBannerItems}
+              </Banner>
             ) : null}
+            {fixLinks}
             {resumedDraft ? <Small style={styles.resumedNote}>{s.draftResumed}</Small> : null}
             {countType === 'closing' && today?.closing.missing_opening ? (
               <Small style={styles.resumedNote}>{s.missingOpeningNote}</Small>
@@ -501,10 +561,40 @@ export default function Count() {
         onCancel={() => setSkipVisible(false)}
       />
 
+      {business && fixOpen && today?.[fixOpen]?.count_id ? (
+        <FixNumberSheet
+          visible
+          businessId={business.id}
+          countId={today[fixOpen]!.count_id as number}
+          onClose={() => setFixOpen(null)}
+          onFixed={() => {
+            setFixOpen(null);
+            void load();
+          }}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        visible={earlyMessage !== null}
+        title={s.earlyTitle}
+        body={earlyMessage ?? ''}
+        confirmLabel={s.earlyYes}
+        cancelLabel={s.earlyNo}
+        confirmLoading={saving}
+        onConfirm={() => {
+          closeEarly.current = true;
+          setEarlyMessage(null);
+          void submit();
+        }}
+        onCancel={() => setEarlyMessage(null)}
+      />
+
       {guardItem ? (
         <View style={styles.guardOverlay}>
           <View style={styles.guardDialog}>
-            <Heading level={3}>{s.guardTitle}</Heading>
+            <Heading level={3}>
+              {dropIds.has(guardItem.id) && Number(guardValue) === 0 ? s.dropTitle : s.guardTitle}
+            </Heading>
             <Body style={styles.guardQuestion}>
               {s.guardWhich(guardItem.name, guardTotal - guardQueue.length + 1, guardTotal)}
             </Body>

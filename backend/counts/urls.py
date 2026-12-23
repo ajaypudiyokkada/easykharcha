@@ -4,6 +4,7 @@ from .views import (
     CountDetailView,
     CountFormView,
     CountHistoryView,
+    CountLinesView,
     CountListCreateView,
     CountRemindView,
     CountSheetPhotoView,
@@ -42,6 +43,11 @@ urlpatterns = [
         "businesses/<int:business_id>/counts/<int:count_id>/sheet-photo/",
         CountSheetPhotoView.as_view(),
         name="count-sheet-photo",
+    ),
+    path(
+        "businesses/<int:business_id>/counts/<int:count_id>/lines/",
+        CountLinesView.as_view(),
+        name="count-lines",
     ),
     path(
         "businesses/<int:business_id>/counts/<int:count_id>/",

@@ -34,9 +34,24 @@ class NeedsConfirmation(APIException):
     default_detail = "Some values need confirming before this can be saved."
     default_code = "needs_confirmation"
 
-    def __init__(self, item_ids: list[int]):
+    def __init__(self, item_ids: list[int], drop_ids: list[int] | None = None):
         super().__init__()
         self.item_ids = item_ids
+        # Of those, the items that fell to (almost) nothing since the previous count: the app words
+        # their question differently ("Did you really count 0?").
+        self.extra = {"drop_item_ids": drop_ids or []}
+
+
+class ClosingEarly(APIException):
+    """A closing count was sent before its time (the closing hour). Not an error to hide: the app asks
+    "Are you closing for the day?" and sends it again with close_early."""
+
+    status_code = 409
+    default_code = "closing_early"
+
+    def __init__(self, time_text: str, due_text: str):
+        super().__init__(f"It's only {time_text}. Are you closing for the day?")
+        self.extra = {"now_text": time_text, "due_text": due_text}
 
 
 class OpeningRequired(APIException):

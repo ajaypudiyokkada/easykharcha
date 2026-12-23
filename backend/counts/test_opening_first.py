@@ -130,6 +130,7 @@ class OpeningFirstTests(TestCase):
             {
                 "type": "closing",
                 "idempotency_key": "close-1",
+                "close_early": True,
                 "lines": [{"stock_item": self.flour.id, "state": "counted", "counted_qty": "800"}],
             },
             format="json",

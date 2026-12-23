@@ -85,8 +85,13 @@ def status_for(business: Business, now: datetime | None = None) -> dict:
 
     def done_fields(count: StockCount | None) -> dict:
         if count is None:
-            return {"done_at": None, "by": None}
-        return {"done_at": count.submitted_at, "by": count.counted_by.name}
+            return {"done_at": None, "by": None, "count_id": None, "by_id": None}
+        return {
+            "done_at": count.submitted_at,
+            "by": count.counted_by.name,
+            "count_id": count.id,
+            "by_id": count.counted_by_id,
+        }
 
     return {
         "business_date": business_date,

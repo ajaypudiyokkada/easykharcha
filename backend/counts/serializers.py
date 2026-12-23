@@ -22,6 +22,8 @@ class CountLineRowSerializer(serializers.Serializer):
     entry_unit = serializers.CharField(
         required=False, allow_null=True, allow_blank=True, default=None
     )
+    # The app sends true for a row left at the value the form started it at.
+    prefilled = serializers.BooleanField(required=False, default=False)
 
     def validate(self, attrs: dict) -> dict:
         if attrs["state"] == CountLineState.SKIPPED:

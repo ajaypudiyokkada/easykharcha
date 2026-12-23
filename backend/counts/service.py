@@ -6,6 +6,7 @@ fields, and a clear COUNT_EXISTS error instead of a bare duplicate."""
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from django.db import IntegrityError, transaction
 from django.db.models import Sum
@@ -24,10 +25,16 @@ from .config import (
     UNUSUAL_VALUE_LOOKBACK_DAYS,
     UNUSUAL_VALUE_MULTIPLIER,
 )
-from .exceptions import CountExists, CountValidationError, NeedsConfirmation, OpeningRequired
+from .exceptions import (
+    ClosingEarly,
+    CountExists,
+    CountValidationError,
+    NeedsConfirmation,
+    OpeningRequired,
+)
 from .gap import ZERO
 from .models import CountLine, CountLineState, CountSource, CountType, StockCount
-from .prefill import matches_prefill, opening_prefill
+from .prefill import count_prefill, matches_prefill
 from .serializers import CountLineRowSerializer
 from .today_status import deadline_at_for, opening_skipped
 
@@ -97,6 +104,39 @@ def is_unusual(business: Business, stock_item, counted_qty: Decimal | None, now)
     return counted_qty > UNUSUAL_VALUE_MULTIPLIER * threshold
 
 
+BIG_DROP_MIN_ITEMS = 5  # this many items falling to (almost) nothing...
+BIG_DROP_SHARE = Decimal("0.2")  # ...or this share of the items in the count
+BIG_DROP_KEEPS = Decimal("0.2")  # "almost nothing": less than 20% of the pre-filled value left
+
+
+def big_drop_ids(cleaned, prefill) -> list[int]:
+    """Items that went from a pre-filled value above 0 to 0, or lost more than 80% of it — only when
+    that happens to 5 or more items, or to 20% of the items in the count. Items whose pre-fill was 0
+    (or blank) never count. Separate from is_unusual, which never flags 0 by design."""
+    if prefill is None or not cleaned:
+        return []
+    drops = []
+    for data in cleaned:
+        qty = data.get("counted_qty")
+        row = prefill.rows.get(data["stock_item"].id)
+        if data["state"] != CountLineState.COUNTED or qty is None:
+            continue
+        if row is None or row.quantity is None or row.quantity <= 0:
+            continue
+        if qty == 0 or qty < row.quantity * BIG_DROP_KEEPS:
+            drops.append(data["stock_item"].id)
+    if len(drops) >= BIG_DROP_MIN_ITEMS or Decimal(len(drops)) >= BIG_DROP_SHARE * len(cleaned):
+        return drops
+    return []
+
+
+def _clock_text(moment, tz) -> str:
+    """ "6:28 pm": a time of day in the business's own time zone."""
+    local = timezone.localtime(moment, tz)
+    hour = local.hour % 12 or 12
+    return f"{hour}:{local.minute:02d} {'am' if local.hour < 12 else 'pm'}"
+
+
 def count_date_is_old(business: Business, count: StockCount) -> bool:
     """True when the count's date is more than OLD_COUNT_DAYS before the day it was recorded."""
     recorded_on = business_date_for(business, count.submitted_at)
@@ -119,6 +159,7 @@ def create_count(
     idempotency_key: str | None = None,
     source: str = CountSource.MANUAL,
     partly_saved: bool = False,
+    close_early: bool = False,
 ) -> CountResult:
     confirm_ids = confirm_ids or set()
     now = timezone.now()
@@ -154,6 +195,20 @@ def create_count(
             if not opening_skipped(business, business_date):
                 raise OpeningRequired()
             missing_opening = True
+
+    # A closing count before its time asks first ("Are you closing for the day?"). The very first count
+    # and an imported sheet are never early.
+    if (
+        count_type == CountType.CLOSING
+        and is_today
+        and not is_first_count
+        and source != CountSource.IMPORTED
+        and not close_early
+    ):
+        due_from = deadline_at_for(business, business_date, CountType.CLOSING)
+        if now < due_from:
+            tz = ZoneInfo(business.timezone)
+            raise ClosingEarly(_clock_text(now, tz), _clock_text(due_from, tz))
 
     if not isinstance(raw_lines, list) or not raw_lines:
         raise ValidationError({"lines": "Count or skip every item before saving."})
@@ -203,10 +258,11 @@ def create_count(
     if row_errors:
         raise CountValidationError(row_errors)
 
-    # An opening count starts from each item's last count: a line still at that value is not "unusual".
+    # Every manual count form starts from the previous count: a line still at that value is not
+    # "unusual", and is saved as prefilled. (An imported sheet is its own source: unchanged.)
     prefill = (
-        opening_prefill(business, [d["stock_item"].id for d in cleaned])
-        if count_type == CountType.OPENING
+        count_prefill(business, count_type, business_date, [d["stock_item"].id for d in cleaned])
+        if source == CountSource.MANUAL
         else None
     )
     needs_confirmation_ids = [
@@ -216,8 +272,12 @@ def create_count(
         and not matches_prefill(prefill, data["stock_item"].id, data.get("counted_qty"))
         and is_unusual(business, data["stock_item"], data.get("counted_qty"), now)
     ]
-    if needs_confirmation_ids:
-        raise NeedsConfirmation(needs_confirmation_ids)
+    # A separate rule: many items falling to (almost) nothing at once looks like a skipped count.
+    drops = [] if is_first_count else big_drop_ids(cleaned, prefill)
+    drop_ids = [i for i in drops if i not in confirm_ids]
+    flagged = list(dict.fromkeys(needs_confirmation_ids + drop_ids))
+    if flagged:
+        raise NeedsConfirmation(flagged, drop_ids)
 
     deadline_at = deadline_at_for(business, business_date, count_type)
     # Step 23d: a business's first-ever count is allowed at any time of day — never late. A count
@@ -249,6 +309,14 @@ def create_count(
                         counted_qty=data["counted_qty"],
                         state=data["state"],
                         confirmed_unusual=data["stock_item"].id in confirm_ids,
+                        # Only a row really still at its starting value is "prefilled".
+                        prefilled=bool(
+                            data.get("prefilled")
+                            and data["state"] == CountLineState.COUNTED
+                            and matches_prefill(
+                                prefill, data["stock_item"].id, data.get("counted_qty")
+                            )
+                        ),
                     )
                     for data in cleaned
                 ]
