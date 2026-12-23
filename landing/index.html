@@ -61,10 +61,27 @@ a{color:#1F6F63}a:hover{color:#164f47}
 .ptg button[aria-pressed="true"]{background:#1F6F63;color:#fff}
 .pfree2{display:none;font-weight:800;color:#1F6F63;font-size:16px}
 .pyearly .pfree2{display:inline}
-@media (max-width:860px){
-.pc{flex-direction:column;align-items:center}
-.pcard{width:100%;max-width:420px;flex:none}
-.pcard.pop{transform:none;order:-1;margin-top:10px}
+.ptabs,.pdots{display:none}
+@media (min-width:768px) and (max-width:1000px){
+.pc{gap:14px}
+.pcard{padding:24px 16px}
+.pamt{font-size:32px}
+.pper{font-size:15px}
+}
+@media (max-width:767px){
+.ptabs{display:inline-flex;gap:4px;background:#fff;border:2px solid #E6EDEA;border-radius:999px;padding:4px}
+.ptabs button{border:0;background:transparent;font:800 15px 'Nunito Sans',sans-serif;padding:8px 16px;border-radius:999px;cursor:pointer;color:#4A5754;min-height:44px}
+.ptabs button[aria-selected="true"]{background:#E8F4F1;color:#1F6F63}
+.pdots{display:flex;justify-content:center;gap:0}
+.pdots button{border:0;background:transparent;width:44px;height:44px;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.pdots button:before{content:"";width:10px;height:10px;border-radius:50%;background:#C9D6D2}
+.pdots button[aria-current="true"]:before{background:#1F6F63}
+.pc{position:relative;display:flex;gap:0;justify-content:flex-start;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;width:calc(100% + 48px);margin:0 -24px;padding:28px 15vw 24px;box-sizing:border-box}
+.pc::-webkit-scrollbar{display:none}
+.pc:focus-visible{outline:3px solid #1F6F63;outline-offset:-3px}
+.pcard{flex:0 0 70vw;width:70vw;max-width:none;scroll-snap-align:center;scroll-snap-stop:always;transform:scale(.94);opacity:.6;transition:transform .25s,opacity .25s;cursor:pointer}
+.pcard.pop{transform:scale(.94)}
+.pcard.pactive,.pcard.pop.pactive{transform:scale(1);opacity:1;cursor:auto}
 }
 </style>
 <style>html{scroll-behavior:smooth}</style>
@@ -240,16 +257,16 @@ a{color:#1F6F63}a:hover{color:#164f47}
 <div class="ptg" role="group" aria-label="Billing period"><button type="button" id="pMonthly" aria-pressed="true">Monthly</button><button type="button" id="pYearly" aria-pressed="false">Yearly</button></div>
 <span class="pfree2" id="pTwoFree">2 months free</span>
 </div>
-<div class="pc">
-<div class="pcard" id="planFree">
+<div class="ptabs" role="tablist" aria-label="Plans"><button type="button" role="tab" id="tabFree" aria-selected="false" data-i="0">Free</button><button type="button" role="tab" id="tabGrowth" aria-selected="true" data-i="1">Growth</button><button type="button" role="tab" id="tabPro" aria-selected="false" data-i="2">Pro</button></div>
+<div class="pc" id="pcList" role="list" aria-label="Plans">
+<div class="pcard" id="planFree" role="listitem">
 <div class="pname">Free</div>
 <div><span class="pamt">₹0</span></div>
 <div class="pfree">Free forever</div>
-<div class="pnote">per outlet, + GST</div>
 <a class="pbtn pline" href="https://app.easykharcha.com/signup?v=b&amp;plan=free" data-plan="free">Start free</a>
 <ul class="pl"><li>Billing, GST invoices, printing and WhatsApp share</li><li>Purchases, stock counts and wastage</li><li>Reports for the last 7 days</li><li>Owner + 2 team members</li><li>Recipes and dish cost for up to 10 dishes</li></ul>
 </div>
-<div class="pcard pop" id="planGrowth">
+<div class="pcard pop" id="planGrowth" role="listitem">
 <div class="pbadge">Most popular</div>
 <div class="pname">Growth</div>
 <div><span class="pamt" data-m="₹500" data-y="₹4,999">₹500</span><span class="pper" data-m="/month" data-y="/year"> /month</span></div>
@@ -259,7 +276,7 @@ a{color:#1F6F63}a:hover{color:#164f47}
 <a class="pbtn pfill" href="https://app.easykharcha.com/signup?v=b&amp;plan=growth" data-plan="growth">Start 3 months free</a>
 <ul class="pl"><li class="pre">Everything in Free, plus</li><li>Full report history</li><li>Up to 10 team members</li><li>Unlimited recipes and dish costs</li><li>Alerts</li><li>AI reading of menus, bills and stock sheets (60 photos a month)</li><li>Auto WhatsApp bills (500 a month)</li><li>Kitchen tokens, kitchen board, floor, tables and open orders</li></ul>
 </div>
-<div class="pcard" id="planPro">
+<div class="pcard" id="planPro" role="listitem">
 <div class="pname">Pro</div>
 <div><span class="pamt" data-m="₹1,000" data-y="₹9,999">₹1,000</span><span class="pper" data-m="/month" data-y="/year"> /month</span></div>
 <div class="pold">Regular <s data-m="₹1,499" data-y="₹14,999">₹1,499</s></div>
@@ -269,6 +286,7 @@ a{color:#1F6F63}a:hover{color:#164f47}
 <ul class="pl"><li class="pre">Everything in Growth, with</li><li>Unlimited team members</li><li>AI reading (200 photos a month)</li><li>Auto WhatsApp bills (2,500 a month)</li></ul>
 </div>
 </div>
+<div class="pdots" id="pDots"><button type="button" aria-label="Show Free plan" data-i="0"></button><button type="button" aria-label="Show Growth plan" data-i="1" aria-current="true"></button><button type="button" aria-label="Show Pro plan" data-i="2"></button></div>
 <p class="pnote" style="max-width:720px;line-height:1.6">Launch prices for early restaurants. After the free months, pay to continue or move to Free. Nothing is deleted. If you hit a monthly limit, only that feature pauses until the 1st.</p>
 </section>
 
@@ -317,6 +335,60 @@ a{color:#1F6F63}a:hover{color:#164f47}
   }
   monthly.addEventListener("click", function () { show("m"); });
   yearly.addEventListener("click", function () { show("y"); });
+})();
+// Phones (under 768px): the plan cards are a swipe carousel that opens centred on Growth.
+(function () {
+  var list = document.getElementById("pcList");
+  var cards = [].slice.call(list.querySelectorAll(".pcard"));
+  var tabs = [].slice.call(document.querySelectorAll(".ptabs [role=tab]"));
+  var dots = [].slice.call(document.querySelectorAll("#pDots button"));
+  var mq = window.matchMedia("(max-width:767px)");
+  var active = 1, ticking = false;
+  function target(i) { var c = cards[i]; return c.offsetLeft - (list.clientWidth - c.offsetWidth) / 2; }
+  function mark(i) {
+    active = i;
+    cards.forEach(function (c, n) { c.classList.toggle("pactive", n === i); });
+    tabs.forEach(function (t, n) { t.setAttribute("aria-selected", n === i ? "true" : "false"); });
+    dots.forEach(function (d, n) { if (n === i) d.setAttribute("aria-current", "true"); else d.removeAttribute("aria-current"); });
+  }
+  function go(i, smooth) {
+    i = Math.max(0, Math.min(cards.length - 1, i));
+    list.scrollTo({ left: target(i), behavior: smooth ? "smooth" : "instant" });
+    mark(i);
+  }
+  function nearest() {
+    var mid = list.scrollLeft + list.clientWidth / 2, best = 0, gap = 1e9;
+    cards.forEach(function (c, n) {
+      var d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid);
+      if (d < gap) { gap = d; best = n; }
+    });
+    return best;
+  }
+  list.addEventListener("scroll", function () {
+    if (!mq.matches || ticking) return;
+    ticking = true;
+    requestAnimationFrame(function () { ticking = false; var n = nearest(); if (n !== active) mark(n); });
+  });
+  tabs.concat(dots).forEach(function (b) {
+    b.addEventListener("click", function () { go(+b.getAttribute("data-i"), true); });
+  });
+  cards.forEach(function (c, n) {
+    c.addEventListener("click", function (e) {
+      if (mq.matches && n !== active) { e.preventDefault(); go(n, true); }
+    });
+  });
+  list.addEventListener("keydown", function (e) {
+    if (!mq.matches) return;
+    if (e.key === "ArrowRight") { e.preventDefault(); go(active + 1, true); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); go(active - 1, true); }
+  });
+  function setup() {
+    if (mq.matches) { list.setAttribute("tabindex", "0"); go(1, false); }
+    else { list.removeAttribute("tabindex"); cards.forEach(function (c) { c.classList.remove("pactive"); }); }
+  }
+  if (mq.addEventListener) mq.addEventListener("change", setup); else mq.addListener(setup);
+  window.addEventListener("load", function () { if (mq.matches) go(active, false); });
+  setup();
 })();
 </script>
 </body>
