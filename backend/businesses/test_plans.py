@@ -103,6 +103,14 @@ class PlanTests(TestCase):
         self.assertEqual(summary["limits"]["ai_photos"], 60)
         self.assertEqual(BusinessUsage.objects.filter(business=self.business).count(), 1)
 
+    def test_the_plan_api_gives_the_sales_whatsapp_number(self):
+        # +91 95358 76464 is the Cloud API bill sender and can't take chats, so "Talk to us" must
+        # use the sales number (the app opens wa.me/<this>).
+        res = self.client.get("/api/v1/me/")
+        self.assertEqual(res.status_code, 200, res.content)
+        plan = res.json()["businesses"][0]["plan"]
+        self.assertEqual(plan["contact_whatsapp"], "918867464747")
+
     # --- the gates --------------------------------------------------------------------------
     def test_free_team_is_owner_plus_two(self):
         url = f"/api/v1/businesses/{self.business.id}/team/"
