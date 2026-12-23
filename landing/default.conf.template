@@ -9,19 +9,22 @@ set_real_ip_from 192.168.0.0/16;
 real_ip_header X-Forwarded-For;
 real_ip_recursive on;
 
+# The two pages keep the letters their sign-ups are tagged with (?v=a / ?v=b, see docs/ops/ab-test.md):
+#   B = the home page, landing/index.html (the new page)
+#   A = the previous page, landing/b/index.html (served at /b/ and to half the visitors while the split is on)
 # 50/50 by visitor (address + browser), so the same visitor keeps the same page. No cookies.
 split_clients "$remote_addr$http_user_agent" $ab_pick {
-    50% "b";
-    *   "a";
+    50% "a";
+    *   "b";
 }
 
-# The kill switch: unless AB_SPLIT is "on", everyone gets A.
+# The kill switch: unless AB_SPLIT is "on", everyone gets the home page (B).
 map "${AB_SPLIT}:$ab_pick" $ab_variant {
-    default "a";
-    "on:b"  "b";
+    default "b";
+    "on:a"  "a";
 }
 
-# Direct requests to /b/... are noindex; "/" served as B (an internal rewrite) keeps its original
+# Direct requests to /b/... are noindex; "/" served as A (an internal rewrite) keeps its original
 # request URI "/", so it is not. An empty value adds no header.
 map $request_uri $ab_noindex {
     ~^/b(/|$|\?) "noindex";
@@ -45,11 +48,11 @@ server {
 
     add_header X-Robots-Tag $ab_noindex always;
 
-    # The home page: variant A (index.html) or, for half the visitors while the split is on, B.
+    # The home page: B (index.html) or, for half the visitors while the split is on, A (b/index.html).
     location = / {
         add_header X-Robots-Tag $ab_noindex always;
         add_header Cache-Control "no-cache" always;
-        if ($ab_variant = "b") {
+        if ($ab_variant = "a") {
             rewrite ^ /b/index.html last;
         }
         try_files /index.html =404;

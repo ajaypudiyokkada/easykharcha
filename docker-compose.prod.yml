@@ -109,8 +109,8 @@ services:
       args:
         APP_URL: https://app.easykharcha.com
     environment:
-      # The A/B kill switch (docs/ops/ab-test.md): "on" splits 50/50 between A and B, "off" sends
-      # everyone to A.
+      # The A/B kill switch (docs/ops/ab-test.md): "on" splits 50/50 between the home page (B) and the
+      # previous page (A, also at /b/), "off" sends everyone to the home page (B).
       AB_SPLIT: "${AB_SPLIT:-off}"
     restart: unless-stopped
     healthcheck:

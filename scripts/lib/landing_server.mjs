@@ -1,5 +1,5 @@
 /**
- * Serves landing/index.html as plain static files — a single page today, no SPA fallback needed.
+ * Serves landing/ (index.html, b/index.html, privacy) as plain static files, no SPA fallback needed.
  * Shared by scripts/dev.mjs (the all-in-one dev command) and scripts/flow.mjs (which needs a real
  * server at the app's configured EXPO_PUBLIC_LANDING_URL for the "/" -> landing redirect to land
  * somewhere real).
@@ -19,6 +19,7 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
 };
 

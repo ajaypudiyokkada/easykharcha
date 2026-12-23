@@ -639,7 +639,7 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
 - L2 batch 1: `orders/orderLayout.ts` (`WORK_TWO_PANEL_MIN`), `invoices/new.tsx`, `invoices/index.tsx`, `invoices/[id].tsx`, `home.tsx` (`homeWide`), `ui/Screen.tsx` (`fit` explicit), `PaymentLines.tsx` (`twoPerRow`).
 - L2b: `app/orders/new.tsx` (payment stage `payTwoPanel`), `invoices/useKitchenOn.ts` (`lastKnown`).
 - Q7: `docs/legal/privacy-policy.md` (source), `scripts/build_privacy.mjs` + `landing/privacy.template.html` -> `landing/privacy.html`, `src/config.ts` (`privacyUrl`), `app/settings/index.tsx`.
-- A/B: `landing/b/` (variant B, `index.html` + `img/`), `landing/index.html` (`SIGNUP_URL` ?v=a), `landing/Dockerfile` (copies b/), `scripts/lib/landing_server.mjs` (/b/).
+- A/B: `landing/index.html` = home page B (?v=b, `img/`), `landing/b/index.html` = page A at /b/ (`SIGNUP_URL` ?v=a), `landing/Dockerfile` (copies b/, img/), `scripts/check_landing.mjs`, `scripts/lib/landing_server.mjs`.
 - A/B step 2: `landing/default.conf.template` (split, log, noindex), `docker-compose.prod.yml` (`AB_SPLIT`), `accounts/` + `businesses/` (`signup_variant`), `businesses/management/commands/signup_variants.py`, `deploy/ab_report.sh`.
 - Add item: mobile/src/screens/SellItemSheet.tsx (choice + save), forms/DishRecipeForm.tsx (mode made|bought), forms/UnitPicker.tsx, forms/unitGuess.ts (unit/group guesses, shared stock groups); backend stock/views.py `_stock_item_for_bought`, tests stock/test_sell_as_bought.py.
 - Pricing 1: `backend/businesses/plans.py` (plans, limits, trial), `BusinessUsage`, `expire_trials` + `ai_cost_report` commands, `mobile/app/settings/plan.tsx`.
