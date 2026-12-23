@@ -127,9 +127,6 @@ if _state != "starting":
         CountLine.objects.create(count=count, stock_item=item, counted_qty=Decimal("5"), state=CountLineState.COUNTED)
 if _state == "opening":
     # Late deadlines, so today's opening count is still the next thing to do at any hour of the day.
-    # (and a time zone eleven hours behind UTC, so "now" is early in the business day whenever this runs)
-    business.timezone = "Pacific/Pago_Pago"
-    business.save(update_fields=["timezone"])
     _settings = business.settings
     _settings.count_deadline_hour = 23
     _settings.closing_count_hour = 23
@@ -337,3 +334,9 @@ _count_import = StockCountImport.objects.create(
 )
 print("COUNTIMPORT", _count_import.id)
 print("SEED OK", business.id, t1["order_id"])
+
+# The opening-count state ends with a time zone eleven hours behind UTC, so "now" is early in the business
+# day whenever this runs (set last: the bills above are dated with the server's own date).
+if _state == "opening":
+    business.timezone = "Pacific/Pago_Pago"
+    business.save(update_fields=["timezone"])

@@ -15,7 +15,7 @@ from django.utils import timezone
 from businesses.models import Business
 from counts.models import CountLine, CountLineState
 from purchases.models import PurchaseLine
-from sales.models import Sale
+from sales.usage import units_sold
 from wastage.models import WastageEntry
 
 from .base_expansion import quantity_per_portion_by_sell_item
@@ -54,13 +54,20 @@ def _business_today(business: Business):
 
 
 def _expected_usage_breakdown(
-    business: Business, stock_item: StockItem, window_start, window_end
+    business: Business,
+    stock_item: StockItem,
+    window_start,
+    window_end,
+    since_dt=None,
+    until_dt=None,
 ) -> tuple[Decimal, Decimal]:
     """(confirmed_expected, unconfirmed_expected) stock-item usage from sales between
     window_start/window_end (business_date, inclusive) — the same confirmed/unconfirmed split
     counts/gap.py's gap_for_line uses, computed once here so an estimate and the coverage share it
     rests on come from one query pass."""
-    if window_end < window_start:
+    # With since_dt/until_dt, bill sales are placed by when they were made and manual sales by their
+    # date (sales/usage.py); a date window that is empty then only empties the manual part.
+    if since_dt is None and window_end < window_start:
         return ZERO, ZERO
 
     quantity_by_sell_item = quantity_per_portion_by_sell_item(business, stock_item)
@@ -69,17 +76,8 @@ def _expected_usage_breakdown(
     for sell_item, qty_per_portion in quantity_by_sell_item.items():
         if sell_item.recipe_status not in (RecipeStatus.CONFIRMED, RecipeStatus.UNCONFIRMED):
             continue
-        units_sold = (
-            Sale.objects.filter(
-                business=business,
-                sell_item=sell_item,
-                is_deleted=False,
-                business_date__gte=window_start,
-                business_date__lte=window_end,
-            ).aggregate(total=Sum("quantity"))["total"]
-            or ZERO
-        )
-        contribution = units_sold * qty_per_portion
+        sold = units_sold(business, sell_item, window_start, window_end, since_dt, until_dt)
+        contribution = sold * qty_per_portion
         if sell_item.recipe_status == RecipeStatus.CONFIRMED:
             confirmed_expected += contribution
         else:
@@ -152,7 +150,7 @@ def estimated_stock_now(business: Business, stock_item: StockItem, as_of=None) -
     window_start = timezone.localtime(since, tz).date()
     window_end = timezone.localtime(as_of, tz).date()
     confirmed_expected, unconfirmed_expected = _expected_usage_breakdown(
-        business, stock_item, window_start, window_end
+        business, stock_item, window_start, window_end, since, as_of
     )
     denominator = confirmed_expected + unconfirmed_expected
     coverage_pct = (confirmed_expected / denominator) * HUNDRED if denominator > ZERO else None
@@ -199,6 +197,8 @@ def estimated_stock_bought_only(business: Business, stock_item: StockItem, as_of
         stock_item,
         timezone.localtime(first_at, tz).date(),
         timezone.localtime(as_of, tz).date(),
+        first_at,
+        as_of,
     )
     return max(ZERO, bought - wasted - confirmed_expected - unconfirmed_expected)
 

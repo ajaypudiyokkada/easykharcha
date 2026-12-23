@@ -229,7 +229,7 @@ function LineCard({
     <View
       style={[
         styles.card,
-        notSureFlagged ? styles.cardFlagged : null,
+        notSureFlagged || line.used_but_unchanged ? styles.cardFlagged : null,
         gapFlagged ? styles.cardGapFlagged : null,
       ]}
     >
@@ -239,6 +239,8 @@ function LineCard({
         {line.state === 'skipped' ? <Badge label={s.skippedBadge} /> : null}
         {line.confirmed_unusual ? <Badge label={s.confirmedBadge} /> : null}
         {gapFlagged ? <Badge label={s.gapBadge} danger /> : null}
+        {line.not_recounted ? <Badge label={s.notRecountedBadge} /> : null}
+        {line.used_but_unchanged ? <Badge label={s.usedButUnchangedBadge} danger /> : null}
       </View>
       <Row
         label={s.countedLabel}

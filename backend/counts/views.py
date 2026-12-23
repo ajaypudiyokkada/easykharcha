@@ -22,9 +22,10 @@ from invoices.images import absolute_path
 from wastage.models import WastageEntry
 
 from .business_day import business_date_for
+from .fix import check_fixable, fix_lines
 from .gap import lines_with_gap
 from .models import CountLine, CountLineState, CountType, OpeningSkip, StockCount
-from .prefill import opening_prefill
+from .prefill import count_prefill
 from .serializers import CountCreateSerializer, StockCountSerializer
 from .service import clean_idempotency_key, create_count
 from .today_status import status_for
@@ -105,18 +106,29 @@ class CountFormView(APIView):
                     line["counted_qty"].normalize(), "f"
                 )
 
-        # An opening count starts from each item's own last count (owner/manager only: a staff count
-        # stays blind). The closing count itself is never prefilled.
+        # Every count form starts from the previous physical count, minus wastage since (anyone who
+        # can count sees it). Sales and purchases never appear here: expected stock is the owner's.
         prefill_info = None
-        if sees_last and count_type == CountType.OPENING and items:
-            prefill = opening_prefill(business, [item["id"] for item in items])
-            if prefill is not None:
-                for item in items:
-                    quantity, waste, buy = prefill.rows[item["id"]]
-                    item["prefill_qty"] = format(quantity.normalize(), "f")
-                    item["prefill_wastage"] = format(waste.normalize(), "f") if waste else None
-                    item["prefill_bought"] = format(buy.normalize(), "f") if buy else None
-                prefill_info = {"latest_count_id": prefill.latest_count_id}
+        prefill = count_prefill(
+            business, count_type, business_date_for(business), [i["id"] for i in items]
+        )
+        for item in items:
+            row = prefill.rows[item["id"]] if prefill else None
+            item["prefill_qty"] = (
+                format(row.quantity.normalize(), "f") if row and row.quantity is not None else None
+            )
+            item["prefill_wastage"] = (
+                format(row.wastage.normalize(), "f") if row and row.wastage else None
+            )
+            item["prefill_source"] = row.source if row else None
+        if prefill is not None:
+            source = prefill.source
+            prefill_info = {
+                "source_count_id": source.id if source else None,
+                "source_type": source.count_type if source else None,
+                "source_at": source.submitted_at.isoformat() if source else None,
+                "source_by": (source.counted_by.name if source and source.counted_by else ""),
+            }
         return Response({"items": items, "prefill": prefill_info})
 
 
@@ -170,6 +182,7 @@ class CountListCreateView(APIView):
             confirm_ids=set(header.validated_data["confirm_ids"]),
             count_date=header.validated_data.get("count_date"),
             idempotency_key=clean_idempotency_key(header.validated_data.get("idempotency_key")),
+            close_early=request.data.get("close_early") is True,
         )
         return Response(
             {**StockCountSerializer(result.count).data, "date_is_old": result.date_is_old},
@@ -278,6 +291,46 @@ class CountDetailView(APIView):
                 "lines": result_lines,
             }
         )
+
+
+class CountLinesView(APIView):
+    """Fix a number. GET: the lines of one of today's counts (for the owner or whoever did it). PATCH
+    {lines: [{stock_item, counted_qty, entry_unit}], confirm_ids}: edit single lines, with the same
+    unusual-value and big-drop checks as saving. Past days can't be edited."""
+
+    permission_classes = [IsAuthenticated]
+
+    def _count(self, request, business_id, count_id):
+        business = get_object_or_404(Business, id=business_id)
+        access = access_or_403(business, request.user)
+        count = get_object_or_404(StockCount, id=count_id, business=business)
+        check_fixable(business, request.user, count, access)
+        return business, count
+
+    def get(self, request, business_id, count_id):
+        business, count = self._count(request, business_id, count_id)
+        rows = [
+            {
+                "stock_item": line.stock_item_id,
+                "name": line.stock_item.name,
+                "unit": line.stock_item.unit,
+                "unit_family": line.stock_item.unit_family,
+                "pack_size_base_qty": line.stock_item.pack_size_base_qty,
+                "pack_name": line.stock_item.pack_name,
+                "state": line.state,
+                "counted_qty": line.counted_qty,
+            }
+            for line in count.lines.select_related("stock_item").order_by("stock_item__name")
+        ]
+        return Response({"id": count.id, "count_type": count.count_type, "lines": rows})
+
+    def patch(self, request, business_id, count_id):
+        business, count = self._count(request, business_id, count_id)
+        confirm_ids = {i for i in (request.data.get("confirm_ids") or []) if isinstance(i, int)}
+        changed = fix_lines(
+            business, request.user, count, request.data.get("lines"), confirm_ids, timezone.now()
+        )
+        return Response({"changed": changed})
 
 
 class SkipOpeningView(APIView):

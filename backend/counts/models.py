@@ -74,6 +74,9 @@ class CountLine(models.Model):
     # True once the person has been asked "is this really N?" and confirmed it — lets a resubmit
     # with the same unusual value through without asking again.
     confirmed_unusual = models.BooleanField(default=False)
+    # True for a row left at the value the count form started it at (the previous count, minus
+    # wastage). It is still a normal counted line everywhere; the gap report just says "not recounted".
+    prefilled = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
@@ -106,3 +109,18 @@ class OpeningSkip(models.Model):
 
     def __str__(self) -> str:
         return f"Opening skipped for business {self.business_id} on {self.business_date}"
+
+
+class CountLineEdit(models.Model):
+    """ "Fix a number": one change to a line of today's count — what it was, what it became, who and when."""
+
+    line = models.ForeignKey(CountLine, on_delete=models.CASCADE, related_name="edits")
+    old_qty = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True)
+    new_qty = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True)
+    edited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="count_line_edits"
+    )
+    edited_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return f"line {self.line_id}: {self.old_qty} -> {self.new_qty}"

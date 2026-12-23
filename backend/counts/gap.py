@@ -11,6 +11,7 @@ from django.utils import timezone
 from businesses.models import Business
 from purchases.models import PurchaseLine
 from sales.models import Sale
+from sales.usage import units_sold
 from stock.base_expansion import quantity_per_portion_by_sell_item
 from stock.models import RecipeStatus
 from stock.units import display_quantities
@@ -151,17 +152,15 @@ def gap_for_line(
     def _expected(items: dict) -> Decimal:
         total = ZERO
         for sell_item, qty_per_portion in items.items():
-            units_sold = (
-                Sale.objects.filter(
-                    business=business,
-                    sell_item=sell_item,
-                    is_deleted=False,
-                    business_date__gte=window_start,
-                    business_date__lte=window_end,
-                ).aggregate(total=Sum("quantity"))["total"]
-                or ZERO
+            sold = units_sold(
+                business,
+                sell_item,
+                window_start,
+                window_end,
+                prev_count.submitted_at,
+                count.submitted_at,
             )
-            total += units_sold * qty_per_portion
+            total += sold * qty_per_portion
         return total
 
     confirmed_expected = _expected(confirmed_items)
@@ -299,6 +298,17 @@ def lines_with_gap(business: Business, count: StockCount) -> list[dict]:
                 "quantity_bought_since": bought,
                 "quantity_wasted_since": wasted,
                 "used_since_last_count": used_since_last_count,
+                # A row left at its pre-filled value was not recounted; when sales say the item was
+                # used but the number did not move, the count is probably not a real count of it.
+                "not_recounted": line.prefilled,
+                "used_but_unchanged": bool(
+                    gap["expected_used"]
+                    and gap["expected_used"] > ZERO
+                    and (
+                        line.prefilled
+                        or (prev_line is not None and line.counted_qty == previous_qty)
+                    )
+                ),
                 **gap,
                 "display_unit": display_unit,
                 "display_counted_qty": display["counted_qty"],

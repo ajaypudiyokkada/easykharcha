@@ -545,10 +545,25 @@ export const strings = {
     nothingToShow: 'No items to show.',
     ungrouped: 'Ungrouped',
     lastCount: (text: string) => `last: ${text}`,
-    prefillBanner:
-      "Filled from each item's last count, plus purchases and minus wastage since then. Change anything that's different.",
-    prefillWastage: 'wastage',
-    prefillBought: 'bought',
+    prefillBanner: (kind: string) =>
+      `Started from the last ${kind} count, minus wastage since. Change what's different.`,
+    prefillBannerItems:
+      "Started from each item's last count, minus wastage since. Change what's different.",
+    prefillWastage: (amount: string) => `−${amount} wastage since last count`,
+    saveChanged: (changed: number, same: number) =>
+      `Save (${changed} changed, ${same} same as before)`,
+    dropTitle: 'These items are now 0. Did you really count 0?',
+    earlyTitle: 'Closing early?',
+    earlyYes: 'Yes, close for the day',
+    earlyNo: 'Not yet',
+    fixNumber: 'Fix a number',
+    fixTitle: 'Fix a number',
+    fixHelp: "Change one line of today's count. Past days can't be changed.",
+    fixPick: 'Pick an item',
+    fixSave: 'Save the fix',
+    fixSaved: 'Fixed',
+    fixFailed: "Couldn't save that. Please try again.",
+    fixCurrent: (text: string) => `Now: ${text}`,
     clearAll: 'Clear all',
     onlyChanged: 'Show only changed',
     setPackSizes: 'Set pack sizes',
@@ -1990,6 +2005,8 @@ export const strings = {
     expectedLabel: 'Expected used',
     gapLabel: 'Gap',
     gapBadge: 'gap',
+    notRecountedBadge: 'not recounted',
+    usedButUnchangedBadge: 'used but not changed',
     gapQty: (qty: string, unit: string) => `${qty} ${unit}`,
     gapValue: (value: string) => `(${value})`,
     gapReason: {

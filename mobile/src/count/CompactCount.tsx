@@ -195,10 +195,8 @@ function CountRow({
         {item.last_qty ? (
           <Small style={styles.muted}>{s.lastCount(lastText(item.last_qty, item.unit))}</Small>
         ) : null}
-        {prefillNote(item, { wastage: s.prefillWastage, bought: s.prefillBought }) ? (
-          <Small style={styles.note}>
-            {prefillNote(item, { wastage: s.prefillWastage, bought: s.prefillBought })}
-          </Small>
+        {prefillNote(item, s.prefillWastage) ? (
+          <Small style={styles.muted}>{prefillNote(item, s.prefillWastage)}</Small>
         ) : null}
         {/* A pack that is the item's own unit ("packs" / "packs") is one choice: no toggle. */}
         {packName && packName !== ownUnit ? (
@@ -281,7 +279,6 @@ const styles = StyleSheet.create({
   boxOn: { backgroundColor: colours.primary },
   toggleText: { fontFamily: fonts.bodyExtraBold },
   muted: { color: colours.muted },
-  note: { color: colours.warning },
   clearAll: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   group: { gap: spacing.sm },
   groupTitle: {

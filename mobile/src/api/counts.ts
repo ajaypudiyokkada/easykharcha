@@ -16,17 +16,25 @@ export type CountFormItem = {
   group?: string;
   /** The last counted quantity in the stock unit; only sent to people who can review counts. */
   last_qty?: string | null;
-  /** Opening counts, for people who can review counts: what to start from (the last closing count,
-   * minus wastage, plus purchases since), in the stock unit, and the two parts that moved it. */
-  prefill_qty?: string;
+  /** What the form starts this row at: the previous count's value minus the wastage since, in the
+   * stock unit. null when the item was never counted (the row starts blank). */
+  prefill_qty?: string | null;
+  /** The wastage taken off since that count. */
   prefill_wastage?: string | null;
-  prefill_bought?: string | null;
+  prefill_source?: {
+    count_id: number;
+    count_type: CountType;
+    submitted_at: string;
+    counted_by_name: string;
+  } | null;
 };
 
-/** An opening count started from each item's own last count. `latest_count_id` is the newest count
- * of any kind: a draft made before it is stale. */
+/** The count a form started from. A draft made from a different source count is stale. */
 export type CountPrefill = {
-  latest_count_id: number;
+  source_count_id: number | null;
+  source_type: CountType | null;
+  source_at: string | null;
+  source_by: string;
 };
 
 export type CountForm = { items: CountFormItem[]; prefill: CountPrefill | null };
@@ -79,6 +87,10 @@ export type CountDetailLine = {
   quantity_bought_since: string | null;
   quantity_wasted_since: string | null;
   used_since_last_count: string | null;
+  /** Left at its pre-filled value: not recounted. */
+  not_recounted?: boolean;
+  /** Sales say it was used, but the count did not move. */
+  used_but_unchanged?: boolean;
   /** Step 14, Owner/Manager only — the server omits none of these for Helper/Head chef, since they
    * can never reach this endpoint (no counts.review permission) in the first place. */
   expected_used: string | null;
@@ -158,12 +170,17 @@ export type TodayStatus = {
     skipped?: boolean;
     done_at: string | null;
     by: string | null;
+    /** Today's count, for "Fix a number" (the owner or whoever did it). */
+    count_id?: number | null;
+    by_id?: number | null;
   };
   closing: {
     state: ClosingCountState;
     due_from: string;
     done_at: string | null;
     by: string | null;
+    count_id?: number | null;
+    by_id?: number | null;
     /** True once a closing done now would be recorded without an opening for the day (the
      * opening was missed, not just skipped early) — lets the Count screen show the note before
      * saving, not just after. */
