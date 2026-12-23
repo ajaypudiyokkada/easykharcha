@@ -193,6 +193,8 @@ class InvoiceSettingsView(APIView):
         )
         data["show_token_on_bill"] = row.show_token_on_bill
         data["guest_tabs_enabled"] = row.guest_tabs_enabled
+        # The billing screens ask for the customer phone a little differently when bills go out on WhatsApp.
+        data["whatsapp_auto_bills"] = row.whatsapp_auto_bills
         # New order reads how an order starts: Prepaid, Open order or Ask every time.
         data["open_orders_enabled"] = row.open_orders_enabled
         data["default_order_mode"] = row.default_order_mode

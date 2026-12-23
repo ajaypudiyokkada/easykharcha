@@ -144,6 +144,7 @@ async function main() {
   const reviewScan = scans?.[1];
   const tabId = seedOut.match(/TAB (\d+)/)?.[1];
   const countImportId = seedOut.match(/COUNTIMPORT (\d+)/)?.[1];
+  const billToken = seedOut.match(/BILLTOKEN (\S+)/)?.[1];
   const ekScan = scans?.[2];
   const ekDoneScan = scans?.[3];
 
@@ -196,6 +197,8 @@ async function main() {
     ['settings-floor', '/settings/floor'],
     ['orders-kitchen', '/settings/orders-kitchen'],
     ...(invoiceId ? [['invoice', `/invoices/${invoiceId}`]] : []),
+    // The customer's bill from the WhatsApp link: public, no sign-in needed (the check is signed in anyway).
+    ...(billToken ? [['public-bill', `/bill/${billToken}`]] : []),
   ];
 
   const routesToRun = only.length ? routes.filter(([name]) => only.includes(name)) : routes;

@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "alerts",
     "reports",
     "ai",
+    "whatsapp",
 ]
 
 MIDDLEWARE = [
@@ -146,6 +147,13 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.AllowAny",),
     "EXCEPTION_HANDLER": "config.exceptions.exception_handler",
 }
+
+# WhatsApp Cloud API (Meta). Environment only; never logged. Empty means automatic bills can't send.
+WA_TOKEN = env.str("WA_TOKEN", default="")
+WA_PHONE_NUMBER_ID = env.str("WA_PHONE_NUMBER_ID", default="")
+WA_WABA_ID = env.str("WA_WABA_ID", default="")
+WA_VERIFY_TOKEN = env.str("WA_VERIFY_TOKEN", default="")
+WA_APP_SECRET = env.str("WA_APP_SECRET", default="")
 
 # Errors go to stdout (the container log), with the full traceback — an unhandled 500 used to leave
 # only the access-log line behind.

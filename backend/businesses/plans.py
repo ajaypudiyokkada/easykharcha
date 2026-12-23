@@ -221,6 +221,44 @@ def refund_ai_photos(business, count: int = 1) -> None:
     )
 
 
+def whatsapp_bill_limit(business) -> int:
+    """How many automatic WhatsApp bills this business may send a month. Growth and Pro have their own
+    limit; an admin override on another plan uses the Growth limit; otherwise 0 (not available)."""
+    limit = plan_def(business).whatsapp_bills
+    if limit <= 0 and getattr(business, "whatsapp_override", False):
+        return PLANS[PlanKey.GROWTH].whatsapp_bills
+    return limit
+
+
+def consume_whatsapp_bill(business) -> bool:
+    """Counts one automatic WhatsApp bill against this month's limit. False (and nothing counted)
+    when the limit is used up or the feature isn't available."""
+    from .models import BusinessUsage
+
+    limit = whatsapp_bill_limit(business)
+    if limit <= 0:
+        return False
+    with transaction.atomic():
+        row = usage_row(business)
+        row = BusinessUsage.objects.select_for_update().get(pk=row.pk)
+        if row.whatsapp_bills_sent >= limit:
+            return False
+        BusinessUsage.objects.filter(pk=row.pk).update(
+            whatsapp_bills_sent=F("whatsapp_bills_sent") + 1
+        )
+    return True
+
+
+def refund_whatsapp_bill(business) -> None:
+    """Gives one automatic WhatsApp bill back when a counted send did not go out."""
+    from .models import BusinessUsage
+
+    row = usage_row(business)
+    BusinessUsage.objects.filter(pk=row.pk, whatsapp_bills_sent__gte=1).update(
+        whatsapp_bills_sent=F("whatsapp_bills_sent") - 1
+    )
+
+
 def plan_summary(business) -> dict:
     """What the app needs to show 'Your plan' and to hide or note locked features."""
     plan = plan_def(business)

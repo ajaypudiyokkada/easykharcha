@@ -20,6 +20,7 @@ import { AddProofAction } from '../../src/invoices/AddProofAction';
 import { useKitchenOn } from '../../src/invoices/useKitchenOn';
 import { InvoiceOrderBlock } from '../../src/orders/InvoiceOrderBlock';
 import { useInvoiceShare } from '../../src/invoices/InvoiceActions';
+import { WaStatusLine } from '../../src/invoices/WaStatusLine';
 import {
   InvoiceInfo,
   InvoiceItems,
@@ -408,6 +409,7 @@ export default function InvoiceDetail() {
     <>
       <InvoiceInfo invoice={invoice} />
       <InvoicePayments invoice={invoice} />
+      <WaStatusLine invoice={invoice} />
       {needsProof && business ? (
         <AddProofAction businessId={business.id} invoice={invoice} onAttached={setInvoice} />
       ) : null}

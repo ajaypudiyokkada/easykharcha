@@ -28,6 +28,7 @@ import {
 } from '../../src/invoices/billParts';
 import { DateField } from '../../src/invoices/DateField';
 import { InvoiceActions } from '../../src/invoices/InvoiceActions';
+import { useWhatsAppAuto } from '../../src/invoices/useWhatsAppAuto';
 import { InvoiceBody } from '../../src/invoices/InvoiceBody';
 import { modeLabel, PaymentPicker } from '../../src/invoices/PaymentPicker';
 import {
@@ -102,6 +103,7 @@ type FormErrors = {
 const NO_ERRORS: FormErrors = { rows: {} };
 
 export default function CreateInvoice() {
+  const whatsappAuto = useWhatsAppAuto();
   const router = useRouter();
   const { width: windowWidth } = useWindowDimensions();
   // Same columns as New order: they follow the width the content really has.
@@ -614,7 +616,7 @@ export default function CreateInvoice() {
   const phoneEl = (
     <MobileField
       label={s.phoneLabel}
-      hint={s.phoneHint}
+      hint={whatsappAuto ? strings.waBill.phoneHintAuto : s.phoneHint}
       value={draft.phone}
       onChangeText={(value) => {
         update({ phone: value });

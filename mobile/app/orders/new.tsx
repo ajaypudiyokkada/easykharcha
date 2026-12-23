@@ -49,6 +49,7 @@ import { normaliseIndianMobile, quantityMilli, ratePaise } from '../../src/invoi
 import { useSlipPrinter } from '../../src/orders/useSlipPrinter';
 import type { TabSpec } from '../../src/api/tabs';
 import { TabAddedLine } from '../../src/tabs/TabAddedLine';
+import { useWhatsAppAuto } from '../../src/invoices/useWhatsAppAuto';
 import { useGuestTabsOn } from '../../src/tabs/useGuestTabsOn';
 import { WhoseTabSheet } from '../../src/tabs/WhoseTabSheet';
 import { TablePickerSheet } from '../../src/orders/TablePickerSheet';
@@ -168,6 +169,7 @@ export default function NewOrder() {
   const [tokenWarn, setTokenWarn] = useState<string | null>(null);
   // Guest tabs: "Add to tab" saves the bill unpaid on a guest's tab instead of taking payment.
   const guestTabsOn = useGuestTabsOn();
+  const whatsappAuto = useWhatsAppAuto();
   const [tabSheet, setTabSheet] = useState(false);
   const pendingTab = useRef<TabSpec | null>(null);
   const settleStarted = useRef(false);
@@ -852,7 +854,7 @@ export default function NewOrder() {
           <Heading level={3}>{s.customerHeading}</Heading>
           <MobileField
             label={inv.phoneLabel}
-            hint={inv.phoneHint}
+            hint={whatsappAuto ? strings.waBill.phoneHintAuto : inv.phoneHint}
             value={phone}
             onChangeText={(value) => {
               setPhone(value);
