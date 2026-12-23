@@ -6,7 +6,10 @@
  *  - the sign-up and log-in buttons point at https://app.easykharcha.com (A's localhost defaults are
  *    swapped by the Dockerfile's sed, which is applied here the same way before checking);
  *  - the home page carries the favicon links and og: tags; /b/ is covered by the nginx noindex rule;
- *  - both pages are screenshotted at 375px and 1366px, with no sideways scroll and every image decoded.
+ *  - both pages are screenshotted at 375px and 1366px, with no sideways scroll and every image decoded;
+ *  - the home page's pricing: Monthly by default, the toggle switches every price (and shows "2 months
+ *    free"), the three cards sit side by side on a laptop and stack with Growth first on a phone, and the
+ *    buttons go to https://app.easykharcha.com/signup?v=b&plan=free|growth|pro.
  * Run with:  node scripts/check_landing.mjs   (set CHROME_PATH for a non-standard Chrome)
  * Needs no Docker. Screenshots go to a temporary folder (printed at the end), not into the repo.
  */
@@ -70,7 +73,10 @@ for (const page of PAGES) {
   const buttons = [...html.matchAll(/(?:href="|SIGNUP_URL = ")(https:\/\/app\.easykharcha\.com\/signup[^"]*)/g)];
   if (buttons.length === 0) fail(`${page.name}: no sign-up link to ${APP_URL}`);
   for (const [, url] of buttons) {
-    if (!url.endsWith(`?v=${page.tag}`)) fail(`${page.name}: sign-up link ${url} is not tagged ?v=${page.tag}`);
+    // Tagged ?v=a / ?v=b, and on the pricing buttons also &plan=free|growth|pro.
+    if (!new RegExp(`\\?v=${page.tag}(&amp;plan=(free|growth|pro))?$`).test(url)) {
+      fail(`${page.name}: sign-up link ${url} is not tagged ?v=${page.tag}`);
+    }
   }
   if (!html.includes(`${APP_URL}/login`)) fail(`${page.name}: no log-in link to ${APP_URL}/login`);
   if (!/privacy/.test(html)) fail(`${page.name}: no privacy link`);
@@ -100,6 +106,74 @@ else {
   }
 }
 
+/** The pricing section of the home page, at one width. */
+async function checkPricing(tab, label, width) {
+  const read = () =>
+    tab.evaluate(() => {
+      const text = (sel) => document.querySelector(sel)?.textContent.replace(/\s+/g, ' ').trim();
+      const box = (id) => document.getElementById(id).getBoundingClientRect();
+      return {
+        growth: text('#planGrowth .pamt') + text('#planGrowth .pper'),
+        growthOld: text('#planGrowth s'),
+        pro: text('#planPro .pamt') + text('#planPro .pper'),
+        proOld: text('#planPro s'),
+        free: text('#planFree .pamt'),
+        twoFree: getComputedStyle(document.getElementById('pTwoFree')).display !== 'none',
+        pressed: document.getElementById('pMonthly').getAttribute('aria-pressed'),
+        links: ['free', 'growth', 'pro'].map((p) => {
+          const a = document.querySelector(`[data-plan="${p}"]`);
+          return [a.href, a.textContent.trim()];
+        }),
+        tops: [box('planGrowth').top, box('planFree').top, box('planPro').top].map(Math.round),
+        lefts: [box('planFree').left, box('planGrowth').left, box('planPro').left].map(Math.round),
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      };
+    });
+  const where = `home @${label}px pricing`;
+  const expect = (name, got, want) => {
+    if (JSON.stringify(got) !== JSON.stringify(want)) fail(`${where}: ${name} is ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`);
+  };
+  const monthly = await read();
+  expect('Monthly is selected first', monthly.pressed, 'true');
+  expect('Free price', monthly.free, '₹0');
+  expect('Growth monthly', monthly.growth, '₹500/month');
+  expect('Growth regular price', monthly.growthOld, '₹799');
+  expect('Pro monthly', monthly.pro, '₹1,000/month');
+  expect('Pro regular price', monthly.proOld, '₹1,499');
+  expect('"2 months free" hidden on Monthly', monthly.twoFree, false);
+  expect('buttons', monthly.links, [
+    ['https://app.easykharcha.com/signup?v=b&plan=free', 'Start free'],
+    ['https://app.easykharcha.com/signup?v=b&plan=growth', 'Start 3 months free'],
+    ['https://app.easykharcha.com/signup?v=b&plan=pro', 'Start 3 months free'],
+  ]);
+  if (width >= 1000) {
+    if (new Set(monthly.tops.slice(1)).size > 1 && Math.abs(monthly.tops[1] - monthly.tops[2]) > 4) {
+      fail(`${where}: cards are not side by side (${monthly.tops})`);
+    }
+    if (!(monthly.lefts[0] < monthly.lefts[1] && monthly.lefts[1] < monthly.lefts[2])) {
+      fail(`${where}: cards are not in the order Free, Growth, Pro (${monthly.lefts})`);
+    }
+  } else if (!(monthly.tops[0] < monthly.tops[1] && monthly.tops[1] < monthly.tops[2])) {
+    fail(`${where}: on a phone Growth is not the first card, stacked (${monthly.tops})`);
+  }
+  await tab.evaluate(() => document.getElementById('pricing').scrollIntoView({ behavior: 'instant', block: 'start' }));
+  await tab.screenshot({ path: join(shots, `home-pricing-monthly-${label}.png`), fullPage: false });
+
+  await tab.click('#pYearly');
+  const yearly = await read();
+  expect('Growth yearly', yearly.growth, '₹4,999/year');
+  expect('Growth regular yearly', yearly.growthOld, '₹7,999');
+  expect('Pro yearly', yearly.pro, '₹9,999/year');
+  expect('Pro regular yearly', yearly.proOld, '₹14,999');
+  expect('"2 months free" shown on Yearly', yearly.twoFree, true);
+  expect('Free stays ₹0', yearly.free, '₹0');
+  if (yearly.overflow) fail(`${where}: sideways scroll on Yearly`);
+  await tab.screenshot({ path: join(shots, `home-pricing-yearly-${label}.png`), fullPage: false });
+
+  await tab.click('#pMonthly');
+  expect('back to Monthly', (await read()).growth, '₹500/month');
+}
+
 const server = startLandingServer(PORT);
 const base = `http://127.0.0.1:${PORT}`;
 const shots = join(mkdtempSync(join(tmpdir(), 'landing_check-')), 'shots');
@@ -127,6 +201,7 @@ try {
         broken: [...document.images].filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.src),
       }));
       if (info.overflow) fail(`${page.name} @${label}px: sideways scroll`);
+      if (page.name === 'home') await checkPricing(tab, label, width);
       for (const src of info.broken) fail(`${page.name} @${label}px: image did not load: ${src}`);
       await tab.screenshot({ path: join(shots, `${page.name}-${label}.png`), fullPage: false });
       await tab.close();
