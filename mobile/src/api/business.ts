@@ -38,7 +38,24 @@ export type Business = {
   created_at: string;
 };
 
-export type PlanKey = 'free' | 'growth' | 'pro';
+export type PlanKey = 'growth' | 'pro';
+
+export type BillingStatus = 'trial' | 'pending_payment' | 'paid' | 'grace' | 'read_only';
+
+/** Where the account stands on payment (backend/businesses/billing.py). */
+export type BillingInfo = {
+  status: BillingStatus;
+  label: string;
+  pending_payment: boolean;
+  /** When the trial or paid period ends; null = no end. */
+  ends_at: string | null;
+  paid_until: string | null;
+  days_left: number | null;
+  /** When grace ends and the account turns read-only. */
+  grace_ends_at: string | null;
+  read_only: boolean;
+  banner: 'trial_ending' | 'grace' | 'read_only' | null;
+};
 
 export type PlanSummary = {
   plan: PlanKey;
@@ -48,7 +65,7 @@ export type PlanSummary = {
   yearly_price: number;
   is_trial: boolean;
   started_at: string | null;
-  /** When a trial (or any dated plan) ends and the business drops to Free; null = no end. */
+  /** When a trial (or any dated plan) ends; null = no end. */
   ends_at: string | null;
   limits: {
     /** Days of reports shown; null = full reports. */
@@ -63,6 +80,8 @@ export type PlanSummary = {
   };
   usage: { ai_photos_used: number; whatsapp_bills_sent: number; resets_on: string };
   contact_whatsapp: string;
+  contact_email: string;
+  billing: BillingInfo;
 };
 
 export type BusinessSettings = {

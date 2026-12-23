@@ -57,7 +57,7 @@ export default function Reports() {
   const timezone = business?.timezone ?? 'Asia/Kolkata';
 
   // Pricing step 1: a plan may show only the last few days of reports (Free: 7); longer periods
-  // stay visible but locked, with an "Available on Growth" note.
+  // stay visible but locked, with an "Available on Pro" note.
   const reportDays = business?.plan.limits.report_days ?? null;
   const isLocked = (key: ReportPeriod) => reportDays !== null && PERIOD_DAYS[key] > reportDays;
   const requestedPeriod = params.period;
@@ -159,7 +159,7 @@ export default function Reports() {
 
         {lockedNote ? (
           <Small style={styles.chipText}>
-            {strings.plan.reportsLimited(reportDays ?? 7)} {strings.plan.availableOnGrowthNote}
+            {strings.plan.reportsLimited(reportDays ?? 7)} {strings.plan.availableOnPro}
           </Small>
         ) : null}
 

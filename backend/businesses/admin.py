@@ -1,3 +1,4 @@
+from django import forms
 from django.contrib import admin, messages
 from django.db import transaction
 from django.shortcuts import render
@@ -12,6 +13,7 @@ from sales.models import Sale
 from stock.models import SellItem, StockItem
 from wastage.models import WastageEntry
 
+from .billing import GRACE, PENDING, TRIAL, billing_info, extend_trial, mark_as_paid
 from .models import Access, Business, BusinessTypeOption, GstRule
 
 ACTION_CHECKBOX_NAME = admin.helpers.ACTION_CHECKBOX_NAME
@@ -53,6 +55,33 @@ def delete_business_and_its_data(business: Business) -> None:
     transaction.on_commit(lambda: [delete_file(image) for image in image_paths])
 
 
+class MarkPaidForm(forms.Form):
+    plan = forms.ChoiceField(choices=[("growth", "Growth"), ("pro", "Pro")])
+    paid_until = forms.DateField(
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+        help_text="Leave empty for no end date.",
+    )
+    note = forms.CharField(required=False, widget=forms.Textarea(attrs={"rows": 3}))
+
+
+class PendingPaymentFilter(admin.SimpleListFilter):
+    """Trials, pending payments and businesses in grace: the ones sales still has to close."""
+
+    title = "pending payment"
+    parameter_name = "pending"
+
+    def lookups(self, request, model_admin):
+        return [("yes", "Pending payment (trial, pending or grace)")]
+
+    def queryset(self, request, queryset):
+        if self.value() == "yes":
+            return queryset.filter(billing_status__in=[TRIAL, PENDING, GRACE]).order_by(
+                "plan_ends_at"
+            )
+        return queryset
+
+
 @admin.register(Business)
 class BusinessAdmin(admin.ModelAdmin):
     list_display = (
@@ -60,16 +89,67 @@ class BusinessAdmin(admin.ModelAdmin):
         "business_type",
         "city",
         "plan",
-        "is_trial",
+        "billing_status",
         "plan_ends_at",
+        "days_left",
+        "paid_until",
         "signup_variant",
         "created_by",
         "created_at",
     )
-    list_filter = ("plan", "is_trial", "price_tier", "business_type", "signup_variant")
+    list_filter = (
+        PendingPaymentFilter,
+        "billing_status",
+        "plan",
+        "price_tier",
+        "business_type",
+        "signup_variant",
+    )
     search_fields = ("name", "city", "created_by__mobile", "created_by__name")
     readonly_fields = ("created_at",)
-    actions = ["delete_business_and_data"]
+    actions = ["mark_as_paid", "extend_trial_7_days", "delete_business_and_data"]
+
+    @admin.display(description="Days left")
+    def days_left(self, obj):
+        days = billing_info(obj)["days_left"]
+        return "-" if days is None else days
+
+    @admin.action(description="Mark as paid (choose plan, paid until, note)")
+    def mark_as_paid(self, request, queryset):
+        if request.POST.get("apply"):
+            form = MarkPaidForm(request.POST)
+            if form.is_valid():
+                for business in queryset:
+                    mark_as_paid(
+                        business,
+                        plan=form.cleaned_data["plan"],
+                        paid_until=form.cleaned_data["paid_until"],
+                        note=form.cleaned_data["note"],
+                    )
+                self.message_user(
+                    request, f"Marked {queryset.count()} business(es) as paid.", messages.SUCCESS
+                )
+                return None
+        else:
+            form = MarkPaidForm()
+        return render(
+            request,
+            "admin/businesses/mark_paid.html",
+            {
+                "form": form,
+                "queryset": queryset,
+                "opts": self.model._meta,
+                "action_checkbox_name": ACTION_CHECKBOX_NAME,
+                **self.admin_site.each_context(request),
+            },
+        )
+
+    @admin.action(description="Extend trial by 7 days")
+    def extend_trial_7_days(self, request, queryset):
+        done = sum(1 for business in queryset if extend_trial(business, days=7))
+        skipped = queryset.count() - done
+        note = f" ({skipped} already paid, skipped)" if skipped else ""
+        self.message_user(request, f"Extended {done} trial(s) by 7 days{note}.", messages.SUCCESS)
 
     # The ledger/business data this cascades into stays undeletable from its own admin page — only
     # this explicit action (or deleting the owner via it) ever removes it.

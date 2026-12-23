@@ -13,6 +13,7 @@ from django.utils import timezone
 from ai.files import sweep_old_temp_files
 from ai.jobs import process_ek_setup_run, process_menu_scan
 from ai.models import EkSetupRun, EkSetupRunStatus, MenuScan, MenuScanStatus
+from businesses.billing import run_billing_cycle, send_outbox
 from countimport.jobs import process_stock_count_import
 from countimport.models import CountImportStatus, StockCountImport
 from invoices.import_jobs import process_invoice_import
@@ -53,11 +54,14 @@ class Command(BaseCommand):
         )
         last_heartbeat = timezone.now()
         last_purge_date = None
+        last_billing_date = None
 
         while True:
             last_purge_date = self._purge_once_a_day(last_purge_date)
             self._fail_stuck_jobs()
             self._send_whatsapp_bills()
+            self._send_emails()
+            last_billing_date = self._billing_once_a_day(last_billing_date)
             scan = (
                 MenuScan.objects.filter(status=MenuScanStatus.QUEUED).order_by("created_at").first()
             )
@@ -107,6 +111,26 @@ class Command(BaseCommand):
             send_queued()
         except Exception:  # noqa: BLE001
             logger.exception("WhatsApp bill sending failed")
+
+    def _send_emails(self) -> None:
+        """Sales emails (new signups, trials that ended) go out from here, never from a request."""
+        try:
+            send_outbox()
+        except Exception:  # noqa: BLE001
+            logger.exception("Sending queued emails failed")
+
+    def _billing_once_a_day(self, last_date):
+        """Moves trials and paid plans along (trial -> grace -> read-only) once per calendar day."""
+        today = timezone.localdate()
+        if last_date == today:
+            return last_date
+        try:
+            moved = run_billing_cycle()
+            self.stdout.write(f"Billing cycle: {moved} business(es) moved.")
+        except Exception:  # noqa: BLE001
+            logger.exception("Billing cycle failed")
+            return last_date
+        return today
 
     def _purge_once_a_day(self, last_purge_date):
         """Deletes expired invoice images (payment proofs, imported bill photos) once per calendar

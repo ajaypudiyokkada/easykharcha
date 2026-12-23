@@ -7,7 +7,16 @@ hex_colour_validator = RegexValidator(
 )
 
 
-PLAN_CHOICES = [("free", "Free"), ("growth", "Growth"), ("pro", "Pro")]
+# Only Growth and Pro are ever offered. "free" is kept as a plan key in businesses/plans.py only so
+# old rows and migrations load; nothing can pick it.
+PLAN_CHOICES = [("growth", "Growth"), ("pro", "Pro")]
+BILLING_STATUS_CHOICES = [
+    ("trial", "Trial"),
+    ("pending_payment", "Pending payment"),
+    ("paid", "Paid"),
+    ("grace", "Grace (7 days)"),
+    ("read_only", "Read-only"),
+]
 PRICE_TIER_CHOICES = [("launch", "Launch"), ("regular", "Regular")]
 
 
@@ -105,11 +114,23 @@ class Business(models.Model):
     signup_variant = models.CharField(max_length=1, blank=True, default="")
     # Pricing step 1 (businesses/plans.py). No payment yet: an admin sets these by hand; a new signup
     # gets a three-month GROWTH trial. plan_ends_at blank = no end.
-    plan = models.CharField(max_length=10, choices=PLAN_CHOICES, default="free")
+    plan = models.CharField(max_length=10, choices=PLAN_CHOICES, default="growth")
     price_tier = models.CharField(max_length=10, choices=PRICE_TIER_CHOICES, default="launch")
     plan_started_at = models.DateTimeField(null=True, blank=True)
     plan_ends_at = models.DateTimeField(null=True, blank=True)
     is_trial = models.BooleanField(default=False)
+    # Billing (businesses/billing.py). No payment gateway: sales collects payment and an admin marks the
+    # business paid. trial/pending_payment end at plan_ends_at; paid ends at paid_until (blank = never).
+    # After the end: grace for 7 days (everything works, a banner shows), then read_only.
+    billing_status = models.CharField(
+        max_length=16, choices=BILLING_STATUS_CHOICES, default="trial", db_index=True
+    )
+    paid_until = models.DateField(null=True, blank=True)
+    payment_note = models.TextField(blank=True, default="")
+    # When the trial or paid period actually ended (the moment grace started counting).
+    period_ended_at = models.DateTimeField(null=True, blank=True)
+    # Which plan the signup link asked about (?plan=growth|pro). Only a hint for sales.
+    plan_interest = models.CharField(max_length=10, blank=True, default="")
     # Admin override: lets a business use automatic WhatsApp bills without a Growth/Pro plan (it uses
     # the Growth monthly limit). Off for everyone by default.
     whatsapp_override = models.BooleanField(default=False)
@@ -301,3 +322,23 @@ class BusinessUsage(models.Model):
 
     def __str__(self) -> str:
         return f"{self.business_id} {self.month:%Y-%m}"
+
+
+class OutboxEmail(models.Model):
+    """An email waiting for the background worker (never sent inside a request). Status: queued, sent,
+    skipped (email isn't configured on this server) or failed."""
+
+    to = models.CharField(max_length=254)
+    subject = models.CharField(max_length=200)
+    body = models.TextField()
+    status = models.CharField(max_length=10, default="queued", db_index=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    error = models.CharField(max_length=300, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("id",)
+
+    def __str__(self) -> str:
+        return f"{self.status}: {self.subject}"

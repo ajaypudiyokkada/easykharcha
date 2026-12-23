@@ -1,0 +1,18 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<p>Mark these businesses as paid. Their billing status becomes Paid and the trial or grace period is cleared.</p>
+<ul>
+  {% for business in queryset %}<li>{{ business.name }} (now {{ business.get_billing_status_display }})</li>{% endfor %}
+</ul>
+<form method="post">
+  {% csrf_token %}
+  {% for business in queryset %}
+    <input type="hidden" name="{{ action_checkbox_name }}" value="{{ business.pk }}">
+  {% endfor %}
+  <input type="hidden" name="action" value="mark_as_paid">
+  {{ form.as_p }}
+  <input type="submit" name="apply" value="Mark as paid" style="padding:10px 16px;cursor:pointer;">
+  <a href="." style="margin-left:12px;">Cancel</a>
+</form>
+{% endblock %}

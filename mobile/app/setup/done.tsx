@@ -1,16 +1,17 @@
 import { Redirect, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Linking, StyleSheet, View } from 'react-native';
 
 import type { SellItem, StockItem } from '../../src/api/stock';
 import type { TeamMember } from '../../src/api/team';
 import { ApiError } from '../../src/api/client';
 import { useAuth } from '../../src/auth/AuthContext';
 import { getOnboardingBusiness } from '../../src/business/routing';
+import { formatDate } from '../../src/format';
 import { strings } from '../../src/strings';
 import { Banner, Body, Button, Heading, Icon, Screen, Small, Wordmark } from '../../src/ui';
 import { WIZARD_CONTENT_WIDTH } from '../../src/ui/constants';
-import { colours, fonts, spacing, type } from '../../src/theme/tokens';
+import { colours, fonts, radii, spacing, type } from '../../src/theme/tokens';
 
 const s = strings.setup.done;
 const stepTitles = strings.home.stepTitles;
@@ -109,7 +110,26 @@ export default function SetupDone() {
         </View>
       ) : null}
 
-      <Button label={s.goHome} variant="primary" onPress={() => router.replace('/home')} />
+      <View style={styles.trial}>
+        <Heading level={3}>{s.trialTitle}</Heading>
+        <Body>
+          {s.trialLine(
+            business.plan.ends_at ? formatDate(business.plan.ends_at, business.timezone) : '',
+          )}
+        </Body>
+        <Small style={styles.stillToDoLabel}>{s.trialSales}</Small>
+      </View>
+
+      <Button label={s.toRestaurant} variant="primary" onPress={() => router.replace('/home')} />
+      <Button
+        label={s.talkToSales}
+        variant="secondary"
+        onPress={() =>
+          Linking.openURL(
+            `https://wa.me/${business.plan.contact_whatsapp}?text=${encodeURIComponent(s.salesMessage)}`,
+          )
+        }
+      />
     </Screen>
   );
 }
@@ -134,6 +154,12 @@ const styles = StyleSheet.create({
   },
   field: {
     gap: spacing.sm,
+  },
+  trial: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radii.lg,
+    backgroundColor: colours.mint,
   },
   stillToDoLabel: {
     fontFamily: fonts.bodyExtraBold,

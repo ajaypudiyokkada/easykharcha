@@ -40,6 +40,12 @@ function landingVariant(value: string): string {
   return v === 'a' || v === 'b' ? v : '';
 }
 
+/** The plan the link asked about (?plan=growth or ?plan=pro); anything else is sent as blank. */
+function planInterest(value: string): string {
+  const v = value.trim().toLowerCase();
+  return v === 'growth' || v === 'pro' ? v : '';
+}
+
 type FieldErrors = {
   name?: string;
   businessName?: string;
@@ -58,6 +64,7 @@ export default function Signup() {
     utm_medium?: string;
     utm_campaign?: string;
     v?: string;
+    plan?: string;
   }>();
 
   const [name, setName] = useState('');
@@ -130,6 +137,7 @@ export default function Signup() {
         utm_medium: paramString(params.utm_medium),
         utm_campaign: paramString(params.utm_campaign),
         signup_variant: landingVariant(paramString(params.v)),
+        plan_interest: planInterest(paramString(params.plan)),
         website,
       });
       router.replace({ pathname: '/login', params: { mobile, banner: 'created' } });

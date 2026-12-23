@@ -11,6 +11,7 @@ from accounts.exceptions import DuplicateMobile, InvalidCredentials, RateLimited
 from accounts.models import User
 from accounts.ratelimit import get_client_ip, hit
 from accounts.serializers import LoginSerializer, LogoutSerializer, SignupSerializer, UserSerializer
+from businesses.billing import queue_signup_email
 from businesses.creation import create_business
 from businesses.models import Business
 from businesses.plans import start_trial
@@ -78,6 +79,11 @@ class SignupView(APIView):
             if data.get("signup_variant"):
                 business.signup_variant = data["signup_variant"]
                 business.save(update_fields=["signup_variant"])
+            if data.get("plan_interest"):
+                business.plan_interest = data["plan_interest"]
+                business.save(update_fields=["plan_interest"])
+            # Tell sales: queued here, sent by the worker, so email can never fail the signup.
+            queue_signup_email(business)
             if data.get("gst_enabled"):
                 row = business.settings
                 row.gst_enabled = True

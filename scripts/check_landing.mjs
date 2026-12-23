@@ -9,7 +9,7 @@
  *  - both pages are screenshotted at 375px and 1366px, with no sideways scroll and every image decoded;
  *  - the home page's pricing: Monthly by default, the toggle switches every price (and shows "2 months
  *    free"), the three cards sit side by side on a laptop and stack with Growth first on a phone, and the
- *    buttons go to https://app.easykharcha.com/signup?v=b&plan=free|growth|pro.
+ *    buttons go to https://app.easykharcha.com/signup?v=b&plan=growth|pro.
  * Run with:  node scripts/check_landing.mjs   (set CHROME_PATH for a non-standard Chrome)
  * Needs no Docker. Screenshots go to a temporary folder (printed at the end), not into the repo.
  */
@@ -73,16 +73,25 @@ for (const page of PAGES) {
   const buttons = [...html.matchAll(/(?:href="|SIGNUP_URL = ")(https:\/\/app\.easykharcha\.com\/signup[^"]*)/g)];
   if (buttons.length === 0) fail(`${page.name}: no sign-up link to ${APP_URL}`);
   for (const [, url] of buttons) {
-    // Tagged ?v=a / ?v=b, and on the pricing buttons also &plan=free|growth|pro.
-    if (!new RegExp(`\\?v=${page.tag}(&amp;plan=(free|growth|pro))?$`).test(url)) {
+    // Tagged ?v=a / ?v=b, and on the pricing buttons also &plan=growth|pro (there is no Free plan).
+    if (!new RegExp(`\\?v=${page.tag}(&amp;plan=(growth|pro))?$`).test(url)) {
       fail(`${page.name}: sign-up link ${url} is not tagged ?v=${page.tag}`);
     }
   }
   if (!html.includes(`${APP_URL}/login`)) fail(`${page.name}: no log-in link to ${APP_URL}/login`);
   if (!/privacy/.test(html)) fail(`${page.name}: no privacy link`);
+  if (/plan=free/.test(html)) fail(`${page.name}: a link still offers the Free plan`);
 }
 
 const home = readFileSync(join(ROOT, 'landing/index.html'), 'utf8');
+// No Free plan anywhere in the pricing section, its note or the cost FAQ.
+{
+  const pricing = home.slice(home.indexOf('id="pricing"'), home.indexOf('id="faq"'));
+  const faq = home.match(/What does it cost\?<\/summary><p[^>]*>([^<]*)</)?.[1] ?? '';
+  if (/\bFree\b|Free forever|move to Free/.test(pricing.replace(/<[^>]+>/g, ' '))) fail('home: the pricing section still mentions Free');
+  if (/\bFree\b/.test(faq) || !faq.includes('Every restaurant starts with 3 months free.')) fail(`home: the cost FAQ answer is wrong: ${faq}`);
+  if (!pricing.includes('Every restaurant starts with 3 months free. No card needed. Our team contacts you before the trial ends.')) fail('home: the note under the cards is wrong');
+}
 for (const needle of [
   'rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png"',
   'rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48.png"',
@@ -118,7 +127,6 @@ async function checkCarousel(tab, where, width) {
       return {
         growthOff: Math.abs(centre(g) - window.innerWidth / 2),
         growthShare: g.width / window.innerWidth,
-        leftPeek: Math.round(card('planFree').right) > 0 ? Math.round(card('planFree').right) : 0,
         rightPeek: Math.round(window.innerWidth - card('planPro').left),
         selected: [...document.querySelectorAll('.ptabs [role=tab]')].map((t) => t.getAttribute('aria-selected') === 'true').indexOf(true),
         dot: [...document.querySelectorAll('#pDots button')].map((d) => d.getAttribute('aria-current') === 'true').indexOf(true),
@@ -136,9 +144,8 @@ async function checkCarousel(tab, where, width) {
   if (st.growthOff > 3) fail(`${where}: Growth is not centred on load (off by ${st.growthOff}px)`);
   if (Math.abs(st.growthShare - 0.7) > 0.02) fail(`${where}: a card is ${Math.round(st.growthShare * 100)}% of the screen, wanted 70%`);
   const wantPeek = width * 0.15;
-  if (st.leftPeek < wantPeek * 0.6 || st.leftPeek > wantPeek * 1.2) fail(`${where}: Free peeks ${st.leftPeek}px, wanted about ${Math.round(wantPeek)}px`);
   if (st.rightPeek < wantPeek * 0.6 || st.rightPeek > wantPeek * 1.2) fail(`${where}: Pro peeks ${st.rightPeek}px, wanted about ${Math.round(wantPeek)}px`);
-  if (st.selected !== 1 || st.dot !== 1 || st.active !== 1) fail(`${where}: Growth is not the active plan on load (${st.selected}/${st.dot}/${st.active})`);
+  if (st.selected !== 0 || st.dot !== 0 || st.active !== 0) fail(`${where}: Growth is not the active plan on load (${st.selected}/${st.dot}/${st.active})`);
   if (new Set(st.heights).size > 1) fail(`${where}: cards are not the same height (${st.heights})`);
   if (st.pageOverflow) fail(`${where}: page-level sideways scroll`);
   await tab.screenshot({ path: join(shots, `home-pricing-carousel-${width}.png`), fullPage: false });
@@ -146,23 +153,22 @@ async function checkCarousel(tab, where, width) {
   await tab.click('#tabPro');
   await settle();
   st = await state();
-  if (st.selected !== 2 || st.growthOff < 100) fail(`${where}: the Pro tab did not move to Pro (${st.selected})`);
-  await tab.click('#tabFree');
+  if (st.selected !== 1 || st.dot !== 1 || st.growthOff < 100) fail(`${where}: the Pro tab did not move to Pro (${st.selected}/${st.dot})`);
+  await tab.click('#tabGrowth');
   await settle();
   st = await state();
-  if (st.selected !== 0 || st.dot !== 0) fail(`${where}: the Free tab did not move to Free (${st.selected}/${st.dot})`);
+  if (st.selected !== 0 || st.growthOff > 3) fail(`${where}: the Growth tab did not bring Growth back to the centre (${st.selected})`);
 
   await tab.focus('#pcList');
   await tab.keyboard.press('ArrowRight');
   await settle();
-  st = await state();
-  if (st.selected !== 1) fail(`${where}: ArrowRight did not move one card (${st.selected})`);
+  if ((await state()).selected !== 1) fail(`${where}: ArrowRight did not move to Pro`);
   await tab.keyboard.press('ArrowRight');
   await settle();
-  if ((await state()).selected !== 2) fail(`${where}: second ArrowRight did not reach Pro`);
+  if ((await state()).selected !== 1) fail(`${where}: ArrowRight went past the last card`);
   await tab.keyboard.press('ArrowLeft');
   await settle();
-  if ((await state()).selected !== 1) fail(`${where}: ArrowLeft did not move back to Growth`);
+  if ((await state()).selected !== 0) fail(`${where}: ArrowLeft did not move back to Growth`);
 
   // a real swipe: drag the list one card to the left
   const box = await tab.evaluate(() => { const r = document.getElementById('pcList').getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2 }; });
@@ -177,12 +183,12 @@ async function checkCarousel(tab, where, width) {
   await touch('touchEnd', 0);
   await settle();
   const after = await state();
-  if (after.selected !== 2) fail(`${where}: a swipe left did not move to Pro (${after.selected})`);
+  if (after.selected !== 1) fail(`${where}: a swipe left did not move to Pro (${after.selected})`);
 
   // tapping a peeking card brings it to the centre
   await tab.evaluate(() => document.getElementById('planGrowth').click());
   await settle();
-  if ((await state()).selected !== 1) fail(`${where}: tapping a peeking card did not centre it`);
+  if ((await state()).selected !== 0) fail(`${where}: tapping a peeking card did not centre it`);
 
   // back to Growth for the toggle check
   await tab.click('#tabGrowth');
@@ -200,15 +206,16 @@ async function checkPricing(tab, label, width) {
         growthOld: text('#planGrowth s'),
         pro: text('#planPro .pamt') + text('#planPro .pper'),
         proOld: text('#planPro s'),
-        free: text('#planFree .pamt'),
+        noFreeCard: !document.getElementById('planFree') && !document.getElementById('tabFree'),
+        pricingText: document.getElementById('pricing').innerText,
         twoFree: getComputedStyle(document.getElementById('pTwoFree')).display !== 'none',
         pressed: document.getElementById('pMonthly').getAttribute('aria-pressed'),
-        links: ['free', 'growth', 'pro'].map((p) => {
+        links: ['growth', 'pro'].map((p) => {
           const a = document.querySelector(`[data-plan="${p}"]`);
           return [a.href, a.textContent.trim()];
         }),
-        tops: [box('planGrowth').top, box('planFree').top, box('planPro').top].map(Math.round),
-        lefts: [box('planFree').left, box('planGrowth').left, box('planPro').left].map(Math.round),
+        tops: [box('planGrowth').top, box('planPro').top].map(Math.round),
+        lefts: [box('planGrowth').left, box('planPro').left].map(Math.round),
         tabsShown: getComputedStyle(document.querySelector('.ptabs')).display !== 'none',
         overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
       };
@@ -219,25 +226,23 @@ async function checkPricing(tab, label, width) {
   };
   const monthly = await read();
   expect('Monthly is selected first', monthly.pressed, 'true');
-  expect('Free price', monthly.free, '₹0');
+  expect('no Free card or tab', monthly.noFreeCard, true);
+  if (/\bFree\b/.test(monthly.pricingText)) fail(`${where}: the pricing section still says Free`);
   expect('Growth monthly', monthly.growth, '₹500/month');
   expect('Growth regular price', monthly.growthOld, '₹799');
   expect('Pro monthly', monthly.pro, '₹1,000/month');
   expect('Pro regular price', monthly.proOld, '₹1,499');
   expect('"2 months free" hidden on Monthly', monthly.twoFree, false);
   expect('buttons', monthly.links, [
-    ['https://app.easykharcha.com/signup?v=b&plan=free', 'Start free'],
     ['https://app.easykharcha.com/signup?v=b&plan=growth', 'Start 3 months free'],
     ['https://app.easykharcha.com/signup?v=b&plan=pro', 'Start 3 months free'],
   ]);
   if (width >= 768) {
-    // monthly.tops is [Growth, Free, Pro]: Free and Pro line up, Growth sits a little higher
-    if (Math.abs(monthly.tops[1] - monthly.tops[2]) > 3 || monthly.tops[0] > monthly.tops[1] || monthly.tops[1] - monthly.tops[0] > 24) {
-      fail(`${where}: cards are not in one row with Growth slightly raised (${monthly.tops})`);
+    // Growth sits a little higher than Pro, side by side, Growth on the left
+    if (monthly.tops[0] > monthly.tops[1] || monthly.tops[1] - monthly.tops[0] > 24) {
+      fail(`${where}: Growth and Pro are not side by side with Growth slightly raised (${monthly.tops})`);
     }
-    if (!(monthly.lefts[0] < monthly.lefts[1] && monthly.lefts[1] < monthly.lefts[2])) {
-      fail(`${where}: cards are not in the order Free, Growth, Pro (${monthly.lefts})`);
-    }
+    if (!(monthly.lefts[0] < monthly.lefts[1])) fail(`${where}: cards are not in the order Growth, Pro (${monthly.lefts})`);
     if (monthly.tabsShown) fail(`${where}: plan tabs show on a wide screen`);
   } else {
     await checkCarousel(tab, where, width);
@@ -252,7 +257,6 @@ async function checkPricing(tab, label, width) {
   expect('Pro yearly', yearly.pro, '₹9,999/year');
   expect('Pro regular yearly', yearly.proOld, '₹14,999');
   expect('"2 months free" shown on Yearly', yearly.twoFree, true);
-  expect('Free stays ₹0', yearly.free, '₹0');
   if (yearly.overflow) {
     const wide = await tab.evaluate(() =>
       [...document.querySelectorAll('#pricing *')]

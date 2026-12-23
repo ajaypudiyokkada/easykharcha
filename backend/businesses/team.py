@@ -102,7 +102,7 @@ class TeamListCreateView(APIView):
         allowed = plan_def(business).team_members
         if allowed is not None and count >= allowed:
             raise PlanLimitReached(
-                f"Your plan includes {allowed} team members besides you. Upgrade to add more."
+                f"Your plan includes {allowed} team members besides you. Pro has unlimited team members. Talk to sales."
             )
 
         base = _MobileRoleSerializer(data=request.data)

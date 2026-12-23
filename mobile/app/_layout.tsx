@@ -11,6 +11,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from '../src/auth/AuthContext';
+import { BillingBanner } from '../src/billing/BillingBanner';
 import { useOnlineStatus } from '../src/hooks/useOnlineStatus';
 import { registerServiceWorker } from '../src/pwa/registerServiceWorker';
 import { strings } from '../src/strings';
@@ -128,6 +129,7 @@ function RootShell({ children }: { children: React.ReactNode }) {
           <Banner kind="info">{s.updateBanner}</Banner>
         </Pressable>
       ) : null}
+      <BillingBanner />
       {children}
       <SessionExpiredDialog visible={sessionExpired} onLogin={dismissSessionExpired} />
     </View>

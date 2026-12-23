@@ -114,13 +114,6 @@ class WhatsAppBillTests(TestCase):
         self.assertEqual(self.bill(phone=None)["wa_status"], "")  # no phone
         self.assertEqual(self.bill()["wa_status"], "queued")
 
-    def test_a_plan_without_whatsapp_does_not_queue_unless_the_admin_override_is_on(self):
-        self.switch(True)
-        self.set_plan("free")
-        self.assertEqual(self.bill()["wa_status"], "")
-        self.set_plan("free", override=True)
-        self.assertEqual(self.bill()["wa_status"], "queued")
-
     def test_an_unmarked_bill_is_not_queued_twice(self):
         self.switch(True)
         data = self.bill()
@@ -289,17 +282,19 @@ class WhatsAppBillTests(TestCase):
         self.assertFalse(apply_status("wamid.none", "delivered"))
 
     # ---- the setting ----------------------------------------------------------------------
-    def test_only_the_owner_on_a_plan_with_it_can_switch_it_on(self):
+    def test_only_the_owner_can_switch_it_on_and_off(self):
         url = self.base + "settings/"
-        self.set_plan("free")
-        res = self.api.patch(url, {"whatsapp_auto_bills": True}, format="json")
-        self.assertEqual(res.status_code, 403, res.content)
-        self.set_plan("growth")
         res = self.api.patch(url, {"whatsapp_auto_bills": True}, format="json")
         self.assertEqual(res.status_code, 200, res.content)
         self.assertTrue(res.json()["whatsapp_auto_bills"])
         self.assertTrue(res.json()["whatsapp_available"])
-        # switching off always works, even after a downgrade
-        self.set_plan("free")
         res = self.api.patch(url, {"whatsapp_auto_bills": False}, format="json")
         self.assertEqual(res.status_code, 200)
+        manager = User.objects.create_user(mobile="9100007001", name="M", password="x-Pass-1")
+        from businesses.models import Access
+
+        Access.objects.create(user=manager, business=self.business, role="manager")
+        other = APIClient()
+        other.force_authenticate(manager)
+        res = other.patch(url, {"whatsapp_auto_bills": True}, format="json")
+        self.assertEqual(res.status_code, 403, res.content)

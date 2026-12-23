@@ -26,7 +26,15 @@ business = create_business(user=owner, name="Display Cafe", business_type="cafe"
 from businesses.models import Access, AccessRole
 
 Access.objects.create(user=chef, business=business, role=AccessRole.HEAD_CHEF)
-Business.objects.filter(pk=business.pk).update(plan="pro")
+import datetime as _dt
+
+# A trial with 9 days left, so the amber payment banner shows on every screen the check opens.
+Business.objects.filter(pk=business.pk).update(
+    plan="pro",
+    billing_status="trial",
+    is_trial=True,
+    plan_ends_at=timezone.now() + _dt.timedelta(days=9, hours=2),
+)
 business.refresh_from_db()
 row = business.settings
 row.kitchen_tokens_enabled = True

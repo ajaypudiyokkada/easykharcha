@@ -31,6 +31,8 @@ export type SignupPayload = {
   utm_campaign?: string;
   /** Landing A/B variant, "a" or "b" (blank when the link carried none). */
   signup_variant?: string;
+  /** The plan the signup link asked about (growth or pro). Only a hint for sales. */
+  plan_interest?: string;
   /** Honeypot — a real caller never sets this. See app/signup.tsx. */
   website?: string;
 };

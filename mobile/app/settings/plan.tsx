@@ -42,10 +42,23 @@ export default function YourPlan() {
   }
 
   const plan = business.plan;
-  const ends = plan.ends_at ? formatDate(plan.ends_at, business.timezone) : null;
-  const upgrade = () =>
+  const billing = plan.billing;
+  const date = (value: string | null) => (value ? formatDate(value, business.timezone) : null);
+  const statusLine =
+    billing.status === 'trial' || billing.status === 'pending_payment'
+      ? date(billing.ends_at)
+        ? s.statusTrial(date(billing.ends_at) as string)
+        : s.statusTrialNoDate
+      : billing.status === 'paid'
+        ? date(billing.paid_until)
+          ? s.statusPaid(date(billing.paid_until) as string)
+          : s.statusPaidNoEnd
+        : billing.status === 'grace'
+          ? s.statusGrace(date(billing.grace_ends_at) ?? '')
+          : s.statusReadOnly;
+  const talkToSales = () =>
     Linking.openURL(
-      `https://wa.me/${plan.contact_whatsapp}?text=${encodeURIComponent(s.upgradeMessage)}`,
+      `https://wa.me/${plan.contact_whatsapp}?text=${encodeURIComponent(s.salesMessage)}`,
     );
 
   const rows: { label: string; limit: number; used: number }[] = [
@@ -74,16 +87,7 @@ export default function YourPlan() {
 
         <View style={styles.card}>
           <Heading level={3}>{s.planName(plan.label)}</Heading>
-          {plan.is_trial && ends ? (
-            <>
-              <Body style={styles.strong}>{s.trialLine(ends)}</Body>
-              <Small style={styles.muted}>{s.trialAfter}</Small>
-            </>
-          ) : ends ? (
-            <Body>{s.endsLine(ends)}</Body>
-          ) : plan.plan === 'free' ? (
-            <Small style={styles.muted}>{s.freeLine}</Small>
-          ) : null}
+          <Body style={styles.strong}>{statusLine}</Body>
         </View>
 
         <View style={styles.card}>
@@ -99,9 +103,7 @@ export default function YourPlan() {
           <Small style={styles.muted}>{s.resets(plan.usage.resets_on)}</Small>
         </View>
 
-        {plan.plan === 'pro' ? null : (
-          <Button label={s.upgrade} variant="primary" onPress={upgrade} />
-        )}
+        <Button label={s.talkToSales} variant="primary" onPress={talkToSales} />
       </Screen>
     </AppShell>
   );

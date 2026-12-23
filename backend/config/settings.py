@@ -63,6 +63,8 @@ MIDDLEWARE = [
     # Admin-only login throttle — see config/admin_security.py. DRF views are unaffected by
     # CsrfViewMiddleware above: APIView.as_view() marks every API view csrf_exempt itself.
     "config.admin_security.AdminLoginRateLimitMiddleware",
+    # Read-only businesses (unpaid, past grace) can read but not write — businesses/billing.py.
+    "businesses.middleware.ReadOnlyBusinessMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -147,6 +149,17 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ("rest_framework.permissions.AllowAny",),
     "EXCEPTION_HANDLER": "config.exceptions.exception_handler",
 }
+
+# Email (the sales notifications). Environment only; empty EMAIL_HOST means "not configured": the worker
+# then logs each email and carries on, and signup never fails because of email.
+EMAIL_HOST = env.str("EMAIL_HOST", default="")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_HOST_USER = env.str("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env.str("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+DEFAULT_FROM_EMAIL = env.str("DEFAULT_FROM_EMAIL", default="EasyKharcha <noreply@easykharcha.com>")
+# Where the Django admin lives, for the link in the sales email.
+ADMIN_BASE_URL = env.str("ADMIN_BASE_URL", default="https://api.easykharcha.com")
 
 # WhatsApp Cloud API (Meta). Environment only; never logged. Empty means automatic bills can't send.
 WA_TOKEN = env.str("WA_TOKEN", default="")
