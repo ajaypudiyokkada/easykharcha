@@ -18,6 +18,11 @@ www.easykharcha.com {
 
 app.easykharcha.com {
 	import security
+
+	# Customer bill links (sent on WhatsApp) must never be indexed.
+	@bill path /bill/*
+	header @bill X-Robots-Tag "noindex, nofollow"
+
 	reverse_proxy web-app:80
 }
 

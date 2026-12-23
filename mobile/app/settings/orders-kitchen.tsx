@@ -57,6 +57,9 @@ export default function OrdersKitchenSettings() {
   const [billToken, setBillToken] = useState(true);
   const [openOrders, setOpenOrders] = useState(false);
   const [guestTabs, setGuestTabs] = useState(false);
+  const [whatsapp, setWhatsapp] = useState(false);
+  const [whatsappLoaded, setWhatsappLoaded] = useState(false);
+  const [whatsappAvailable, setWhatsappAvailable] = useState(true);
   const [orderMode, setOrderMode] = useState<'prepaid' | 'open' | 'ask'>('prepaid');
   const [amber, setAmber] = useState('');
   const [red, setRed] = useState('');
@@ -70,6 +73,9 @@ export default function OrdersKitchenSettings() {
     setBillToken(row.show_token_on_bill);
     setOpenOrders(row.open_orders_enabled);
     setGuestTabs(row.guest_tabs_enabled === true);
+    setWhatsapp(row.whatsapp_auto_bills === true);
+    setWhatsappLoaded(row.whatsapp_auto_bills === true);
+    setWhatsappAvailable(row.whatsapp_available !== false);
     setOrderMode(row.default_order_mode);
     setAmber(String(row.wait_amber_minutes));
     setRed(String(row.wait_red_minutes));
@@ -133,6 +139,8 @@ export default function OrdersKitchenSettings() {
           show_token_on_bill: billToken,
           open_orders_enabled: openOrders,
           guest_tabs_enabled: guestTabs,
+          // Only sent when changed, so saving other settings never trips the plan check.
+          ...(whatsapp !== whatsappLoaded ? { whatsapp_auto_bills: whatsapp } : {}),
           // Pay later needs the switch; without it every order starts prepaid.
           default_order_mode: openOrders ? orderMode : 'prepaid',
           wait_amber_minutes: parseMinutes(amber),
@@ -209,6 +217,21 @@ export default function OrdersKitchenSettings() {
             }}
             title={strings.tabs.settingLabel}
             helpText={strings.tabs.settingHelp}
+          />
+
+          <Toggle
+            value={whatsapp}
+            onChange={(value) => {
+              setWhatsapp(value);
+              edited();
+            }}
+            title={strings.waBill.settingTitle}
+            helpText={
+              whatsappAvailable || whatsapp
+                ? strings.waBill.settingHelp
+                : `${strings.waBill.settingHelp} ${strings.waBill.settingPlan}`
+            }
+            disabled={!whatsappAvailable && !whatsapp}
           />
 
           <View style={[styles.group, dependent ? styles.dimmed : null]}>

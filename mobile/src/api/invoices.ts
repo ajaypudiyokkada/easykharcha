@@ -81,6 +81,9 @@ export type Invoice = {
   order_id?: number | null;
   order_label?: string | null;
   tokens?: InvoiceToken[];
+  /** The automatic WhatsApp bill: '' when none was asked for. */
+  wa_status?: '' | 'queued' | 'sent' | 'delivered' | 'read' | 'failed';
+  wa_error?: string;
   lines: InvoiceLine[];
 };
 
@@ -113,6 +116,8 @@ export type InvoiceSettings = {
   /** Read-only here; changed in Orders & Kitchen settings. */
   kitchen_tokens_enabled?: boolean;
   guest_tabs_enabled?: boolean;
+  /** Bills go out on WhatsApp by themselves when a phone number is given. */
+  whatsapp_auto_bills?: boolean;
   show_token_on_bill?: boolean;
   /** Open orders: the switch, and how a new order starts (prepaid, open or ask). */
   open_orders_enabled?: boolean;

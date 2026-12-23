@@ -9,9 +9,10 @@ from rest_framework.views import APIView
 
 from audit.log import jsonable, log_action
 
+from .access import owner_access_or_403
 from .models import Business, BusinessSettings
 from .permissions import require_permission
-from .plans import require_feature
+from .plans import PlanLimitReached, require_feature, whatsapp_bill_limit
 
 KITCHEN_SWITCHES = ("kitchen_tokens_enabled", "open_orders_enabled")
 
@@ -29,6 +30,7 @@ FIELDS = (
     "default_order_mode",
     "show_token_on_bill",
     "guest_tabs_enabled",
+    "whatsapp_auto_bills",
     "wait_amber_minutes",
     "wait_red_minutes",
 )
@@ -95,9 +97,15 @@ class BusinessSettingsSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"wait_red_minutes": "Red must be later than amber."})
         return attrs
 
+    whatsapp_available = serializers.SerializerMethodField()
+
+    def get_whatsapp_available(self, obj) -> bool:
+        return whatsapp_bill_limit(obj.business) > 0
+
     class Meta:
         model = BusinessSettings
-        fields = FIELDS
+        fields = (*FIELDS, "whatsapp_available")
+        read_only_fields = ("whatsapp_available",)
 
 
 class BusinessSettingsView(APIView):
@@ -123,6 +131,13 @@ class BusinessSettingsView(APIView):
         # always works, and a saved switch stays as it is after a downgrade).
         if any(serializer.validated_data.get(f) for f in KITCHEN_SWITCHES):
             require_feature(business, "kitchen", "Kitchen tokens, Floor and tables")
+        # Automatic WhatsApp bills: the Owner's switch, and only on a plan (or admin override) with it.
+        if "whatsapp_auto_bills" in serializer.validated_data:
+            owner_access_or_403(business, request.user)
+            if serializer.validated_data["whatsapp_auto_bills"] and not whatsapp_bill_limit(
+                business
+            ):
+                raise PlanLimitReached("Automatic WhatsApp bills are available on Growth.")
         changed = list(serializer.validated_data.keys())
         before = {f: jsonable(getattr(settings_row, f)) for f in changed}
         serializer.save()

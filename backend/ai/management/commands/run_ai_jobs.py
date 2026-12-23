@@ -18,6 +18,7 @@ from countimport.models import CountImportStatus, StockCountImport
 from invoices.import_jobs import process_invoice_import
 from invoices.models import ImportStatus, InvoiceImport
 from invoices.purge import purge_expired_images
+from whatsapp.service import send_queued
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ class Command(BaseCommand):
         while True:
             last_purge_date = self._purge_once_a_day(last_purge_date)
             self._fail_stuck_jobs()
+            self._send_whatsapp_bills()
             scan = (
                 MenuScan.objects.filter(status=MenuScanStatus.QUEUED).order_by("created_at").first()
             )
@@ -97,6 +99,14 @@ class Command(BaseCommand):
                 last_heartbeat = timezone.now()
             sweep_old_temp_files()
             time.sleep(POLL_SECONDS)
+
+    def _send_whatsapp_bills(self) -> None:
+        """Sends queued automatic WhatsApp bills, a few per tick. A failure here must never stop the
+        job loop."""
+        try:
+            send_queued()
+        except Exception:  # noqa: BLE001
+            logger.exception("WhatsApp bill sending failed")
 
     def _purge_once_a_day(self, last_purge_date):
         """Deletes expired invoice images (payment proofs, imported bill photos) once per calendar

@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from audit.log import log_action
 from businesses.models import Business
+from whatsapp.service import queue_bill
 
 from .exceptions import InvoicePaymentConflict, InvoiceValidationError
 from .models import (
@@ -373,6 +374,7 @@ def mark_paid(*, invoice: Invoice, user, raw) -> tuple[Invoice, bool]:
             invoice=locked, business=business, user=user, payment=payment, allow_balance=False
         )
     log_paid(user=user, invoice=locked)
+    queue_bill(locked)
     return locked, True
 
 
@@ -517,4 +519,5 @@ def record_payment(*, invoice: Invoice, user, raw, key: str | None = None) -> tu
         status=locked.payment_status,
         balance_due=str(balance_due(locked)),
     )
+    queue_bill(locked)
     return locked, True

@@ -1,9 +1,26 @@
+import secrets
+
 from django.conf import settings
 from django.db import models
 
 from businesses.models import Business
 from sales.models import Sale
 from stock.models import SellItem
+
+
+def new_public_token() -> str:
+    """A random, unguessable token for the public bill page (43 URL-safe characters)."""
+    return secrets.token_urlsafe(32)
+
+
+class WaStatus(models.TextChoices):
+    """Where an automatic WhatsApp bill is. Blank = none was asked for."""
+
+    QUEUED = "queued", "Queued"
+    SENT = "sent", "Sent"
+    DELIVERED = "delivered", "Delivered"
+    READ = "read", "Read"
+    FAILED = "failed", "Failed"
 
 
 class InvoiceSource(models.TextChoices):
@@ -205,6 +222,16 @@ class Invoice(models.Model):
     round_off = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     # True when the owner left some bill lines out ("skip").
     partly_recorded = models.BooleanField(default=False)
+    # The public bill page link (app.easykharcha.com/bill/<token>) and the automatic WhatsApp send.
+    public_token = models.CharField(
+        max_length=64, unique=True, default=new_public_token, editable=False
+    )
+    wa_status = models.CharField(
+        max_length=10, choices=WaStatus.choices, blank=True, default="", db_index=True
+    )
+    wa_message_id = models.CharField(max_length=120, blank=True, default="", db_index=True)
+    wa_error = models.CharField(max_length=300, blank=True, default="")
+    wa_attempts = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         ordering = ("-sequence_no",)

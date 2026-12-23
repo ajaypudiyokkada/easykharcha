@@ -15,6 +15,7 @@ import {
 } from './billText';
 import { printBillDocument, printReceipt, ROLL_COLUMNS, type BillSize } from './print';
 import { normaliseIndianMobile } from './validate';
+import { WaStatusLine } from './WaStatusLine';
 
 const s = strings.invoice.manage;
 
@@ -26,6 +27,7 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
   return (
     <View style={styles.stack}>
       {share.error ? <Banner kind="error">{share.error}</Banner> : null}
+      <WaStatusLine invoice={invoice} />
       <Button
         label={s.sendWhatsApp}
         variant="primary"

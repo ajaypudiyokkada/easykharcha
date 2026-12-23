@@ -110,6 +110,9 @@ class Business(models.Model):
     plan_started_at = models.DateTimeField(null=True, blank=True)
     plan_ends_at = models.DateTimeField(null=True, blank=True)
     is_trial = models.BooleanField(default=False)
+    # Admin override: lets a business use automatic WhatsApp bills without a Growth/Pro plan (it uses
+    # the Growth monthly limit). Off for everyone by default.
+    whatsapp_override = models.BooleanField(default=False)
     # Step O1: which way the owner chose at the "How do you want to set up?" fork (between steps 1
     # and 2, shown only for menuScanEnabled sectors) — "" until chosen, so a reload or "Save and
     # continue later" resumes at the fork itself rather than silently picking a path.
@@ -262,6 +265,8 @@ class BusinessSettings(models.Model):
     show_token_on_bill = models.BooleanField(default=True)
     # Guest tabs (homestays, resorts): pay-later bills on a guest's tab. Off hides everything.
     guest_tabs_enabled = models.BooleanField(default=False)
+    # Send each bill to the customer's WhatsApp automatically (Meta Cloud API), when a phone was given.
+    whatsapp_auto_bills = models.BooleanField(default=False)
     # Step F3: print sizes. The Kitchen slip prints on a 58 or 80 mm roll; the Bill on a roll or on A5/A4.
     kitchen_slip_size = models.CharField(
         max_length=4, choices=[("58", "58 mm"), ("80", "80 mm")], default="80"
@@ -281,7 +286,7 @@ class BusinessSettings(models.Model):
 
 class BusinessUsage(models.Model):
     """What a business has used in one calendar month (its own time zone): AI photo readings, and the
-    automatic WhatsApp bills sent (the counter for later; nothing sends them yet)."""
+    automatic WhatsApp bills sent."""
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="usage")
     month = models.DateField(help_text="First day of the month.")

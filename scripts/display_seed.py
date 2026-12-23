@@ -333,6 +333,9 @@ _count_import = StockCountImport.objects.create(
     },
 )
 print("COUNTIMPORT", _count_import.id)
+from invoices.models import Invoice as _Invoice
+
+print("BILLTOKEN", _Invoice.objects.filter(business=business).order_by("id").first().public_token)
 print("SEED OK", business.id, t1["order_id"])
 
 # The opening-count state ends with a time zone eleven hours behind UTC, so "now" is early in the business
