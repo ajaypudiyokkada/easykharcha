@@ -21,6 +21,7 @@ p{margin:0}
 a{color:#1F6F63}a:hover{color:#164f47}
 .phone{width:240px;border:8px solid #1B2623;border-radius:34px;overflow:hidden;background:#fff;box-shadow:0 24px 48px rgba(31,111,99,.18);flex:none}
 .phone img{display:block;width:100%}
+.hero{overflow-x:clip}
 @media (max-width:640px){
 .h1{font-size:40px!important}
 .h2{font-size:30px!important}
@@ -35,6 +36,12 @@ a{color:#1F6F63}a:hover{color:#164f47}
 .hd>div{font-size:22px!important;white-space:nowrap}
 .hl{margin-left:auto;white-space:nowrap}
 .hs{padding:10px 16px!important;white-space:nowrap}
+}
+@media (max-width:360px){
+.hd{gap:8px!important;padding:12px!important}
+.hd>div{font-size:19px!important}
+.hs{padding:9px 12px!important;font-size:15px}
+.hl{font-size:15px}
 }
 .pc{display:flex;gap:24px;align-items:stretch;justify-content:center;width:100%;margin-top:14px}
 .pcard{flex:1 1 0;max-width:350px;background:#fff;border:2px solid #E6EDEA;border-radius:24px;padding:28px 24px;text-align:left;display:flex;flex-direction:column;gap:12px;position:relative;box-sizing:border-box}
@@ -103,7 +110,7 @@ a{color:#1F6F63}a:hover{color:#164f47}
 </div>
 </header>
 
-<section style="max-width:1160px;margin:0 auto;padding:72px 24px 56px;display:flex;flex-wrap:wrap;gap:48px;align-items:center">
+<section class="hero" style="max-width:1160px;margin:0 auto;padding:72px 24px 56px;display:flex;flex-wrap:wrap;gap:48px;align-items:center">
 <div style="flex:1 1 460px;min-width:0;display:flex;flex-direction:column;gap:22px">
 <div style="align-self:flex-start;background:#EAF6F2;color:#1F6F63;font-weight:800;font-size:14px;padding:8px 14px;border-radius:999px">For restaurants, cafés and cloud kitchens</div>
 <h1 class="h1" style="font-size:60px;line-height:1.05;font-weight:700;letter-spacing:-1px">Know where your money goes.</h1>
@@ -224,7 +231,7 @@ a{color:#1F6F63}a:hover{color:#164f47}
 </section>
 
 
-<section style="max-width:1160px;margin:0 auto;padding:16px 24px 72px;display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px">
+<section style="max-width:1160px;margin:0 auto;padding:16px 24px 72px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:24px">
 <div style="background:#fff;border-radius:28px;padding:34px;display:flex;flex-direction:column;gap:14px">
 <span style="font-weight:800;color:#F28C45;font-size:15px">YOUR TEAM</span>
 <h3 style="font-size:28px;line-height:1.2">Everyone sees only what they need.</h3>

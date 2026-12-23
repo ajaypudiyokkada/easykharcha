@@ -1271,4 +1271,5 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Count chain: every count form starts from the previous count minus wastage (opening from last closing, closing from today's opening); prefilled rows flagged; big-drop check; Fix a number (today only, audited); closing before its time asks; bill sales timed by created_at in expected stock and the gap.
 - Landing swap: B is now the home page (landing/index.html, ?v=b, img/), A is /b/ (landing/b/index.html, ?v=a); AB_SPLIT=off serves B, on splits 50/50 with A; scripts/check_landing.mjs.
 - Landing pricing: Free / Growth / Pro cards with a Monthly-Yearly toggle (landing/index.html), FAQ cost answer; check_landing.mjs covers toggle, order and plan links.
+- Landing: no sideways scroll at any width 320–1440px (hero phone clipped, header and a grid fixed); check_landing sweeps every 20px.
 - Landing pricing: 3-in-a-row from 768px; phones get a snap carousel centred on Growth with tabs and dots. Free card drops "per outlet, + GST". (check_landing covers swipe, tabs, keys)

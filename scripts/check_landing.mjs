@@ -300,6 +300,25 @@ try {
       await tab.close();
     }
   }
+  // No page-level sideways scroll at any width, on both pages.
+  for (const page of PAGES) {
+    const tab = await browser.newPage();
+    for (let width = 320; width <= 1440; width += 20) {
+      await tab.setViewport({ width, height: 800 });
+      await tab.goto(base + page.url, { waitUntil: 'load', timeout: 30000 }).catch(() => {});
+      const over = await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (over > 0) {
+        const wide = await tab.evaluate(() =>
+          [...document.querySelectorAll('body *')]
+            .filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1 && !e.closest('#pcList'))
+            .slice(0, 3)
+            .map((e) => `${e.tagName}.${e.className || e.id} "${e.textContent.trim().slice(0, 30)}" w=${Math.round(e.getBoundingClientRect().width)}`),
+        );
+        fail(`${page.name} @${width}px: page scrolls sideways by ${over}px (${wide.join(', ')})`);
+      }
+    }
+    await tab.close();
+  }
   for (const width of [375, 414, 768, 1024, 1366]) {
     const tab = await browser.newPage();
     await tab.setViewport({ width, height: 800, hasTouch: width < 768, isMobile: width < 768 });
