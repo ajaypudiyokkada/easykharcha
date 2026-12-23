@@ -106,6 +106,89 @@ else {
   }
 }
 
+/** The phone carousel: Growth centred on load, 15% peeks, swipe/tabs/keys move one card. */
+async function checkCarousel(tab, where, width) {
+  const state = () =>
+    tab.evaluate(() => {
+      const list = document.getElementById('pcList');
+      const lr = list.getBoundingClientRect();
+      const card = (id) => document.getElementById(id).getBoundingClientRect();
+      const centre = (r) => Math.round(r.left + r.width / 2);
+      const g = card('planGrowth');
+      return {
+        growthOff: Math.abs(centre(g) - window.innerWidth / 2),
+        growthShare: g.width / window.innerWidth,
+        leftPeek: Math.round(card('planFree').right) > 0 ? Math.round(card('planFree').right) : 0,
+        rightPeek: Math.round(window.innerWidth - card('planPro').left),
+        selected: [...document.querySelectorAll('.ptabs [role=tab]')].map((t) => t.getAttribute('aria-selected') === 'true').indexOf(true),
+        dot: [...document.querySelectorAll('#pDots button')].map((d) => d.getAttribute('aria-current') === 'true').indexOf(true),
+        active: [...document.querySelectorAll('.pcard')].map((c) => c.classList.contains('pactive')).indexOf(true),
+        heights: [...document.querySelectorAll('.pcard')].map((c) => Math.round(c.offsetHeight)),
+        listH: Math.round(lr.height),
+        innerScroll: list.scrollHeight > list.clientHeight + 1,
+        pageOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      };
+    });
+  const settle = () => new Promise((r) => setTimeout(r, 700));
+  await tab.evaluate(() => document.getElementById('pricing').scrollIntoView({ behavior: 'instant', block: 'start' }));
+  await settle();
+  let st = await state();
+  if (st.growthOff > 3) fail(`${where}: Growth is not centred on load (off by ${st.growthOff}px)`);
+  if (Math.abs(st.growthShare - 0.7) > 0.02) fail(`${where}: a card is ${Math.round(st.growthShare * 100)}% of the screen, wanted 70%`);
+  const wantPeek = width * 0.15;
+  if (st.leftPeek < wantPeek * 0.6 || st.leftPeek > wantPeek * 1.2) fail(`${where}: Free peeks ${st.leftPeek}px, wanted about ${Math.round(wantPeek)}px`);
+  if (st.rightPeek < wantPeek * 0.6 || st.rightPeek > wantPeek * 1.2) fail(`${where}: Pro peeks ${st.rightPeek}px, wanted about ${Math.round(wantPeek)}px`);
+  if (st.selected !== 1 || st.dot !== 1 || st.active !== 1) fail(`${where}: Growth is not the active plan on load (${st.selected}/${st.dot}/${st.active})`);
+  if (new Set(st.heights).size > 1) fail(`${where}: cards are not the same height (${st.heights})`);
+  if (st.pageOverflow) fail(`${where}: page-level sideways scroll`);
+  await tab.screenshot({ path: join(shots, `home-pricing-carousel-${width}.png`), fullPage: false });
+
+  await tab.click('#tabPro');
+  await settle();
+  st = await state();
+  if (st.selected !== 2 || st.growthOff < 100) fail(`${where}: the Pro tab did not move to Pro (${st.selected})`);
+  await tab.click('#tabFree');
+  await settle();
+  st = await state();
+  if (st.selected !== 0 || st.dot !== 0) fail(`${where}: the Free tab did not move to Free (${st.selected}/${st.dot})`);
+
+  await tab.focus('#pcList');
+  await tab.keyboard.press('ArrowRight');
+  await settle();
+  st = await state();
+  if (st.selected !== 1) fail(`${where}: ArrowRight did not move one card (${st.selected})`);
+  await tab.keyboard.press('ArrowRight');
+  await settle();
+  if ((await state()).selected !== 2) fail(`${where}: second ArrowRight did not reach Pro`);
+  await tab.keyboard.press('ArrowLeft');
+  await settle();
+  if ((await state()).selected !== 1) fail(`${where}: ArrowLeft did not move back to Growth`);
+
+  // a real swipe: drag the list one card to the left
+  const box = await tab.evaluate(() => { const r = document.getElementById('pcList').getBoundingClientRect(); return { x: r.left, y: r.top + r.height / 2 }; });
+  const cdp = await tab.createCDPSession();
+  const y = Math.max(box.y, 120);
+  const touch = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await touch('touchStart', Math.round(width * 0.7));
+  for (let i = 1; i <= 12; i++) {
+    await touch('touchMove', Math.round(width * 0.7 - (width * 0.4 * i) / 12));
+    await new Promise((r) => setTimeout(r, 16));
+  }
+  await touch('touchEnd', 0);
+  await settle();
+  const after = await state();
+  if (after.selected !== 2) fail(`${where}: a swipe left did not move to Pro (${after.selected})`);
+
+  // tapping a peeking card brings it to the centre
+  await tab.evaluate(() => document.getElementById('planGrowth').click());
+  await settle();
+  if ((await state()).selected !== 1) fail(`${where}: tapping a peeking card did not centre it`);
+
+  // back to Growth for the toggle check
+  await tab.click('#tabGrowth');
+  await settle();
+}
+
 /** The pricing section of the home page, at one width. */
 async function checkPricing(tab, label, width) {
   const read = () =>
@@ -126,6 +209,7 @@ async function checkPricing(tab, label, width) {
         }),
         tops: [box('planGrowth').top, box('planFree').top, box('planPro').top].map(Math.round),
         lefts: [box('planFree').left, box('planGrowth').left, box('planPro').left].map(Math.round),
+        tabsShown: getComputedStyle(document.querySelector('.ptabs')).display !== 'none',
         overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
       };
     });
@@ -146,15 +230,17 @@ async function checkPricing(tab, label, width) {
     ['https://app.easykharcha.com/signup?v=b&plan=growth', 'Start 3 months free'],
     ['https://app.easykharcha.com/signup?v=b&plan=pro', 'Start 3 months free'],
   ]);
-  if (width >= 1000) {
-    if (new Set(monthly.tops.slice(1)).size > 1 && Math.abs(monthly.tops[1] - monthly.tops[2]) > 4) {
-      fail(`${where}: cards are not side by side (${monthly.tops})`);
+  if (width >= 768) {
+    // monthly.tops is [Growth, Free, Pro]: Free and Pro line up, Growth sits a little higher
+    if (Math.abs(monthly.tops[1] - monthly.tops[2]) > 3 || monthly.tops[0] > monthly.tops[1] || monthly.tops[1] - monthly.tops[0] > 24) {
+      fail(`${where}: cards are not in one row with Growth slightly raised (${monthly.tops})`);
     }
     if (!(monthly.lefts[0] < monthly.lefts[1] && monthly.lefts[1] < monthly.lefts[2])) {
       fail(`${where}: cards are not in the order Free, Growth, Pro (${monthly.lefts})`);
     }
-  } else if (!(monthly.tops[0] < monthly.tops[1] && monthly.tops[1] < monthly.tops[2])) {
-    fail(`${where}: on a phone Growth is not the first card, stacked (${monthly.tops})`);
+    if (monthly.tabsShown) fail(`${where}: plan tabs show on a wide screen`);
+  } else {
+    await checkCarousel(tab, where, width);
   }
   await tab.evaluate(() => document.getElementById('pricing').scrollIntoView({ behavior: 'instant', block: 'start' }));
   await tab.screenshot({ path: join(shots, `home-pricing-monthly-${label}.png`), fullPage: false });
@@ -167,7 +253,15 @@ async function checkPricing(tab, label, width) {
   expect('Pro regular yearly', yearly.proOld, '₹14,999');
   expect('"2 months free" shown on Yearly', yearly.twoFree, true);
   expect('Free stays ₹0', yearly.free, '₹0');
-  if (yearly.overflow) fail(`${where}: sideways scroll on Yearly`);
+  if (yearly.overflow) {
+    const wide = await tab.evaluate(() =>
+      [...document.querySelectorAll('#pricing *')]
+        .filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1)
+        .slice(0, 3)
+        .map((e) => `${e.tagName}.${e.className || e.id} right=${Math.round(e.getBoundingClientRect().right)}`),
+    );
+    if (wide.length) fail(`${where}: sideways scroll on Yearly (${wide.join(', ')})`);
+  }
   await tab.screenshot({ path: join(shots, `home-pricing-yearly-${label}.png`), fullPage: false });
 
   await tab.click('#pMonthly');
@@ -201,11 +295,17 @@ try {
         broken: [...document.images].filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.src),
       }));
       if (info.overflow) fail(`${page.name} @${label}px: sideways scroll`);
-      if (page.name === 'home') await checkPricing(tab, label, width);
       for (const src of info.broken) fail(`${page.name} @${label}px: image did not load: ${src}`);
       await tab.screenshot({ path: join(shots, `${page.name}-${label}.png`), fullPage: false });
       await tab.close();
     }
+  }
+  for (const width of [375, 414, 768, 1024, 1366]) {
+    const tab = await browser.newPage();
+    await tab.setViewport({ width, height: 800, hasTouch: width < 768, isMobile: width < 768 });
+    await tab.goto(base + '/', { waitUntil: 'networkidle2', timeout: 30000 }).catch(() => {});
+    await checkPricing(tab, String(width), width);
+    await tab.close();
   }
 } finally {
   await browser?.close();
