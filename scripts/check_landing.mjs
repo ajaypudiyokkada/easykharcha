@@ -278,6 +278,14 @@ try {
     const home200 = await fetch(base + page.url);
     if (home200.status !== 200) fail(`${page.name}: ${page.url} answered ${home200.status}`);
     const html = readFileSync(join(ROOT, page.file), 'utf8');
+    // The sales WhatsApp number (the old +91 95358 76464 is the Cloud API sender and can't take chats).
+    if (/95358[ -]?76464|9535876464/.test(html)) fail(`${page.name}: the old WhatsApp number is still on the page`);
+    if (page.name === 'home') {
+      const link = html.match(/<a href="(https:\/\/wa\.me\/[^"]+)"[^>]*>([^<]*)<\/a>/);
+      if (!link || link[1] !== 'https://wa.me/918867464747' || link[2].trim() !== 'WhatsApp +91 88674 64747') {
+        fail(`home: the footer WhatsApp link is ${link ? `${link[1]} "${link[2]}"` : 'missing'}, wanted wa.me/918867464747 "WhatsApp +91 88674 64747"`);
+      }
+    }
     for (const ref of localRefs(html, page.url)) {
       const response = await fetch(base + ref);
       if (response.status !== 200) fail(`${page.name}: ${ref} answered ${response.status}`);

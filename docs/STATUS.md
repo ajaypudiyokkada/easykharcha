@@ -1273,3 +1273,4 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Landing pricing: Free / Growth / Pro cards with a Monthly-Yearly toggle (landing/index.html), FAQ cost answer; check_landing.mjs covers toggle, order and plan links.
 - Landing: no sideways scroll at any width 320–1440px (hero phone clipped, header and a grid fixed); check_landing sweeps every 20px.
 - Landing pricing: 3-in-a-row from 768px; phones get a snap carousel centred on Growth with tabs and dots. Free card drops "per outlet, + GST". (check_landing covers swipe, tabs, keys)
+- Sales WhatsApp contact is now +91 88674 64747 (plans.py, landing footer); the old number is the Cloud API bill sender only.

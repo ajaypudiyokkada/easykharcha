@@ -19,7 +19,7 @@ from django.utils import timezone
 from rest_framework.exceptions import APIException
 
 TRIAL_MONTHS = 3
-SALES_WHATSAPP = "919535876464"
+SALES_WHATSAPP = "918867464747"
 
 
 class PlanKey:
