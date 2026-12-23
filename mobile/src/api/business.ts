@@ -78,6 +78,9 @@ export type BusinessSettings = {
   kitchen_tokens_enabled: boolean;
   open_orders_enabled: boolean;
   guest_tabs_enabled: boolean;
+  whatsapp_auto_bills?: boolean;
+  /** Read-only: the plan (or an admin override) allows automatic WhatsApp bills. */
+  whatsapp_available?: boolean;
   default_order_mode: 'open' | 'prepaid' | 'ask';
   show_token_on_bill: boolean;
   wait_amber_minutes: number;

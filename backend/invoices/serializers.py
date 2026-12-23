@@ -172,6 +172,8 @@ class InvoiceSerializer(serializers.ModelSerializer):
             "order_id",
             "order_label",
             "tokens",
+            "wa_status",
+            "wa_error",
             "lines",
         )
 
