@@ -39,8 +39,7 @@ def to_wa_number(phone: str) -> str | None:
 
 
 def wanted(invoice: Invoice) -> bool:
-    """True when this bill should go out automatically: the switch is on, the plan (or the admin
-    override) allows it, the invoice is a live customer bill and it has a usable phone."""
+    """True when this bill should go out automatically: the switch is on, the plan allows it, the invoice is a live customer bill and it has a usable phone."""
     if invoice.wa_status or invoice.status != InvoiceStatus.POSTED:
         return False
     if invoice.source != InvoiceSource.CREATED or to_wa_number(invoice.customer_phone) is None:

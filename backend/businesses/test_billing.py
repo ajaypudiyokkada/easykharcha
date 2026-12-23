@@ -135,6 +135,13 @@ class BillingTests(TestCase):
         self.assertEqual(self.state(), "grace")
         self.assertEqual(self.business.plan, "pro")
 
+    def test_the_grace_banner_says_whether_a_trial_or_a_paid_plan_ended(self):
+        self.trial_ended(days_ago=2)
+        self.assertEqual(billing_info(self.business)["ended_kind"], "trial")
+        mark_as_paid(self.business, plan="growth", paid_until=date.today() - timedelta(days=2))
+        info = billing_info(self.business)
+        self.assertEqual((info["status"], info["ended_kind"]), ("grace", "paid"))
+
     def test_paid_with_no_end_date_never_expires(self):
         mark_as_paid(self.business, plan="growth", paid_until=None, note="Bank transfer 12 Jan")
         self.assertFalse(advance(self.business, now=timezone.now() + timedelta(days=4000)))

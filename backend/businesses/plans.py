@@ -218,12 +218,8 @@ def refund_ai_photos(business, count: int = 1) -> None:
 
 
 def whatsapp_bill_limit(business) -> int:
-    """How many automatic WhatsApp bills this business may send a month. Growth and Pro have their own
-    limit; an admin override on another plan uses the Growth limit; otherwise 0 (not available)."""
-    limit = plan_def(business).whatsapp_bills
-    if limit <= 0 and getattr(business, "whatsapp_override", False):
-        return PLANS[PlanKey.GROWTH].whatsapp_bills
-    return limit
+    """How many automatic WhatsApp bills this business may send a month (Growth 500, Pro 2,500)."""
+    return plan_def(business).whatsapp_bills
 
 
 def consume_whatsapp_bill(business) -> bool:
