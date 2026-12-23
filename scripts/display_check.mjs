@@ -196,6 +196,7 @@ async function main() {
     ['settings', '/settings'],
     ['settings-floor', '/settings/floor'],
     ['orders-kitchen', '/settings/orders-kitchen'],
+    ['plan', '/settings/plan'],
     ...(invoiceId ? [['invoice', `/invoices/${invoiceId}`]] : []),
     // The customer's bill from the WhatsApp link: public, no sign-in needed (the check is signed in anyway).
     ...(billToken ? [['public-bill', `/bill/${billToken}`]] : []),

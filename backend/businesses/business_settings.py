@@ -137,7 +137,9 @@ class BusinessSettingsView(APIView):
             if serializer.validated_data["whatsapp_auto_bills"] and not whatsapp_bill_limit(
                 business
             ):
-                raise PlanLimitReached("Automatic WhatsApp bills are available on Growth.")
+                raise PlanLimitReached(
+                    "Automatic WhatsApp bills aren't included in your plan. Talk to sales."
+                )
         changed = list(serializer.validated_data.keys())
         before = {f: jsonable(getattr(settings_row, f)) for f in changed}
         serializer.save()

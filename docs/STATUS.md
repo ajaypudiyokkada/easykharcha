@@ -1276,3 +1276,5 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Sales WhatsApp contact is now +91 88674 64747 (plans.py, landing footer); the old number is the Cloud API bill sender only.
 - WhatsApp bills (Meta Cloud API): public /bill/<token> page, worker sends the ek_bill template, webhook updates wa_status.
   Owner switch in Orders & Kitchen; Growth/Pro or admin override; counts against whatsapp_bills. See docs/ops/whatsapp.md.
+- No Free plan: Growth/Pro only, 3-month Growth trial -> 7-day grace -> read-only (402 on writes), admin Mark as paid, sales emails via worker.
+  Landing shows two plans; app has a billing banner, status on Your plan and a trial screen at the end of signup. See docs/ops/billing.md.

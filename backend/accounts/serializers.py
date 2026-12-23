@@ -50,9 +50,17 @@ class SignupSerializer(serializers.Serializer):
     signup_variant = serializers.CharField(
         max_length=20, required=False, allow_blank=True, default=""
     )
+    # Which plan the signup link asked about (?plan=growth|pro): only a hint for sales.
+    plan_interest = serializers.CharField(
+        max_length=20, required=False, allow_blank=True, default=""
+    )
     # Honeypot — hidden on the real form, so only a bot fills it in. The view checks this field
     # before anything else and short-circuits to a fake success; it is never saved anywhere.
     website = serializers.CharField(required=False, allow_blank=True, default="")
+
+    def validate_plan_interest(self, value: str) -> str:
+        value = value.strip().lower()
+        return value if value in ("growth", "pro") else ""
 
     def validate_signup_variant(self, value: str) -> str:
         value = value.strip().lower()
