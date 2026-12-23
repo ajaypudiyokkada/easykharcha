@@ -94,7 +94,8 @@ class OpeningPrefillTests(TestCase):
         )
         if before:
             Purchase.objects.filter(id=purchase.id).update(
-                created_at=self.closing_at - timedelta(hours=1)
+                created_at=self.closing_at - timedelta(hours=1),
+                purchase_date_time=self.closing_at - timedelta(hours=1),
             )
 
     def form(self, kind="opening", api=None):
@@ -118,8 +119,7 @@ class OpeningPrefillTests(TestCase):
         self.assertEqual(items["Milk"]["prefill_qty"], "4000")
         self.assertIsNone(items["Milk"]["prefill_wastage"])
         self.assertIsNone(items["Milk"]["prefill_bought"])
-        self.assertEqual(body["prefill"]["counted_by_name"], "Jahidul")
-        self.assertEqual(body["prefill"]["closing_id"], StockCount.objects.get().id)
+        self.assertEqual(body["prefill"]["latest_count_id"], StockCount.objects.get().id)
 
     def test_an_item_not_counted_at_closing_starts_from_zero_plus_later_purchases(self):
         self.closing({self.flour: "100"}, skipped=[self.salt])
@@ -220,3 +220,76 @@ class OpeningPrefillTests(TestCase):
         )
         self.assertEqual(response.status_code, 409, response.content)
         self.assertEqual(response.json()["error"]["code"], "needs_confirmation")
+
+
+class PerItemLastCountTests(OpeningPrefillTests):
+    """Each item starts from its OWN most recent count, whichever count that was."""
+
+    def count(self, kind, hours_ago, quantities, source="manual"):
+        count = StockCount.objects.create(
+            business=self.business,
+            count_type=kind,
+            business_date=timezone.localdate() - timedelta(days=1),
+            counted_by=self.owner,
+            deadline_at=timezone.now(),
+            source=source,
+        )
+        StockCount.objects.filter(id=count.id).update(
+            submitted_at=timezone.now() - timedelta(hours=hours_ago)
+        )
+        for stock_item, qty in quantities.items():
+            CountLine.objects.create(
+                count=count,
+                stock_item=stock_item,
+                counted_qty=Decimal(qty),
+                state=CountLineState.COUNTED,
+            )
+        return count
+
+    def buy_at(self, stock_item, qty, hours_ago):
+        purchase = Purchase.objects.create(
+            business=self.business,
+            purchase_date_time=timezone.now() - timedelta(hours=hours_ago),
+            total_amount=Decimal("10"),
+            recorded_by=self.owner,
+        )
+        PurchaseLine.objects.create(
+            purchase=purchase,
+            stock_item=stock_item,
+            quantity=Decimal(qty),
+            unit_price=Decimal("1"),
+            line_total=Decimal("10"),
+        )
+
+    def test_an_item_missing_from_the_later_closing_starts_from_its_earlier_count_plus_purchases(
+        self,
+    ):
+        # Counted 84 in an import at 8:29 pm; the 10:40 pm closing did not count it; 80 bought since.
+        self.count(CountType.OPENING, 20, {self.milk: "84"}, source="imported")
+        self.count(CountType.CLOSING, 10, {self.flour: "5000"})
+        self.buy_at(self.milk, "80", 2)
+        _, items = self.form()
+        self.assertEqual(items["Milk"]["prefill_qty"], "164")
+        self.assertEqual(items["Milk"]["prefill_bought"], "80")
+        self.assertEqual(items["Flour"]["prefill_qty"], "5000")
+
+    def test_purchases_and_wastage_are_cut_at_each_items_own_last_count(self):
+        self.count(CountType.OPENING, 30, {self.flour: "100", self.milk: "100"})
+        self.count(CountType.CLOSING, 10, {self.flour: "200"})
+        self.buy_at(self.flour, "50", 20)  # before flour's last count: already in it
+        self.buy_at(self.milk, "50", 20)  # after milk's last count: added
+        self.waste(self.milk, "30")
+        _, items = self.form()
+        self.assertEqual(items["Flour"]["prefill_qty"], "200")
+        self.assertEqual(items["Milk"]["prefill_qty"], "120")  # 100 + 50 - 30
+
+    def test_only_an_item_never_counted_starts_from_zero(self):
+        self.count(CountType.CLOSING, 10, {self.flour: "100"})
+        _, items = self.form()
+        self.assertEqual(items["Salt"]["prefill_qty"], "0")
+        self.assertEqual(items["Flour"]["prefill_qty"], "100")
+
+    def test_nothing_counted_ever_means_no_prefill(self):
+        body, items = self.form()
+        self.assertIsNone(body["prefill"])
+        self.assertNotIn("prefill_qty", items["Flour"])

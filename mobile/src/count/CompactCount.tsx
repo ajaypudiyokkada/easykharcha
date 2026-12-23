@@ -200,7 +200,8 @@ function CountRow({
             {prefillNote(item, { wastage: s.prefillWastage, bought: s.prefillBought })}
           </Small>
         ) : null}
-        {packName ? (
+        {/* A pack that is the item's own unit ("packs" / "packs") is one choice: no toggle. */}
+        {packName && packName !== ownUnit ? (
           <View style={styles.packToggle}>
             {[packName, ownUnit].map((choice) => {
               const on = unit === choice;

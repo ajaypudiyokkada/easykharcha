@@ -23,11 +23,10 @@ export type CountFormItem = {
   prefill_bought?: string | null;
 };
 
-/** Where an opening count's starting values came from. */
+/** An opening count started from each item's own last count. `latest_count_id` is the newest count
+ * of any kind: a draft made before it is stale. */
 export type CountPrefill = {
-  closing_id: number;
-  submitted_at: string;
-  counted_by_name: string;
+  latest_count_id: number;
 };
 
 export type CountForm = { items: CountFormItem[]; prefill: CountPrefill | null };

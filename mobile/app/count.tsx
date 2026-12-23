@@ -126,10 +126,10 @@ export default function Count() {
       const loaded = await countDraftStorage.load(business.id, nextType);
       // A draft made from an older closing count is stale: today's prefill replaces it.
       const draft =
-        loaded && (loaded.prefillClosingId ?? null) === (form.prefill?.closing_id ?? null)
+        loaded && (loaded.prefillClosingId ?? null) === (form.prefill?.latest_count_id ?? null)
           ? loaded
           : null;
-      setPrefillClosingId(form.prefill?.closing_id ?? null);
+      setPrefillClosingId(form.prefill?.latest_count_id ?? null);
       // A draft that has numbers in it is what the person was typing: it wins over the prefill.
       const draftHasNumbers = Boolean(
         draft?.lines.some((l: CountDraftLine) => l.state !== 'skipped' && l.countedQty.trim()),
@@ -458,12 +458,7 @@ export default function Count() {
               <Banner kind="warning">{s.openingLateNote}</Banner>
             ) : null}
             {prefillInfo && countType === 'opening' ? (
-              <Banner kind="info">
-                {s.prefillBanner(
-                  formatDateTime(prefillInfo.submitted_at, business?.timezone ?? 'Asia/Kolkata'),
-                  prefillInfo.counted_by_name,
-                )}
-              </Banner>
+              <Banner kind="info">{s.prefillBanner}</Banner>
             ) : null}
             {resumedDraft ? <Small style={styles.resumedNote}>{s.draftResumed}</Small> : null}
             {countType === 'closing' && today?.closing.missing_opening ? (

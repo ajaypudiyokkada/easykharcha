@@ -169,6 +169,40 @@ def estimated_stock_now(business: Business, stock_item: StockItem, as_of=None) -
     }
 
 
+def estimated_stock_bought_only(business: Business, stock_item: StockItem, as_of=None):
+    """For an item that was bought but never counted: purchases - recipe usage since the first purchase
+    - wastage since then, never below 0. None when there are no purchases either."""
+    as_of = as_of or timezone.now()
+    purchases = list(
+        PurchaseLine.objects.filter(
+            stock_item=stock_item,
+            purchase__is_deleted=False,
+            purchase__purchase_date_time__lte=as_of,
+        ).values_list("quantity", "purchase__purchase_date_time")
+    )
+    if not purchases:
+        return None
+    first_at = min(at for _, at in purchases)
+    bought = sum((quantity for quantity, _ in purchases), ZERO)
+    wasted = (
+        WastageEntry.objects.filter(
+            stock_item=stock_item,
+            is_deleted=False,
+            recorded_at__gt=first_at,
+            recorded_at__lte=as_of,
+        ).aggregate(total=Sum("quantity"))["total"]
+        or ZERO
+    )
+    tz = ZoneInfo(business.timezone)
+    confirmed_expected, unconfirmed_expected = _expected_usage_breakdown(
+        business,
+        stock_item,
+        timezone.localtime(first_at, tz).date(),
+        timezone.localtime(as_of, tz).date(),
+    )
+    return max(ZERO, bought - wasted - confirmed_expected - unconfirmed_expected)
+
+
 def low_stock_rows(business: Business) -> list[dict]:
     """Every active stock item currently below its effective threshold — the one computation the
     low_stock alert and the shopping-list endpoint both read, so the two never disagree. Each row

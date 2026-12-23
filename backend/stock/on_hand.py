@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from purchases.models import PurchaseLine
 
-from .low_stock import estimated_stock_now
+from .low_stock import estimated_stock_bought_only, estimated_stock_now
 
 ZERO = Decimal("0")
 
@@ -21,7 +21,8 @@ ZERO = Decimal("0")
 def attach_on_hand(items, business=None) -> list:
     """Sets `stock_on_hand` and `on_hand_basis` on each item (already annotated with
     `last_counted_qty` / `last_counted_at` by `_with_last_count_info`). Returns the item list. With
-    `business`, a counted item's number also has the wastage and usage since its count taken off."""
+    `business`, the number also has the wastage and usage since its count (or, never counted, since
+    its first purchase) taken off."""
     items = list(items)
     if not items:
         return items
@@ -49,6 +50,11 @@ def attach_on_hand(items, business=None) -> list:
             item.on_hand_basis = "counted"
         elif bought > ZERO:
             item.stock_on_hand = bought
+            if business is not None:
+                # Never counted: what was bought, less what the recipes used and what was wasted since.
+                estimate = estimated_stock_bought_only(business, item, as_of=later)
+                if estimate is not None:
+                    item.stock_on_hand = estimate
             item.on_hand_basis = "bought_only"
         else:
             item.stock_on_hand = None
