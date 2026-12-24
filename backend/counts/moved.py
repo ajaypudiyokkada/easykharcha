@@ -26,9 +26,16 @@ def _trim(value: Decimal) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
+_PLURALS = {
+    "piece": "pieces", "can": "cans", "bottle": "bottles", "packet": "packets", "box": "boxes",
+    "pack": "packs", "tray": "trays", "bag": "bags", "roll": "rolls", "sheet": "sheets", "set": "sets",
+}  # fmt: skip
+
+
 def _amount(item, base_qty: Decimal) -> str:
     value, unit = display_quantity(base_qty, item["unit"])
-    return f"{_trim(Decimal(str(value)))} {unit}"
+    shown = Decimal(str(value))
+    return f"{_trim(shown)} {unit if shown == 1 else _PLURALS.get(unit, unit)}"
 
 
 def _bought(item, base_qty: Decimal) -> str:

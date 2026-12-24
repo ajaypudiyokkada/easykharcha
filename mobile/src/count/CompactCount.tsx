@@ -15,7 +15,12 @@ import { displayQuantity, pluralUnit, unitFor } from '../units';
 const s = strings.count;
 
 /** What the person typed for one item. Blank = not counted (it is skipped when saving). */
-export type CompactLine = { countedQty: string; entryUnit: string | null };
+export type CompactLine = {
+  countedQty: string;
+  entryUnit: string | null;
+  /** A moved row the person confirmed as it stands: counted, not "not recounted". */
+  confirmed?: boolean;
+};
 
 /** From this window width the rows run in two columns. */
 const TWO_COLUMNS_FROM = 1024;
@@ -164,16 +169,22 @@ function lastText(quantity: string, unit: string): string {
   return `${formatIndianNumber(value)} ${unitFor(shown, value)}`;
 }
 
-function CountRow({
+export function CountRow({
   item,
   line,
   onChange,
   focused,
+  reason,
+  grey,
 }: {
   item: CountFormItem;
   line: CompactLine;
   onChange: (patch: Partial<CompactLine>) => void;
   focused?: boolean;
+  /** C3: why this row is on the list ("Sold 14 plates"). */
+  reason?: string | null;
+  /** The value is the carried-forward one, untouched: shown grey. */
+  grey?: boolean;
 }) {
   const ownUnit = defaultEntryUnit(item);
   const packName = item.pack_size_base_qty && item.pack_name ? item.pack_name : null;
@@ -192,6 +203,7 @@ function CountRow({
     >
       <View style={styles.nameCol}>
         <Small style={styles.name}>{item.name}</Small>
+        {reason ? <Small style={styles.reason}>{reason}</Small> : null}
         {item.last_qty ? (
           <Small style={styles.muted}>{s.lastCount(lastText(item.last_qty, item.unit))}</Small>
         ) : null}
@@ -233,11 +245,11 @@ function CountRow({
         <TextInput
           accessibilityLabel={s.quantityLabel(item.name)}
           value={line.countedQty}
-          onChangeText={(text) => onChange({ countedQty: text })}
+          onChangeText={(text) => onChange({ countedQty: text, confirmed: false })}
           keyboardType="decimal-pad"
           placeholder="–"
           placeholderTextColor={colours.muted}
-          style={styles.input}
+          style={[styles.input, grey ? styles.inputGrey : null]}
         />
         <Pressable
           accessibilityRole="button"
@@ -257,6 +269,8 @@ function CountRow({
 
 const styles = StyleSheet.create({
   wrap: { gap: spacing.md },
+  reason: { color: colours.primary, fontFamily: fonts.bodyBold },
+  inputGrey: { color: colours.muted },
   tools: { gap: spacing.sm },
   toolsWide: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.lg },
   search: { minWidth: 0 },

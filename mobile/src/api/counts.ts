@@ -21,6 +21,12 @@ export type CountFormItem = {
   prefill_qty?: string | null;
   /** The wastage taken off since that count. */
   prefill_wastage?: string | null;
+  /** C1: counted every day, or only on the weekly count day / the full list. */
+  count_frequency?: 'daily' | 'weekly';
+  /** C2: the shelf it is kept on (id into CountForm.areas); null = not set. */
+  storage_area_id?: number | null;
+  /** C3: what happened to it since the count this form starts from; null = same as before. */
+  moved?: { sold_plates: string; bought: string; wasted: string; reason: string } | null;
   prefill_source?: {
     count_id: number;
     count_type: CountType;
@@ -37,11 +43,29 @@ export type CountPrefill = {
   source_by: string;
 };
 
-export type CountForm = { items: CountFormItem[]; prefill: CountPrefill | null };
+export type CountFormArea = { id: number; name: string; order: number };
+
+/** C1: which list the form opens on and how big each is. */
+export type CountListInfo = {
+  weekly_day: boolean;
+  default: 'daily' | 'full';
+  daily_count: number;
+  full_count: number;
+  weekly_day_label: string;
+  daily_minutes: number;
+  full_minutes: number;
+};
+
+export type CountForm = {
+  items: CountFormItem[];
+  prefill: CountPrefill | null;
+  areas: CountFormArea[];
+  list: CountListInfo;
+};
 
 export type StockCount = {
   id: number;
-  count_type: CountType;
+  count_type: CountType | 'spot';
   business_date: string;
   counted_by: number;
   counted_by_name: string;
@@ -203,3 +227,37 @@ export type CountsTodayStatus = Pick<
   TodayStatus,
   'business_date' | 'is_first_count' | 'opening' | 'closing' | 'next_action'
 >;
+
+/** C4: a spot check that is due now. Blind: no starting value, no last count. */
+export type SpotCheckItem = {
+  id: number;
+  name: string;
+  unit: string;
+  unit_family: string;
+  pack_size_base_qty: string | null;
+  pack_name?: string;
+  area: string;
+};
+
+export type SpotCheck = {
+  id: number;
+  number: number;
+  expires_at: string;
+  items: SpotCheckItem[];
+};
+
+export type SpotCheckResponse = { enabled: boolean; check: SpotCheck | null };
+
+/** One row of the Reports "Spot checks" list. */
+export type SpotRow = {
+  count_id: number;
+  stock_item: number;
+  name: string;
+  unit: string;
+  counted: string;
+  expected: string | null;
+  difference: string | null;
+  big: boolean;
+  by: string;
+  at: string;
+};

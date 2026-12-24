@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
+from stock.storage_areas import assign_missing_areas
 from stock.units import UnitEntryError, convert_entry_quantity
 
 from .models import CountLine, CountLineState, CountType, SpotCheck, StockCount
@@ -20,6 +21,7 @@ from .spot import current_check
 
 
 def _payload(business, check: SpotCheck) -> dict:
+    assign_missing_areas(business)  # a shelf name on every row, even before the first count
     items = {
         i.id: i
         for i in business.stock_items.filter(id__in=check.item_ids).select_related("storage_area")

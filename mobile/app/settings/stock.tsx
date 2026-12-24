@@ -90,6 +90,8 @@ export default function StockItemsSettings() {
       supplier: draft.supplier.trim(),
       shared: draft.shared,
       is_consumable: false,
+      count_frequency: 'daily',
+      storage_area: null,
       goes_off: draft.goesOff,
       shelf_life_days:
         draft.goesOff && draft.shelfLifeDays.trim() ? Number(draft.shelfLifeDays) : null,

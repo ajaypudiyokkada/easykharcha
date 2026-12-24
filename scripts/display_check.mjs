@@ -186,6 +186,11 @@ async function main() {
     ['invoice-new', '/invoices/new'],
     ['take-payment', `/orders/new?orderId=${orderId}&settle=1`],
     ['count', '/count'],
+    // Counts made easy: a spot check (blind) and the three Counting settings screens.
+    ['spot-check', '/spot-check'],
+    ['settings-counting', '/settings/counting'],
+    ['settings-daily-items', '/settings/daily-items'],
+    ['settings-storage-areas', '/settings/storage-areas'],
     // A read sheet waiting for review: the app resumes the import it has saved on the device.
     ...(countImportId ? [['count-import', '/import-count', { [`easykharcha.count_import.${bid}`]: countImportId }]] : []),
     ...(tabId ? [['tabs', '/tabs'], ['tab', `/tabs/${tabId}`]] : []),
@@ -249,6 +254,12 @@ async function main() {
       { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
       { name: 'purchase-sheet', path: '/stock', clicks: ['Record purchase'] },
       { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
+      // Counts made easy (run with DISPLAY_COUNT_STATE=opening): the full weekly list, the folded
+      // "Same as before" group opened, another shelf, and the Next button.
+      { name: 'count-weekly', path: '/count', clicks: ['Weekly'] },
+      { name: 'count-same-shown', path: '/count', clicks: ['Fridge', 'Show'] },
+      { name: 'count-other-shelf', path: '/count', clicks: ['Dry store'] },
+      { name: 'count-next-shelf', path: '/count', clicks: ['Next:'] },
       // R4 after linking: the sticky "Save all N sizes" button, with Back inside the page.
       { name: 'recipes-sizes-linked', path: '/recipes/sizes', clicks: ['?Link them'] },
       // R6 Say it: the sheet, then what EK understood from a typed sentence (the fake parser answers).

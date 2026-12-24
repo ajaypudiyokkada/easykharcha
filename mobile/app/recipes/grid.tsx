@@ -17,6 +17,7 @@ import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { guessUnit } from '../../src/forms/unitGuess';
 import { formatRupees } from '../../src/format';
+import { gridColumnIds, type GridDish } from '../../src/recipes/gridColumns';
 import { strings } from '../../src/strings';
 import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
@@ -186,28 +187,42 @@ export default function RecipeGrid() {
     return out;
   }, [visible]);
 
-  // Columns: the main stock items the visible dishes use, most used first, plus any added by hand.
+  // Every non-consumable item a dish uses (an automatic size uses what its base gives).
+  const usedItems = useCallback(
+    (dishId: number): number[] => {
+      const info = auto.get(dishId);
+      const ids = new Set(Object.keys(cells[dishId] ?? {}).map(Number));
+      if (info && isAuto(dishId))
+        Object.keys(cells[info.baseId] ?? {}).forEach((k) => ids.add(Number(k)));
+      return [...ids].filter(
+        (id) => !stockById.get(id)?.is_consumable && (parse(amountOf(dishId, id)) ?? 0) > 0,
+      );
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cells, auto, amountOf, stockById, manualLocal],
+  );
+
+  // Columns: only items that are a main item (top 3 by cost) in at least one visible dish, at most 12,
+  // most used first, plus any added by hand. The other lines stay on the recipe, just not as columns.
   const columns = useMemo(() => {
-    const uses = new Map<number, number>();
-    for (const dish of visible) {
-      const row = cells[dish.id] ?? {};
-      const ids = new Set(Object.keys(row).map(Number));
-      const info = auto.get(dish.id);
-      if (info) Object.keys(cells[info.baseId] ?? {}).forEach((id) => ids.add(Number(id)));
-      for (const id of ids) {
-        const item = stockById.get(id);
-        if (item && !item.is_consumable && (parse(amountOf(dish.id, id)) ?? 0) > 0) {
-          uses.set(id, (uses.get(id) ?? 0) + 1);
-        }
-      }
-    }
-    for (const id of extraCols) if (!uses.has(id)) uses.set(id, 0);
-    return [...uses.entries()]
-      .map(([id, n]) => ({ item: stockById.get(id)!, n }))
-      .filter((c) => c.item && !c.item.is_consumable)
-      .sort((a, b) => b.n - a.n || a.item.name.localeCompare(b.item.name))
-      .map((c) => c.item);
-  }, [visible, cells, auto, amountOf, stockById, extraCols]);
+    const gridDishes: GridDish[] = visible.map((dish) => ({
+      id: dish.id,
+      lines: usedItems(dish.id).map((id) => {
+        const item = stockById.get(id)!;
+        const amount = parse(amountOf(dish.id, id)) ?? 0;
+        const price = Number(item.last_unit_price ?? item.usual_price);
+        return {
+          stockId: id,
+          name: item.name,
+          consumable: false,
+          cost: item.last_unit_price === null && item.usual_price === null ? null : amount * price,
+        };
+      }),
+    }));
+    return gridColumnIds(gridDishes, extraCols)
+      .map((id) => stockById.get(id))
+      .filter((item): item is StockItem => !!item && !item.is_consumable);
+  }, [visible, usedItems, amountOf, stockById, extraCols]);
 
   const isDirty = (dishId: number, stockId: number) =>
     (cells[dishId]?.[stockId] ?? '') !== (orig[dishId]?.[stockId] ?? '') && !isAuto(dishId);
@@ -252,9 +267,9 @@ export default function RecipeGrid() {
       const next = { ...current, [dishId]: { ...(current[dishId] ?? {}) } };
       if (info && !info.manual && !manualLocal.has(dishId)) {
         // Typing into an automatic size makes it manual: it keeps the amounts it showed.
-        for (const col of columns) {
-          const shown = amountOf(dishId, col.id);
-          if (shown) next[dishId][col.id] = shown;
+        for (const id of usedItems(dishId)) {
+          const shown = amountOf(dishId, id);
+          if (shown) next[dishId][id] = shown;
         }
       }
       if (text.trim() === '') delete next[dishId][stockId];
@@ -274,11 +289,11 @@ export default function RecipeGrid() {
   function costOf(dishId: number): { total: number; unknown: boolean; pct: number } {
     let total = 0;
     let unknown = false;
-    for (const col of columns) {
-      const amount = parse(amountOf(dishId, col.id));
-      if (!amount) continue;
-      const price = Number(col.last_unit_price ?? col.usual_price);
-      if (col.last_unit_price === null && col.usual_price === null) unknown = true;
+    for (const id of usedItems(dishId)) {
+      const item = stockById.get(id)!;
+      const amount = parse(amountOf(dishId, id)) ?? 0;
+      const price = Number(item.last_unit_price ?? item.usual_price);
+      if (item.last_unit_price === null && item.usual_price === null) unknown = true;
       else if (Number.isFinite(price)) total += amount * price;
     }
     const selling = Number(dishes?.find((d) => d.id === dishId)?.selling_price);
@@ -561,7 +576,7 @@ export default function RecipeGrid() {
                 if (row.kind === 'head')
                   return <View key={`h${i}`} style={[styles.catRow, { height: HEAD_H }]} />;
                 const cost = costOf(row.dish.id);
-                const hasAny = columns.some((c) => (parse(amountOf(row.dish.id, c.id)) ?? 0) > 0);
+                const hasAny = usedItems(row.dish.id).length > 0;
                 return (
                   <View key={row.dish.id} style={[styles.costCell, { height: ROW_H }]}>
                     {isAuto(row.dish.id) ? <Small style={styles.autoTag}>{s.auto}</Small> : null}

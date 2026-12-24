@@ -37,6 +37,10 @@ export type StockItemDraft = {
   /** Kitchen consumable (salt, spices, oil...). null on a new item: the name decides, and the
    * toggle only appears once the item exists. */
   isConsumable: boolean | null;
+  /** C1: counted every day or once a week; null on a new item (it joins the list when set up). */
+  countFrequency: 'daily' | 'weekly' | null;
+  /** C2: the shelf (storage area id); undefined on a new item. */
+  storageArea: number | null | undefined;
   goesOff: boolean;
   shelfLifeDays: string;
   group: string;
@@ -57,6 +61,8 @@ export const EMPTY_STOCK_ITEM_DRAFT: StockItemDraft = {
   supplier: '',
   shared: false,
   isConsumable: null,
+  countFrequency: null,
+  storageArea: undefined,
   goesOff: false,
   shelfLifeDays: '',
   group: '',
@@ -81,6 +87,8 @@ export function stockItemToDraft(item: StockItem): StockItemDraft {
     supplier: item.supplier,
     shared: item.shared,
     isConsumable: item.is_consumable,
+    countFrequency: item.count_frequency,
+    storageArea: item.storage_area,
     goesOff: item.goes_off,
     shelfLifeDays: item.shelf_life_days != null ? String(item.shelf_life_days) : '',
     group: item.group,
@@ -151,6 +159,8 @@ type Props = {
   /** Renders ONLY the threshold section, nothing else — the Manager's "Low-stock alert" sheet,
    * which can set thresholds but not rename/re-price/deactivate the item. */
   thresholdsOnly?: boolean;
+  /** The business's shelves, for the Shelf choice on an existing item. */
+  areas?: { id: number; name: string }[];
 };
 
 /** The stock-item fields shared by setup/3's "add your own" and Settings' "What you buy" add/edit
@@ -170,6 +180,7 @@ export function StockItemForm({
   minimal,
   canManageThresholds,
   thresholdsOnly,
+  areas,
 }: Props) {
   const cfg = sectorCopyFor(businessType);
   // A guess from the name only fills what the owner hasn't chosen themselves (new items only).
@@ -339,6 +350,50 @@ export function StockItemForm({
             onChange={(shared) => onChange({ shared })}
           />
 
+          {value.countFrequency !== null ? (
+            <View style={styles.choiceBlock}>
+              <Small style={styles.choiceLabel}>{strings.countingSetup.countFrequency}</Small>
+              <View style={styles.choiceRow}>
+                {(['daily', 'weekly'] as const).map((frequency) => {
+                  const on = value.countFrequency === frequency;
+                  return (
+                    <Pressable
+                      key={frequency}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: on }}
+                      onPress={() => onChange({ countFrequency: frequency })}
+                      style={[styles.choice, on && styles.choiceOn]}
+                    >
+                      <Small style={styles.choiceText}>{strings.countingSetup[frequency]}</Small>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
+          {value.storageArea !== undefined && areas && areas.length > 0 ? (
+            <View style={styles.choiceBlock}>
+              <Small style={styles.choiceLabel}>{strings.countingSetup.shelf}</Small>
+              <View style={styles.choiceRow}>
+                {areas.map((area) => {
+                  const on = value.storageArea === area.id;
+                  return (
+                    <Pressable
+                      key={area.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: on }}
+                      onPress={() => onChange({ storageArea: area.id })}
+                      style={[styles.choice, on && styles.choiceOn]}
+                    >
+                      <Small style={styles.choiceText}>{area.name}</Small>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
           {value.isConsumable !== null ? (
             <Toggle
               title={strings.mainItems.consumableToggle}
@@ -439,6 +494,20 @@ export function StockItemForm({
 }
 
 const styles = StyleSheet.create({
+  choiceBlock: { gap: spacing.xs },
+  choiceLabel: { fontFamily: fonts.bodyExtraBold },
+  choiceRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  choice: {
+    minHeight: MIN_TOUCH_TARGET,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.pill,
+    backgroundColor: colours.card,
+  },
+  choiceOn: { borderColor: colours.primary, backgroundColor: colours.mint },
+  choiceText: { fontFamily: fonts.bodyBold },
   field: {
     minWidth: 0,
     maxWidth: '100%',
