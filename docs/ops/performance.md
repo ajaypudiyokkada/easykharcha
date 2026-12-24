@@ -18,6 +18,13 @@ sync workers on one CPU, so quick calls (`orders/open/`) queued behind slow ones
   purchases, wastage, counts, recipes and stock items (`stock/signals.py`). The 60 s only covers
   writes made outside the API (Django admin, management commands). Production uses the file cache
   (`CACHE_BACKEND`), shared by all workers; a per-process cache would not be.
+- **Shared by backend and worker**: the cache directory is the named volume `ek_cache`, mounted at
+  `/var/cache/easykharcha` in both containers (`docker-compose.prod.yml`). Without it the worker's
+  stock changes (AI menu setup, count-sheet import) only reached the web side when the 60 s expired.
+  **One step for AP:** set `CACHE_LOCATION=/var/cache/easykharcha` in `deploy/.env.production` (the
+  code default is now that path too, so this only matters if the file still holds the old
+  `/tmp/easykharcha_cache`). The directory is created and owned by the app user in the image, and
+  holds only cached numbers, no secrets.
 - **Indexes** on sales, purchases, count lines and wastage; the stock list's per-item history and
   "used in dishes" lookups are now bulk.
 - **Database connections** are kept for 60 s (`DB_CONN_MAX_AGE`, Postgres only) and health-checked.

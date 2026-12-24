@@ -6,6 +6,11 @@
 # it needs exists.
 set -e
 
+# Stock-figure cache dir, shared by backend and worker through the ek_cache volume. Normally it
+# already exists and is owned by the app user (Dockerfile); this covers a bind mount or a fresh path.
+# Holds only cached numbers, no secrets.
+mkdir -p "${CACHE_LOCATION:-/var/cache/easykharcha}" 2>/dev/null || true
+
 if [ "$RUN_SETUP" != "0" ]; then
     python manage.py migrate --noinput
     # Only loads the ~155K-row pincode table when it's actually empty (a fresh database) — reloading

@@ -2,7 +2,7 @@
 same computation for the gap_flagged alert type instead of a second implementation."""
 
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -20,6 +20,7 @@ from stock.on_hand_batch import Series, recipes_by_stock_item
 from stock.units import display_quantities
 from wastage.models import WastageEntry
 
+from .business_day import business_date_for
 from .models import CountLine, CountLineState, CountType, StockCount
 
 ZERO = Decimal("0")
@@ -95,6 +96,40 @@ def gap_window(
     return window_start, window_end
 
 
+def sale_business_days(business: Business, start, end) -> set:
+    """The business days in [start, end] that have at least one sale. A manual entry counts on the day
+    it was typed for. A bill (an invoice or an order) counts on the business day it was made in: one
+    rung up at 01:50 belongs to the day before, however its calendar date reads."""
+    tz = ZoneInfo(business.timezone)
+    hour = business.settings.day_starts_hour
+    begins = datetime.combine(start, time(hour=hour), tzinfo=tz)
+    ends = datetime.combine(end + timedelta(days=1), time(hour=hour), tzinfo=tz)
+    live = Sale.objects.filter(business=business, is_deleted=False)
+    days = set(
+        live.filter(source=SaleSource.MANUAL, business_date__gte=start, business_date__lte=end)
+        .values_list("business_date", flat=True)
+        .distinct()
+    )
+    for made_at in (
+        live.exclude(source=SaleSource.MANUAL)
+        .filter(created_at__gte=begins, created_at__lt=ends)
+        .values_list("created_at", flat=True)
+    ):
+        days.add(business_date_for(business, made_at))
+    return days
+
+
+def missing_check_days(business: Business, prev_count, count: StockCount) -> tuple[object, object]:
+    """The first and last BUSINESS day (shifted by day_starts_hour) that must have a sale for a gap to
+    be comparable. Same start/end rule as gap_window (an opening count's own day, a closing count's own
+    day), only the days are business days."""
+    prev_day = business_date_for(business, prev_count.submitted_at)
+    count_day = business_date_for(business, count.submitted_at)
+    start = prev_day if prev_count.count_type == CountType.OPENING else prev_day + timedelta(days=1)
+    end = count_day if count.count_type == CountType.CLOSING else count_day - timedelta(days=1)
+    return start, end
+
+
 def gap_for_line(
     business: Business,
     stock_item,
@@ -154,24 +189,22 @@ def gap_for_line(
     }
 
     window_start, window_end = gap_window(business, prev_count, count)
+    # "Sales missing" asks whether every BUSINESS day in the window has a sale. A count saved at 00:30
+    # belongs to the business day before (day_starts_hour), and only that day needs sales; the new
+    # calendar date has none yet. (The window above stays on calendar dates: that is how sales are
+    # dated and counted.)
+    check_start, check_end = missing_check_days(business, prev_count, count)
     window_dates = []
-    if window_end >= window_start:
+    if check_end >= check_start:
         window_dates = [
-            window_start + timedelta(days=i) for i in range((window_end - window_start).days + 1)
+            check_start + timedelta(days=i) for i in range((check_end - check_start).days + 1)
         ]
 
     if window_dates:
         if data is not None:
             sale_dates = data.sale_dates
         else:
-            sale_dates = set(
-                Sale.objects.filter(
-                    business=business,
-                    is_deleted=False,
-                    business_date__gte=window_start,
-                    business_date__lte=window_end,
-                ).values_list("business_date", flat=True)
-            )
+            sale_dates = sale_business_days(business, check_start, check_end)
         missing_dates = [d for d in window_dates if d not in sale_dates]
         if missing_dates:
             return {
@@ -319,14 +352,12 @@ class GapBatch:
         self._manual: dict[int, Series] = defaultdict(Series)
         self.sale_dates: set = set()
         if self.prev:
-            start = _local_date(business, min(at for _, at, _ in self.prev.values()))
+            # Sales are dated by calendar day; the days that must have one are business days, which
+            # can start a day earlier than the calendar date of the previous count.
+            start = business_date_for(business, min(at for _, at, _ in self.prev.values()))
             end = _local_date(business, count.submitted_at)
             sales = Sale.objects.filter(business=business, is_deleted=False)
-            self.sale_dates = set(
-                sales.filter(business_date__gte=start, business_date__lte=end)
-                .values_list("business_date", flat=True)
-                .distinct()
-            )
+            self.sale_dates = sale_business_days(business, start, end)
             if dish_ids:
                 earliest = min(at for _, at, _ in self.prev.values())
                 dish_sales = sales.filter(sell_item_id__in=dish_ids)

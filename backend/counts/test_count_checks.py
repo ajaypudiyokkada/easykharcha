@@ -286,11 +286,24 @@ class ExpectedStockTests(CountChainTestBase):
         self.sale("invoice", "2", self.day_of(hours_ago=1), created_hours_ago=1)  # after the count
         self.assertEqual(estimated_stock_now(self.business, self.flour)["estimate"], Decimal("900"))
 
+    def hours_into_the_day(self):
+        """How long ago this business day began (it starts at 05:00), so a fixture can put its opening
+        and its bills inside the day whatever time the test runs at."""
+        tz = ZoneInfo(self.business.timezone)
+        start = datetime.combine(
+            business_date_for(self.business),
+            time(hour=self.business.settings.day_starts_hour),
+            tzinfo=tz,
+        )
+        return max((timezone.now() - start).total_seconds() / 3600, 0.05)
+
     def test_the_gap_leaves_out_a_bill_made_before_the_previous_count(self):
-        self.count(CountType.OPENING, 2, {self.flour: "1000"}, today=True)
+        span = self.hours_into_the_day()
+        opening_ago, early_ago, late_ago = span * 0.6, span * 0.8, span * 0.3
+        self.count(CountType.OPENING, opening_ago, {self.flour: "1000"}, today=True)
         closing = self.count(CountType.CLOSING, 0, {self.flour: "900"}, today=True)
-        self.sale("invoice", "4", self.day_of(hours_ago=3), created_hours_ago=3)
-        self.sale("invoice", "2", self.day_of(hours_ago=1), created_hours_ago=1)
+        self.sale("invoice", "4", self.day_of(hours_ago=early_ago), created_hours_ago=early_ago)
+        self.sale("invoice", "2", self.day_of(hours_ago=late_ago), created_hours_ago=late_ago)
         row = {r["stock_item_name"]: r for r in lines_with_gap(self.business, closing)}["Flour"]
         self.assertEqual(
             row["expected_used"], Decimal("100")
@@ -301,3 +314,90 @@ class ExpectedStockTests(CountChainTestBase):
         yesterday = timezone.localdate() - timedelta(days=1)
         self.sale("manual", "3", yesterday, created_hours_ago=0)  # typed in just now
         self.assertEqual(estimated_stock_now(self.business, self.flour)["estimate"], Decimal("850"))
+
+
+FIVE_TO_FIVE_IST = datetime(2026, 12, 15, 23, 20, tzinfo=ZoneInfo("UTC"))  # 04:50 on the 16th
+
+
+class GapBusinessDayMixin:
+    """A closing count saved after midnight belongs to the business day before, so only that day needs
+    sales: the new calendar date having none yet must not make the gap "sales missing"."""
+
+    def setUp(self):
+        super().setUp()
+        self.dish = SellItem.objects.create(
+            business=self.business,
+            name="Naan",
+            selling_price=Decimal("30"),
+            recipe_status=RecipeStatus.CONFIRMED,
+            created_by=self.owner,
+        )
+        SellItemIngredient.objects.create(
+            sell_item=self.dish, stock_item=self.flour, quantity=Decimal("50")
+        )
+
+    def ago(self, day, hour, minute=0):
+        """Hours back from the frozen now to this IST wall-clock time on a day of December 2026."""
+        moment = datetime(2026, 12, day, hour, minute, tzinfo=ZoneInfo("Asia/Kolkata"))
+        return (self.NOW - moment).total_seconds() / 3600
+
+    def bill(self, qty, day, hour, minute=0):
+        moment_ago = self.ago(day, hour, minute)
+        sale = Sale.objects.create(
+            business=self.business,
+            sell_item=self.dish,
+            business_date=timezone.localdate(timezone.now() - timedelta(hours=moment_ago)),
+            quantity=Decimal(qty),
+            amount=Decimal("30"),
+            recorded_by=self.owner,
+            source="invoice",
+        )
+        Sale.objects.filter(id=sale.id).update(
+            created_at=timezone.now() - timedelta(hours=moment_ago)
+        )
+
+    def flour_row(self, closing):
+        return {r["stock_item_name"]: r for r in lines_with_gap(self.business, closing)}["Flour"]
+
+    def counts(self):
+        self.count(CountType.OPENING, self.ago(15, 10), {self.flour: "1000"}, today=True)
+        return self.count(CountType.CLOSING, 0, {self.flour: "900"}, today=True)
+
+    def test_the_closing_on_business_day_15th_is_comparable_with_sales_on_the_15th(self):
+        self.assertEqual(business_date_for(self.business).isoformat(), "2026-12-15")
+        closing = self.counts()
+        self.bill("2", 15, 20)
+        row = self.flour_row(closing)
+        self.assertEqual(row["gap_reason"], None, row["gap_reason"])
+        self.assertEqual(row["gap_status"], "ok")
+        self.assertEqual(row["expected_used"], Decimal("100"))
+
+    def test_a_bill_rung_up_after_midnight_counts_for_the_day_before(self):
+        closing = self.counts()
+        self.bill("2", 16, 0, 10)  # 00:10 on the 16th: business day the 15th
+        row = self.flour_row(closing)
+        self.assertEqual(row["gap_status"], "ok", row["gap_reason"])
+
+    def test_a_day_with_no_sales_still_says_sales_missing(self):
+        closing = self.counts()
+        row = self.flour_row(closing)
+        self.assertEqual(row["gap_status"], "not_comparable")
+        self.assertEqual(row["gap_reason"]["code"], "sales_missing")
+        self.assertEqual(row["gap_reason"]["dates"], ["2026-12-15"])  # the 15th, not the 16th
+
+    def test_the_batched_gap_agrees(self):
+        closing = self.counts()
+        self.bill("2", 15, 20)
+        fast = lines_with_gap(self.business, closing)
+        slow = lines_with_gap(self.business, closing, batched=False)
+        self.assertEqual(fast, slow)
+
+
+class GapAtHalfPastMidnightTests(GapBusinessDayMixin, CountChainTestBase):
+    NOW = JUST_AFTER_MIDNIGHT_IST
+    PINNED = True
+
+
+class GapAtTenToFiveTests(GapBusinessDayMixin, CountChainTestBase):
+    NOW = FIVE_TO_FIVE_IST
+    PINNED = True

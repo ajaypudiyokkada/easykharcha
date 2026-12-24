@@ -1,10 +1,13 @@
 """The batched stock figures give exactly what the old per-item functions give, in a fixed number of
 queries. Run with: python manage.py test stock.test_on_hand_batch"""
 
+import tempfile
 from datetime import timedelta
 from decimal import Decimal
+from unittest import mock
 
 from django.core.cache import cache
+from django.core.cache.backends.filebased import FileBasedCache
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -113,3 +116,48 @@ class BatchCacheTests(TestCase):
         cache.clear()
         figs = on_hand_batch.figures(self.business, [gone])
         self.assertIn(gone.id, figs)
+
+
+class SharedFileCacheTests(TestCase):
+    """Backend and worker run in separate containers. In production both mount the same cache
+    directory (the ek_cache volume), so a stock change made by the worker, such as an AI menu setup
+    or a count import, bumps a version the web side sees at once. Two cache handles on one
+    directory stand in for the two processes."""
+
+    def setUp(self):
+        seed(self, items=6, days=5)
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.web = FileBasedCache(self._dir.name, {})
+        self.worker = FileBasedCache(self._dir.name, {})
+
+    def test_a_stock_change_made_by_the_worker_shows_on_the_web_side_at_once(self):
+        with mock.patch.object(on_hand_batch, "cache", self.web):
+            before = on_hand_batch.figures(self.business)
+            self.assertEqual(len(before), 6)
+        # The worker finishes an EK setup: new stock items are saved, and the signal bumps the
+        # version in the shared directory.
+        with mock.patch.object(on_hand_batch, "cache", self.worker):
+            StockItem.objects.create(
+                business=self.business,
+                name="Hazelnut syrup",
+                unit="piece",
+                unit_family="count",
+                created_by=self.owner,
+            )
+        with mock.patch.object(on_hand_batch, "cache", self.web):
+            after = on_hand_batch.figures(self.business)
+        self.assertEqual(len(after), 7)
+
+    def test_separate_cache_directories_would_not_see_each_other(self):
+        """The reason the volume exists: with a private cache the web side keeps its old numbers."""
+        private = FileBasedCache(tempfile.mkdtemp(dir=self._dir.name), {})
+        with mock.patch.object(on_hand_batch, "cache", self.web):
+            on_hand_batch.figures(self.business)
+        with mock.patch.object(on_hand_batch, "cache", private):
+            on_hand_batch.bump_stock_version(self.business.id)
+        with mock.patch.object(on_hand_batch, "cache", self.web):
+            self.assertEqual(
+                on_hand_batch.stock_version(self.business.id),
+                "0",
+            )

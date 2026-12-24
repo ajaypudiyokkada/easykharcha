@@ -40,6 +40,8 @@ services:
       - media_files:/app/media
       - private_media_files:/app/private_media
       - ai_tmp_files:/app/ai_tmp
+      # Stock-figure cache shared with the worker, so a stock change made there shows here at once.
+      - ek_cache:/var/cache/easykharcha
     healthcheck:
       test:
         [
@@ -81,6 +83,8 @@ services:
       # Same private image volume as backend: the daily purge (run from this worker's loop) deletes
       # expired payment proofs / bill photos from it. Never mounted into caddy.
       - private_media_files:/app/private_media
+      # Same cache volume as backend: the worker bumps the stock version here (AI setup, count import).
+      - ek_cache:/var/cache/easykharcha
     logging: *default-logging
 
   web-app:
@@ -144,5 +148,6 @@ volumes:
   media_files:
   private_media_files:
   ai_tmp_files:
+  ek_cache:
   caddy_data:
   caddy_config:

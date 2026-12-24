@@ -1291,3 +1291,5 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
   owner confirms; counts as 1 AI use), finished foods never auto-marked as staples, sizes screen has a sticky Save all.
 - Counts made easy: daily vs weekly item lists (weekly day lists all), count by shelf with "Next: <shelf>", moved items first and "Same as before" folded, blind spot checks
   (Home card, Reports list), Settings > Counting. Recipe grid columns are now the top-3-by-cost items only (max 12). Spot counts never feed the next opening/closing.
+- Gap after midnight + shared cache: the closing-count gap's "sales missing" check now walks business days (a 00:30 count belongs to the day before; bills use the business day of their time). Backend and worker share the stock cache through the `ek_cache` volume at /var/cache/easykharcha.
+  AP step after deploy: set `CACHE_LOCATION=/var/cache/easykharcha` in deploy/.env.production. Tests run at six fake clock times.
