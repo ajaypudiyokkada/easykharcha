@@ -72,6 +72,11 @@ for i, (name, group, price) in enumerate(
             business=business, name=name, selling_price=Decimal(price), group=group, created_by=owner
         )
     )
+# Three sizes of one dish: offered on the Sizes screen as a group to link.
+for name, price in [("Hot Wings 4 Wings", "160"), ("Hot Wings 6 Wings", "230"), ("Hot Wings 12 Wings", "440")]:
+    SellItem.objects.create(
+        business=business, name=name, selling_price=Decimal(price), group="Starters", created_by=owner
+    )
 # Turned-off dishes, never sold: What you sell shows Delete on each and "Delete all unused" on top.
 for name, price in [("Buffalo Wings 6 Wings", "320"), ("Old special thali", "250"), ("Retired roll", "90")]:
     SellItem.objects.create(

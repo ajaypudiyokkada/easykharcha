@@ -24,6 +24,8 @@ export type StockItem = {
   usual_price_per_major_unit: string | null;
   supplier: string;
   shared: boolean;
+  /** Salt, spices, oil, sauces, water: left out of recipes and dish cost (tracked from purchases). */
+  is_consumable: boolean;
   goes_off: boolean;
   shelf_life_days: number | null;
   /** Free text, "" means Ungrouped — canonicalised case-insensitively against this business's

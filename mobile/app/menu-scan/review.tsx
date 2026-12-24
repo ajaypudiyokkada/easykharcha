@@ -352,7 +352,7 @@ export default function MenuScanReview() {
   /** The same next step the done screen offers: back to Settings, or on to the setup wizard. */
   async function continueWithoutRecipes() {
     if (returnTo === 'settings') {
-      router.replace('/settings/sell');
+      router.replace('/recipes/best-sellers?returnTo=settings');
       return;
     }
     try {
@@ -363,7 +363,8 @@ export default function MenuScanReview() {
     } catch {
       // setup/2 works out what it needs from the business itself.
     }
-    router.replace('/setup/2');
+    // The best sellers come first; "Do this later" there carries on to the next onboarding step.
+    router.replace('/recipes/best-sellers?returnTo=onboarding');
   }
 
   async function handleSave() {

@@ -191,6 +191,10 @@ async function main() {
     ...(tabId ? [['tabs', '/tabs'], ['tab', `/tabs/${tabId}`]] : []),
     ['what-you-buy', '/settings/stock'],
     ['what-you-sell', '/settings/sell'],
+    // Recipes made easy: best sellers (R2), one dish per card (R3), sizes from one dish (R4).
+    ['recipes-best-sellers', '/recipes/best-sellers?returnTo=settings'],
+    ['recipes-card', '/recipes/card?ids=1,2,3&returnTo=settings'],
+    ['recipes-sizes', '/recipes/sizes'],
     ...(reviewScan ? [['menu-review', `/menu-scan/review?businessId=${bid}&scanId=${reviewScan}&returnTo=settings`]] : []),
     ...(ekScan ? [['ek-progress', `/menu-scan/ek?businessId=${bid}&scanId=${ekScan}&returnTo=settings`]] : []),
     ['settings', '/settings'],
@@ -243,6 +247,7 @@ async function main() {
       { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
       { name: 'purchase-sheet', path: '/stock', clicks: ['Record purchase'] },
       { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
+      { name: 'recipes-card-pick', path: '/recipes/card?ids=1,2,3&returnTo=settings', clicks: ['+ Something else'] },
       // "Suggest recipes with AI" later, from What you sell: the picker of dishes that need a recipe.
       { name: 'suggest-recipes-sheet', path: '/settings/sell', clicks: ['Suggest recipes with AI'] },
       // Bought-in items: the Edit item switch, the "Remove its recipe?" ask, and Select mode.

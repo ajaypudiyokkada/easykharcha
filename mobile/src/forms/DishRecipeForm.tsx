@@ -19,6 +19,8 @@ import { MIN_TOUCH_TARGET } from '../ui/constants';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { scrollToFirstError } from '../ui/scrollToError';
 import { displayQuantity, parseDecimalInput, unitFamily } from '../units';
+import { formatRupees } from '../format';
+import { plateCost } from './plateCost';
 import { groupItems } from './groupItems';
 import { FoodMark } from '../orders/FoodMark';
 import type { FoodType } from '../api/stock';
@@ -29,6 +31,7 @@ import { LOOSE_PACK } from './packs';
 import { UnitPicker } from './UnitPicker';
 
 const sd = strings.dishForm;
+const sMain = strings.mainItems;
 const ai = strings.addItem;
 const s3 = strings.setup.step3;
 const bs = strings.settings.bases;
@@ -314,8 +317,20 @@ export function DishRecipeForm({
     return map;
   }, [stockItems]);
 
+  // R1: the editor shows main items only. Salt, spices, oil and the like from older recipes are kept,
+  // collapsed under "Other items from before".
+  const [showOther, setShowOther] = useState(false);
+  const isConsumableRow = (row: DishIngredientDraft) =>
+    row.stockItemId !== null && !!stockItemsById.get(row.stockItemId)?.is_consumable;
+  const mainRows = value.ingredients.filter((row) => !isConsumableRow(row));
+  const otherRows = value.ingredients.filter(isConsumableRow);
+  const cost = plateCost(mainRows, stockItemsById, value.sellingPrice);
+  const hasAmounts = mainRows.some((row) => row.amount.trim() !== '');
+
   const pickedIds = new Set(value.ingredients.map((row) => row.stockItemId));
-  const pickable = (stockItems ?? []).filter((item) => !pickedIds.has(item.id));
+  const pickable = (stockItems ?? []).filter(
+    (item) => !pickedIds.has(item.id) && !item.is_consumable,
+  );
   const filtered = useMemo(() => {
     const key = search.trim().toLowerCase();
     return key ? pickable.filter((item) => item.name.toLowerCase().includes(key)) : pickable;
@@ -457,6 +472,52 @@ export function DishRecipeForm({
     }
   }
 
+  function renderRow(row: DishIngredientDraft) {
+    const stockItem = row.stockItemId !== null ? stockItemsById.get(row.stockItemId) : null;
+    const rowError = errors?.rows?.[row.key];
+    return (
+      <View key={row.key} nativeID={`ing-${row.key}`} style={styles.ingredientRow}>
+        <View style={styles.ingredientHead}>
+          <Body style={styles.ingredientName}>{stockItem?.name ?? '—'}</Body>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${sd.removeIngredient} ${stockItem?.name ?? ''}`}
+            onPress={() => removeRow(row.key)}
+            style={styles.removeButton}
+          >
+            <Icon name="delete" size={18} colour={colours.danger} />
+          </Pressable>
+        </View>
+        {rowError?.stockItem ? <Small style={styles.errorText}>{rowError.stockItem}</Small> : null}
+
+        {stockItem ? (
+          <QuantityInput
+            label={sd.amountLabel}
+            quantity={row.amount}
+            onQuantityChange={(amount) => updateRow(row.key, { amount })}
+            entryUnit={row.entryUnit}
+            onEntryUnitChange={(unit) => updateRow(row.key, { entryUnit: unit })}
+            stockItem={stockItem}
+            error={rowError?.amount}
+            missingPackSizeHint={sd.missingPackSizeHint}
+            showUnitInLabel
+            showConversion
+            approximateConversion
+          />
+        ) : (
+          <TextField
+            label={sd.amountLabel}
+            value={row.amount}
+            onChangeText={(amount) => updateRow(row.key, { amount })}
+            placeholder={sd.amountPlaceholder}
+            keyboardType="decimal-pad"
+            error={rowError?.amount}
+          />
+        )}
+      </View>
+    );
+  }
+
   return (
     <View style={styles.field}>
       {stepLabel ? (
@@ -564,61 +625,54 @@ export function DishRecipeForm({
 
           <View style={styles.field}>
             <Small style={styles.sectionLabel}>{cfg.usesLabel}</Small>
-            <Small style={styles.introText}>{cfg.usesHelp}</Small>
-            <Small style={styles.introText}>{ai.recipeOptionalHint}</Small>
+            <Small style={styles.introText}>{sMain.help}</Small>
+            <Banner kind="info">{sMain.infoCard}</Banner>
 
             {stockItems !== null && stockItems.length === 0 ? (
               <Small style={styles.introText}>{sd.noStockItemsYet}</Small>
             ) : null}
 
-            {value.ingredients.map((row) => {
-              const stockItem =
-                row.stockItemId !== null ? stockItemsById.get(row.stockItemId) : null;
-              const rowError = errors?.rows?.[row.key];
-              return (
-                <View key={row.key} nativeID={`ing-${row.key}`} style={styles.ingredientRow}>
-                  <View style={styles.ingredientHead}>
-                    <Body style={styles.ingredientName}>{stockItem?.name ?? '—'}</Body>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${sd.removeIngredient} ${stockItem?.name ?? ''}`}
-                      onPress={() => removeRow(row.key)}
-                      style={styles.removeButton}
-                    >
-                      <Icon name="delete" size={18} colour={colours.danger} />
-                    </Pressable>
-                  </View>
-                  {rowError?.stockItem ? (
-                    <Small style={styles.errorText}>{rowError.stockItem}</Small>
-                  ) : null}
+            {mainRows.map(renderRow)}
 
-                  {stockItem ? (
-                    <QuantityInput
-                      label={sd.amountLabel}
-                      quantity={row.amount}
-                      onQuantityChange={(amount) => updateRow(row.key, { amount })}
-                      entryUnit={row.entryUnit}
-                      onEntryUnitChange={(unit) => updateRow(row.key, { entryUnit: unit })}
-                      stockItem={stockItem}
-                      error={rowError?.amount}
-                      missingPackSizeHint={sd.missingPackSizeHint}
-                      showUnitInLabel
-                      showConversion
-                      approximateConversion
-                    />
-                  ) : (
-                    <TextField
-                      label={sd.amountLabel}
-                      value={row.amount}
-                      onChangeText={(amount) => updateRow(row.key, { amount })}
-                      placeholder={sd.amountPlaceholder}
-                      keyboardType="decimal-pad"
-                      error={rowError?.amount}
-                    />
-                  )}
+            {mainRows.length > 0 && hasAmounts ? (
+              <View style={styles.costBox}>
+                <Small style={styles.sectionLabel}>{sMain.costTitle}</Small>
+                {cost.missing.length > 0 ? (
+                  <Small style={styles.introText}>
+                    {sMain.priceNotKnown(cost.missing.join(', '))}
+                  </Small>
+                ) : (
+                  <Body style={styles.ingredientName}>
+                    {sMain.costPerPlate(formatRupees(cost.total), cost.percent)}
+                  </Body>
+                )}
+              </View>
+            ) : null}
+
+            {otherRows.length > 0 ? (
+              <View style={styles.otherBox}>
+                <View style={styles.ingredientHead}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: showOther }}
+                    onPress={() => setShowOther((open) => !open)}
+                    style={styles.otherToggle}
+                  >
+                    <Small style={styles.sectionLabel}>
+                      {sMain.otherFromBefore(otherRows.length)}
+                    </Small>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setRows(mainRows)}
+                    style={styles.removeButton}
+                  >
+                    <Small style={styles.removeAllText}>{sMain.removeAll}</Small>
+                  </Pressable>
                 </View>
-              );
-            })}
+                {showOther ? otherRows.map(renderRow) : null}
+              </View>
+            ) : null}
 
             {errors?.ingredients ? (
               <Small style={styles.errorText}>{errors.ingredients}</Small>
@@ -892,6 +946,21 @@ export function DishRecipeForm({
 }
 
 const styles = StyleSheet.create({
+  costBox: {
+    gap: spacing.xs,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    backgroundColor: colours.mint,
+  },
+  otherBox: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+  },
+  otherToggle: { flex: 1, minHeight: 44, justifyContent: 'center' },
+  removeAllText: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
   field: {
     gap: spacing.sm,
     minWidth: 0,

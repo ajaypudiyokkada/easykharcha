@@ -89,6 +89,7 @@ export default function StockItemsSettings() {
       usual_price_per_major_unit: draft.usualPrice.trim() || null,
       supplier: draft.supplier.trim(),
       shared: draft.shared,
+      is_consumable: false,
       goes_off: draft.goesOff,
       shelf_life_days:
         draft.goesOff && draft.shelfLifeDays.trim() ? Number(draft.shelfLifeDays) : null,

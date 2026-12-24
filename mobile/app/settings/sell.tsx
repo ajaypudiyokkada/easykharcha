@@ -278,6 +278,14 @@ export default function SellItemsSettings() {
 
         {can(permissions, 'sellitems.manage') && needRecipe.length > 0 ? (
           <Button
+            label={strings.recipes.setUpRecipes}
+            variant="primary"
+            onPress={() => router.push('/recipes/best-sellers?returnTo=settings')}
+          />
+        ) : null}
+
+        {can(permissions, 'sellitems.manage') && needRecipe.length > 0 ? (
+          <Button
             label={ss.suggestRecipes(needRecipe.length)}
             variant="secondary"
             onPress={openSuggest}

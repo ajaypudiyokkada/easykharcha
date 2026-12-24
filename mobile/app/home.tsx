@@ -7,6 +7,7 @@ import type { PurchaseListResponse } from '../src/api/purchases';
 import type { TodayStatus } from '../src/api/counts';
 import type { SaleDay } from '../src/api/sales';
 import type { ReportsSummary, SalesVsCost } from '../src/api/reports';
+import type { BestSellers } from '../src/api/recipes';
 import type { LowStockListResponse, SellItem } from '../src/api/stock';
 import type { WastageListResponse } from '../src/api/wastage';
 import { useAuth } from '../src/auth/AuthContext';
@@ -334,6 +335,7 @@ function OwnerHome() {
   );
   const [salesDay, setSalesDay] = useState<SaleDay | null>(null);
   const [needsIngredientsCount, setNeedsIngredientsCount] = useState(0);
+  const [bestSellers, setBestSellers] = useState<BestSellers | null>(null);
   const [checkRecipesCount, setCheckRecipesCount] = useState(0);
   // The Today status could not be loaded: the Stock card still shows, with a way in and a retry.
   const [todayFailed, setTodayFailed] = useState(false);
@@ -386,6 +388,10 @@ function OwnerHome() {
           setNeedsIngredientsCount(live.filter((item) => item.recipe_status === 'none').length);
           setCheckRecipesCount(live.filter((item) => item.recipe_status === 'unconfirmed').length);
         })
+        .catch(() => {});
+      // Until the top ten dishes have recipes, the nudge points only at those ten.
+      authedFetch<BestSellers>(`/businesses/${business.id}/recipes/best-sellers/`)
+        .then(setBestSellers)
         .catch(() => {});
     }
     if (canSeeAlerts && alertsOnPlan) {
@@ -445,8 +451,17 @@ function OwnerHome() {
   const checklistDismissed = Boolean(business.checklist_dismissed_at);
   const setupOpen = isOwner && skippedSteps.length > 0 && !checklistDismissed;
   const firstCountLeft = isOwner && today?.is_first_count === true;
-  const recipesLeft = isOwner && needsIngredientsCount + checkRecipesCount > 0;
-  const recipesFilter = needsIngredientsCount > 0 ? 'needs_ingredients' : 'check_recipes';
+  const topPending = bestSellers !== null && bestSellers.total > 0 && !bestSellers.all_top_done;
+  const needsCount = topPending
+    ? bestSellers.total - bestSellers.done
+    : bestSellers
+      ? bestSellers.needs_recipe_total
+      : needsIngredientsCount;
+  const recipesLeft = isOwner && needsCount + checkRecipesCount > 0;
+  const recipesFilter = needsCount > 0 ? 'needs_ingredients' : 'check_recipes';
+  const recipesRoute = topPending
+    ? '/recipes/best-sellers?returnTo=settings'
+    : `/settings/sell?filter=${recipesFilter}`;
   const setupLeft = (firstCountLeft ? 1 : 0) + (recipesLeft ? 1 : 0);
 
   async function handleDismissChecklist() {
@@ -599,19 +614,19 @@ function OwnerHome() {
         <Pressable
           accessibilityRole="button"
           style={styles.setupCard}
-          onPress={() => router.push(`/settings/sell?filter=${recipesFilter}`)}
+          onPress={() => router.push(recipesRoute)}
         >
           <View style={styles.setupIcon}>
             <Icon name="info" size={20} colour={colours.card} />
           </View>
           <View style={styles.entryMain}>
             <Body style={styles.attentionTitle}>
-              {needsIngredientsCount > 0
-                ? s.needsIngredientsTitle(needsIngredientsCount)
+              {needsCount > 0
+                ? s.needsIngredientsTitle(needsCount)
                 : s.checkRecipesTitle(checkRecipesCount)}
             </Body>
             <Small style={styles.entryMeta}>
-              {needsIngredientsCount > 0 ? s.needsIngredientsBody : s.checkRecipesBody}
+              {needsCount > 0 ? s.needsIngredientsBody : s.checkRecipesBody}
             </Small>
           </View>
           <Icon name="chevronRight" size={20} colour={colours.muted} />
