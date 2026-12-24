@@ -8,13 +8,14 @@ a gap in the last closing, and what has gone longest without a physical count; f
 first; never the same items two checks in a row."""
 
 import random
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
-from django.db.models import OuterRef, Subquery
+from django.db.models import OuterRef, Q, Subquery
 from django.utils import timezone
 
-from sales.models import Sale
+from sales.models import Sale, SaleSource
 from stock.count_lists import item_values
 from stock.models import CountFrequency
 
@@ -147,8 +148,14 @@ def current_check(business, now=None) -> SpotCheck | None:
     number = len(todays) + 1
     if number > settings.spot_checks_per_day:
         return None
+    # The first sale of THIS business day. A bill rung up before the day began (2 am on a day that
+    # starts at 5 am) belongs to the day before. A manual entry is dated by the date typed on it.
+    day_start = datetime.combine(
+        business_date, time(hour=settings.day_starts_hour), tzinfo=ZoneInfo(business.timezone)
+    )
     anchor = (
         Sale.objects.filter(business=business, business_date__gte=business_date, is_deleted=False)
+        .filter(Q(source=SaleSource.MANUAL) | Q(created_at__gte=day_start))
         .order_by("created_at")
         .values_list("created_at", flat=True)
         .first()
