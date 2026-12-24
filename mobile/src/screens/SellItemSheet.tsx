@@ -19,7 +19,7 @@ import { guessUnit } from '../forms/unitGuess';
 import { validateBoughtDraft, validateDishDraft } from '../forms/validateDish';
 import { strings } from '../strings';
 import { spacing } from '../theme/tokens';
-import { Body, Sheet, Small } from '../ui';
+import { Body, ConfirmDialog, Sheet, Small } from '../ui';
 import { scrollToFirstError } from '../ui/scrollToError';
 import { colours, fonts, radii } from '../theme/tokens';
 
@@ -74,6 +74,8 @@ export function SellItemSheet({
   const [saving, setSaving] = useState(false);
   // Creating starts with "How do you sell it?"; editing keeps the item's own kind.
   const [kind, setKind] = useState<'made' | 'bought' | null>(null);
+  // "Remove its recipe?" — asked when a dish that has a recipe is switched to sold as bought.
+  const [confirmRemove, setConfirmRemove] = useState(false);
   // The unit is guessed from the name until the owner picks one themselves.
   const unitTouched = useRef(false);
 
@@ -84,17 +86,24 @@ export function SellItemSheet({
     return map;
   }, [stockItems]);
 
+  // An existing item's kind can be switched; `switching` is true once it differs from the saved one.
+  const savedKind = editingItem?.item_kind ?? 'made';
+  const switching = !!editingItem && kind !== null && kind !== savedKind;
+  const switchingToBought = switching && kind === 'bought';
+
   const typedName = draft.name.trim().toLowerCase();
-  const linkCandidate =
-    !editingItem && kind === 'bought' && typedName
+  const sameNameStock =
+    kind === 'bought' && typedName
       ? ((stockItems ?? []).find((item) => item.name.trim().toLowerCase() === typedName) ?? null)
       : null;
+  const linkCandidate = !editingItem ? sameNameStock : null;
 
   useEffect(() => {
     if (!visible) return;
     setShortCodeError(undefined);
     setDraft(editingItem ? dishToDraft(editingItem) : EMPTY_DISH_DRAFT);
     setKind(editingItem ? (editingItem.item_kind ?? 'made') : null);
+    setConfirmRemove(false);
     unitTouched.current = false;
     setErrors({});
     setFormError(null);
@@ -164,7 +173,7 @@ export function SellItemSheet({
     return created;
   }
 
-  async function handleSave() {
+  async function handleSave(removeConfirmed = false) {
     setFormError(null);
     setShortCodeError(undefined);
     // Only dishes on sale own a name: a turned-off one does not block it (the server agrees).
@@ -180,6 +189,12 @@ export function SellItemSheet({
       scrollToFirstError();
     }
     if (Object.keys(nextErrors).length > 0 || !business) return;
+    const hasRecipe =
+      !!editingItem && (editingItem.ingredients.length > 0 || editingItem.bases.length > 0);
+    if (switchingToBought && hasRecipe && !removeConfirmed) {
+      setConfirmRemove(true);
+      return;
+    }
     // An existing item with no recipe yet is left as it is when still saved without one.
     const leaveRecipe =
       !!editingItem &&
@@ -201,12 +216,15 @@ export function SellItemSheet({
             ingredients: ingredientsPayload(draft, stockItemsById),
             bases: basesPayload(draft),
           }),
-      ...(isBought && !editingItem
+      ...(editingItem && switching && !isBought ? { item_kind: 'made' } : {}),
+      ...(isBought && (!editingItem || switchingToBought)
         ? {
             item_kind: 'bought',
+            ...(switchingToBought ? { remove_recipe: true } : {}),
             bought:
-              draft.linkStockItemId !== null
-                ? { stock_item: draft.linkStockItemId }
+              (draft.linkStockItemId ??
+                (switchingToBought ? (sameNameStock?.id ?? null) : null)) !== null
+                ? { stock_item: draft.linkStockItemId ?? sameNameStock?.id }
                 : {
                     unit: draft.unit,
                     ...(draft.packSize.trim()
@@ -227,10 +245,17 @@ export function SellItemSheet({
     setSaving(true);
     try {
       if (editingItem) {
-        await authedFetch(`/businesses/${business.id}/sell-items/${editingItem.id}/`, {
-          method: 'PATCH',
-          body,
-        });
+        const saved = await authedFetch<SellItem>(
+          `/businesses/${business.id}/sell-items/${editingItem.id}/`,
+          { method: 'PATCH', body },
+        );
+        const stockId = saved.ingredients[0]?.stock_item;
+        if (switchingToBought && stockId && !stockItemsById.has(stockId)) {
+          // The stock item was created by the switch: hand it to the caller's lists too.
+          authedFetch<StockItem>(`/businesses/${business.id}/stock-items/${stockId}/`)
+            .then(onStockItemAdded)
+            .catch(() => {});
+        }
       } else {
         const created = await authedFetch<SellItem>(`/businesses/${business.id}/sell-items/`, {
           method: 'POST',
@@ -285,6 +310,44 @@ export function SellItemSheet({
             ))}
           </View>
         ) : null}
+        {kind !== null && editingItem ? (
+          <View style={styles.switchWrap}>
+            <Small style={styles.switchTitle}>{ai.switchKind.title}</Small>
+            <View style={styles.switchRow} accessibilityRole="radiogroup">
+              {(
+                [
+                  ['made', ai.switchKind.made],
+                  ['bought', ai.switchKind.bought],
+                ] as const
+              ).map(([key, label]) => {
+                const selected = kind === key;
+                return (
+                  <Pressable
+                    key={key}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={label}
+                    onPress={() => {
+                      setKind(key);
+                      setDraft((current) => ({ ...current, itemKind: key }));
+                    }}
+                    style={[styles.switchOption, selected && styles.switchOptionOn]}
+                  >
+                    <Small style={[styles.switchLabel, selected && styles.switchLabelOn]}>
+                      {label}
+                    </Small>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {switchingToBought && sameNameStock ? (
+              <Small style={styles.switchHint}>{ai.switchKind.reuses(sameNameStock.name)}</Small>
+            ) : null}
+            {switching && kind === 'made' ? (
+              <Small style={styles.switchHint}>{ai.switchKind.toMadeHint}</Small>
+            ) : null}
+          </View>
+        ) : null}
         {kind !== null && !editingItem ? (
           <Pressable accessibilityRole="button" onPress={() => setKind(null)}>
             <Small style={styles.changeKind}>
@@ -296,6 +359,7 @@ export function SellItemSheet({
           <DishRecipeForm
             mode={kind}
             linkCandidate={linkCandidate}
+            showBoughtStock={switchingToBought && !sameNameStock}
             value={draft}
             onChange={(patch) => {
               if ('shortCode' in patch) setShortCodeError(undefined);
@@ -318,11 +382,23 @@ export function SellItemSheet({
             existingGroups={existingGroups}
             showActive={Boolean(editingItem)}
             formError={formError}
-            onSave={handleSave}
+            onSave={() => handleSave()}
             saving={saving}
             saveLabel={sd.save}
           />
         ) : null}
+        <ConfirmDialog
+          visible={confirmRemove}
+          title={ai.switchKind.removeRecipeTitle}
+          body={ai.switchKind.removeRecipeBody(draft.name.trim() || editingItem?.name || '')}
+          confirmLabel={ai.switchKind.removeRecipeConfirm}
+          cancelLabel={ai.switchKind.removeRecipeKeep}
+          onConfirm={() => {
+            setConfirmRemove(false);
+            void handleSave(true);
+          }}
+          onCancel={() => setConfirmRemove(false)}
+        />
       </View>
     </Sheet>
   );
@@ -349,4 +425,22 @@ const styles = StyleSheet.create({
   choiceCardTitle: { fontFamily: fonts.bodyExtraBold },
   choiceCardHint: { color: colours.muted },
   changeKind: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
+  switchWrap: { gap: spacing.xs },
+  switchTitle: { fontFamily: fonts.bodyExtraBold },
+  switchRow: { flexDirection: 'row', gap: spacing.sm },
+  switchOption: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.lg,
+    backgroundColor: colours.card,
+  },
+  switchOptionOn: { borderColor: colours.primary, backgroundColor: colours.mint },
+  switchLabel: { fontFamily: fonts.bodyBold, textAlign: 'center' },
+  switchLabelOn: { fontFamily: fonts.bodyExtraBold },
+  switchHint: { color: colours.muted },
 });

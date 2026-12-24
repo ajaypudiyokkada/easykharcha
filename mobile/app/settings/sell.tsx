@@ -19,6 +19,7 @@ import {
   AppShell,
   Body,
   Button,
+  Checkbox,
   ConfirmDialog,
   EmptyState,
   GroupedList,
@@ -65,6 +66,11 @@ export default function SellItemsSettings() {
   const [editingItem, setEditingItem] = useState<SellItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [openedEditFromParam, setOpenedEditFromParam] = useState(false);
+  // Select mode: tick several items, then switch them all to "sold as bought".
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [confirmingBought, setConfirmingBought] = useState(false);
+  const [markBusy, setMarkBusy] = useState(false);
 
   const load = useCallback(() => {
     if (!business) return;
@@ -134,6 +140,57 @@ export default function SellItemsSettings() {
   const inactiveItems = filtered.filter((item) => !item.active);
   const unusedInactive = inactiveItems.filter((item) => item.can_delete === true);
 
+  // Only items still made here can be switched; already-bought ones have nothing to tick.
+  const pickable = activeItems
+    .flatMap((group) => group.items)
+    .filter((i) => i.item_kind !== 'bought');
+  const selectedItems = all.filter((item) => selected.has(item.id));
+  const selectedWithRecipe = selectedItems.filter(
+    (item) => item.ingredients.length > 0 || item.bases.length > 0,
+  ).length;
+
+  const recipeChips: [typeof recipeFilter, string][] = [
+    [null, ss.allFilter],
+    ['none', ss.needsIngredientsFilter],
+  ];
+  if (recipeFilter === 'unconfirmed') recipeChips.push(['unconfirmed', ss.checkRecipesFilter]);
+
+  function toggleSelected(id: number) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function stopSelecting() {
+    setSelecting(false);
+    setSelected(new Set());
+  }
+
+  async function confirmMarkBought() {
+    if (!business || selected.size === 0) return;
+    setMarkBusy(true);
+    try {
+      const result = await authedFetch<{
+        marked: SellItem[];
+        skipped: { id: number; name: string; reason: string }[];
+      }>(`/businesses/${business.id}/sell-items/mark-bought/`, {
+        method: 'POST',
+        body: { ids: [...selected], remove_recipe: selectedWithRecipe > 0 },
+      });
+      setToast(ss.markedToast(result.marked.length, result.skipped));
+      stopSelecting();
+    } catch {
+      setToast(ss.markBoughtFailed);
+    } finally {
+      setMarkBusy(false);
+      setConfirmingBought(false);
+      load();
+    }
+  }
+
   async function confirmDeletion() {
     if (!business || !deleting) return;
     setDeleteBusy(true);
@@ -198,17 +255,48 @@ export default function SellItemsSettings() {
           placeholder={ss.searchPlaceholder}
         />
 
-        {recipeFilter ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setRecipeFilter(null)}
-            style={styles.filterChip}
-          >
-            <Small style={styles.filterChipText}>
-              {recipeFilter === 'none' ? ss.needsIngredientsFilter : ss.checkRecipesFilter}
-            </Small>
-            <Small style={styles.filterChipClear}>{ss.clearFilter}</Small>
-          </Pressable>
+        <View style={styles.chipRow}>
+          {recipeChips.map(([key, text]) => {
+            const on = recipeFilter === key;
+            return (
+              <Pressable
+                key={String(key)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                onPress={() => setRecipeFilter(key)}
+                style={[styles.filterChip, on && styles.filterChipOn]}
+              >
+                <Small style={[styles.filterChipText, on && styles.filterChipTextOn]}>{text}</Small>
+              </Pressable>
+            );
+          })}
+          {can(permissions, 'sellitems.manage') && pickable.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => (selecting ? stopSelecting() : setSelecting(true))}
+              style={[styles.filterChip, styles.selectChip]}
+            >
+              <Small style={styles.filterChipText}>{selecting ? ss.selectDone : ss.select}</Small>
+            </Pressable>
+          ) : null}
+        </View>
+        {selecting ? (
+          <View style={styles.selectBar}>
+            <Small style={styles.selectCount}>{ss.selectedCount(selected.size)}</Small>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setSelected(new Set(pickable.map((item) => item.id)))}
+            >
+              <Small style={styles.filterChipClear}>{ss.selectAllShown(pickable.length)}</Small>
+            </Pressable>
+            <Button
+              label={ss.markBought}
+              variant="primary"
+              compact
+              disabled={selected.size === 0}
+              onPress={() => setConfirmingBought(true)}
+            />
+          </View>
         ) : null}
 
         {failed ? (
@@ -235,6 +323,9 @@ export default function SellItemsSettings() {
                   renderItem={(item) => (
                     <SellRow
                       item={item}
+                      selecting={selecting}
+                      checked={selected.has(item.id)}
+                      onToggle={() => toggleSelected(item.id)}
                       onPress={() => {
                         setEditingItem(item);
                         setSheetVisible(true);
@@ -315,6 +406,17 @@ export default function SellItemsSettings() {
         onConfirm={() => void confirmDeletion()}
         onCancel={() => setDeleting(null)}
       />
+      <ConfirmDialog
+        visible={confirmingBought}
+        title={ss.markBoughtTitle(selected.size)}
+        body={ss.markBoughtBody(selectedWithRecipe)}
+        confirmLabel={ss.markBoughtConfirm}
+        cancelLabel={ss.markBoughtKeep}
+        confirmLoading={markBusy}
+        confirmColour={selectedWithRecipe > 0 ? undefined : colours.primary}
+        onConfirm={() => void confirmMarkBought()}
+        onCancel={() => setConfirmingBought(false)}
+      />
       <Toast message={toast} onHide={() => setToast(null)} />
     </AppShell>
   );
@@ -324,11 +426,32 @@ function SellRow({
   item,
   onPress,
   onDelete,
+  selecting,
+  checked,
+  onToggle,
 }: {
   item: SellItem;
   onPress: () => void;
   onDelete?: () => void;
+  selecting?: boolean;
+  checked?: boolean;
+  onToggle?: () => void;
 }) {
+  // Select mode: an item still made here shows a tick box (its price as the small line).
+  if (selecting && item.item_kind !== 'bought' && onToggle) {
+    return (
+      <View style={[styles.row, styles.rowLine]}>
+        <View style={styles.tickCell}>
+          <Checkbox
+            checked={!!checked}
+            onChange={onToggle}
+            title={item.name}
+            helpText={formatRupees(item.selling_price)}
+          />
+        </View>
+      </View>
+    );
+  }
   return (
     <View style={[styles.row, styles.rowLine]}>
       <Pressable
@@ -340,7 +463,10 @@ function SellRow({
         <View style={styles.rowMain}>
           <View style={styles.rowTitleLine}>
             <Body style={styles.rowName}>{item.name}</Body>
-            {item.recipe_status === 'none' ? <Badge label={ss.needsIngredientsBadge} /> : null}
+            {item.item_kind === 'bought' ? <Badge label={ss.boughtBadge} /> : null}
+            {item.item_kind !== 'bought' && item.recipe_status === 'none' ? (
+              <Badge label={ss.needsIngredientsBadge} />
+            ) : null}
             {item.recipe_status === 'unconfirmed' ? (
               <Badge label={ss.estimateConfirmBadge} warning />
             ) : null}
@@ -388,17 +514,49 @@ const styles = StyleSheet.create({
   list: {
     gap: spacing.sm,
   },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
   filterChip: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     borderWidth: 2,
-    borderColor: colours.primary,
+    borderColor: colours.mint,
+    backgroundColor: colours.card,
     borderRadius: radii.pill,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+  },
+  filterChipOn: {
+    borderColor: colours.primary,
+    backgroundColor: colours.mint,
+  },
+  selectChip: {
+    marginLeft: 'auto',
+    borderColor: colours.primary,
   },
   filterChipText: {
+    fontFamily: fonts.bodyBold,
+  },
+  filterChipTextOn: {
+    fontFamily: fonts.bodyExtraBold,
+  },
+  selectBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.md,
+    padding: spacing.md,
+    borderWidth: 2,
+    borderColor: colours.primary,
+    borderRadius: radii.md,
+    backgroundColor: colours.card,
+  },
+  selectCount: {
     fontFamily: fonts.bodyExtraBold,
   },
   filterChipClear: {
@@ -413,6 +571,10 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
+  },
+  tickCell: {
+    flex: 1,
+    minWidth: 0,
   },
   rowInactive: {
     opacity: 0.6,

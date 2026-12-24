@@ -46,6 +46,8 @@ type DishRow = {
   confidence: number;
   note: string;
   variants: string[];
+  /** "Bought": a ready-made item resold as it is (no recipe). Suggested by the scan, owner decides. */
+  bought: boolean;
   error?: string;
 };
 
@@ -92,6 +94,7 @@ function sectionsFromScan(sections: ExtractedSection[]): {
         confidence: dish.confidence,
         note: dish.note,
         variants: dish.variants,
+        bought: dish.suggested_kind === 'bought',
       })),
   }));
   return { sections: rows.filter((section) => section.dishes.length > 0), skipped, existingNames };
@@ -176,6 +179,10 @@ export default function MenuScanReview() {
     return <Redirect href="/home" />;
   }
 
+  const boughtSuggested = sections.reduce(
+    (total, section) => total + section.dishes.filter((d) => d.bought && d.ticked).length,
+    0,
+  );
   const sector = sectorCopyFor(business.business_type);
   // Step O1: abandoning the review goes back to the fork now, the screen this flow was launched
   // from for onboarding (step 4 no longer offers scan/manual).
@@ -238,6 +245,7 @@ export default function MenuScanReview() {
       confidence: 1,
       note: '',
       variants: [],
+      bought: false,
     };
   }
 
@@ -309,6 +317,7 @@ export default function MenuScanReview() {
             confidence: dish.confidence,
             note: dish.note,
             variants: dish.variants,
+            bought: dish.suggested_kind === 'bought',
           };
           const target = byName.get(incoming.name);
           if (target) {
@@ -384,6 +393,7 @@ export default function MenuScanReview() {
         name: dish.name.trim(),
         selling_price: dish.price.trim(),
         group: section.name,
+        item_kind: dish.bought ? 'bought' : 'made',
       }));
       const created = await authedFetch<SellItem[]>(`/businesses/${business.id}/sell-items/bulk/`, {
         method: 'POST',
@@ -519,6 +529,7 @@ export default function MenuScanReview() {
         <Banner kind="info">{sr.allSetUp(sector.sellNounPlural)}</Banner>
       ) : null}
       {submitError ? <Banner kind="error">{submitError}</Banner> : null}
+      {boughtSuggested > 0 ? <Banner kind="info">{sr.boughtNote(boughtSuggested)}</Banner> : null}
 
       <TextField
         label={sr.searchPlaceholder}
@@ -565,6 +576,7 @@ export default function MenuScanReview() {
               onToggle={(ticked) => updateDish(section.id, dish.id, { ticked })}
               onNameChange={(name) => updateDish(section.id, dish.id, { name })}
               onPriceChange={(price) => updateDish(section.id, dish.id, { price })}
+              onBoughtChange={(bought) => updateDish(section.id, dish.id, { bought })}
               onRemove={() => removeDish(section.id, dish.id)}
             />
           );
@@ -591,12 +603,14 @@ function DishRowView({
   onToggle,
   onNameChange,
   onPriceChange,
+  onBoughtChange,
   onRemove,
 }: {
   dish: DishRow;
   onToggle: (ticked: boolean) => void;
   onNameChange: (name: string) => void;
   onPriceChange: (price: string) => void;
+  onBoughtChange: (bought: boolean) => void;
   onRemove: () => void;
 }) {
   const needsCheck = dish.confidence < 0.8 || Boolean(dish.note);
@@ -632,6 +646,28 @@ function DishRowView({
               keyboardType="decimal-pad"
             />
           </View>
+        </View>
+        <View style={styles.kindRow} accessibilityRole="radiogroup">
+          {(
+            [
+              [false, sr.madeHere],
+              [true, sr.bought],
+            ] as const
+          ).map(([value, text]) => {
+            const on = dish.bought === value;
+            return (
+              <Pressable
+                key={text}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`${text} — ${dishLabel}`}
+                onPress={() => onBoughtChange(value)}
+                style={[styles.kindOption, on && styles.kindOptionOn]}
+              >
+                <Small style={[styles.kindText, on && styles.kindTextOn]}>{text}</Small>
+              </Pressable>
+            );
+          })}
         </View>
         {needsCheck ? (
           <View style={styles.chip}>
@@ -681,6 +717,31 @@ const styles = StyleSheet.create({
   },
   rowCheckbox: {
     paddingTop: spacing.sm,
+  },
+  kindRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  kindOption: {
+    minHeight: 44,
+    minWidth: 96,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.pill,
+    backgroundColor: colours.card,
+  },
+  kindOptionOn: {
+    borderColor: colours.primary,
+    backgroundColor: colours.mint,
+  },
+  kindText: {
+    fontFamily: fonts.bodyBold,
+  },
+  kindTextOn: {
+    fontFamily: fonts.bodyExtraBold,
   },
   rowFields: {
     flex: 1,

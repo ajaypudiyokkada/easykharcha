@@ -19,6 +19,7 @@ from counts.models import CountLine, CountLineState
 from purchases.models import Purchase, PurchaseLine
 from purchases.serializers import PurchaseSerializer
 
+from .bought import COUNT_FAMILY, make_bought, mark_many_bought, stock_item_for
 from .dish_delete import delete_dish, delete_unused_inactive, with_in_use
 from .exceptions import (
     BaseInUse,
@@ -48,6 +49,7 @@ from .serializers import (
     BaseSerializer,
     BaseUpdateSerializer,
     BaseUsageLinkRowSerializer,
+    MarkBoughtSerializer,
     SellItemCreateSerializer,
     SellItemRowSerializer,
     SellItemSerializer,
@@ -532,6 +534,29 @@ class SellItemGroupOrderView(APIView):
         return Response({"order": ordered_groups(business)})
 
 
+def _item_fields(data: dict) -> dict:
+    """A bulk row's own SellItem fields (its bought-only keys are for the stock item)."""
+    return {
+        key: value for key, value in data.items() if key not in {"item_kind", "unit", "unit_family"}
+    }
+
+
+def _create_bought_item(business, user, data: dict) -> SellItem:
+    """One menu-scan row marked "Bought": the item, its stock item (an existing same-name one is
+    reused) and the 1:1 line, so it needs no recipe."""
+    bought = {k: data[k] for k in ("unit", "unit_family") if k in data}
+    stock_item = stock_item_for(business, user, data["name"], data["group"], bought)
+    item = SellItem.objects.create(
+        business=business,
+        created_by=user,
+        item_kind=ItemKind.BOUGHT,
+        recipe_status=RecipeStatus.CONFIRMED,
+        **_item_fields(data),
+    )
+    SellItemIngredient.objects.create(sell_item=item, stock_item=stock_item, quantity=Decimal("1"))
+    return item
+
+
 def _stock_item_for_bought(business, user, data: dict, bought: dict) -> StockItem:
     """The stock item a "sell as bought" item is 1:1 with: an existing one the owner chose to link
     to, or a new one with the same name, the chosen unit and the item's group (one sold = one unit
@@ -691,6 +716,21 @@ class SellItemBulkCreateView(APIView):
                 row_errors.append({"row": index, "field": "name", "message": message})
                 continue
             seen_in_call.add(key)
+            if data["item_kind"] == ItemKind.BOUGHT:
+                # Sold as bought reuses a same-name stock item, which must be counted one by one.
+                same_name = business.stock_items.filter(name__iexact=data["name"]).first()
+                if same_name is not None and same_name.unit_family != COUNT_FAMILY:
+                    row_errors.append(
+                        {
+                            "row": index,
+                            "field": "name",
+                            "message": (
+                                f"{same_name.name} is stocked by {same_name.unit}, so it can't be "
+                                "sold one at a time."
+                            ),
+                        }
+                    )
+                    continue
             data["group"] = _canonical_group(seen_groups, data["group"])
             cleaned.append(data)
 
@@ -698,10 +738,19 @@ class SellItemBulkCreateView(APIView):
             raise BulkValidationError(row_errors)
 
         with transaction.atomic():
-            created = [
-                SellItem(business=business, created_by=request.user, **data) for data in cleaned
+            made = [
+                SellItem(business=business, created_by=request.user, **_item_fields(data))
+                for data in cleaned
+                if data["item_kind"] != ItemKind.BOUGHT
             ]
-            SellItem.objects.bulk_create(created)
+            SellItem.objects.bulk_create(made)
+            made_by_name = {item.name.lower(): item for item in made}
+            created = []
+            for data in cleaned:
+                if data["item_kind"] != ItemKind.BOUGHT:
+                    created.append(made_by_name[data["name"].lower()])
+                    continue
+                created.append(_create_bought_item(business, request.user, data))
 
         log_action(
             user=request.user, action="sell_item.bulk_create", business=business, count=len(created)
@@ -752,7 +801,15 @@ class SellItemDetailView(APIView):
 
         # Editing a dish goes through the same form as creating one — present at all means "save
         # this recipe", so it fully replaces that kind's rows and re-confirms, same as create.
-        if item.item_kind == ItemKind.BOUGHT:
+        new_kind = data.pop("item_kind", None)
+        bought_spec = data.pop("bought", None)
+        remove_recipe = data.pop("remove_recipe", False)
+        to_bought = new_kind == ItemKind.BOUGHT and item.item_kind != ItemKind.BOUGHT
+        to_made = new_kind == ItemKind.MADE and item.item_kind == ItemKind.BOUGHT
+        if to_made:
+            # Bought -> made keeps the stock item: its 1:1 line already is the first ingredient.
+            data["item_kind"] = ItemKind.MADE
+        if to_bought or (item.item_kind == ItemKind.BOUGHT and not to_made):
             # A sold-as-bought item's one recipe line is fixed (1 sold = 1 unit used).
             data.pop("ingredients", None)
             data.pop("bases", None)
@@ -790,6 +847,18 @@ class SellItemDetailView(APIView):
             setattr(item, field, value)
         try:
             with transaction.atomic():
+                if to_bought:
+                    # The checks run first, so a refusal leaves the dish exactly as it was.
+                    make_bought(
+                        business,
+                        request.user,
+                        item,
+                        name=name_after,
+                        bought=bought_spec,
+                        remove_recipe=remove_recipe,
+                    )
+                    changed = sorted({*changed, "item_kind"})
+                    before.update({"item_kind": "made"})
                 item.save()
         except IntegrityError:
             check_short_code_free(business, data.get("short_code", ""), exclude_id=item.id)
@@ -836,6 +905,38 @@ class SellItemDetailView(APIView):
             name=dish.name,
         )
         return Response(status=204)
+
+
+class SellItemMarkBoughtView(APIView):
+    """Switch several dishes to "sold as bought" at once (the What-you-sell list's Select mode).
+    Each is linked to the same-name stock item or gets a new one (piece); an item that cannot
+    switch is returned under `skipped` with the reason while the rest still go through."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, business_id):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "sellitems.manage")
+        serializer = MarkBoughtSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        ids = serializer.validated_data["ids"]
+        items = list(business.sell_items.filter(id__in=ids).order_by("id"))
+        marked, skipped = mark_many_bought(
+            business,
+            request.user,
+            items,
+            remove_recipe=serializer.validated_data["remove_recipe"],
+        )
+        if marked:
+            log_action(
+                user=request.user,
+                action="sell_item.mark_bought",
+                business=business,
+                count=len(marked),
+                item_ids=[item.id for item in marked][:50],
+            )
+        fresh = _with_ingredients(business.sell_items.filter(id__in=[i.id for i in marked]))
+        return Response({"marked": SellItemSerializer(fresh, many=True).data, "skipped": skipped})
 
 
 class SellItemDeleteUnusedView(APIView):

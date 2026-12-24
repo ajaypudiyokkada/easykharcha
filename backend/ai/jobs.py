@@ -5,6 +5,7 @@ scan's temp files when it's done, success or failure."""
 from django.utils import timezone
 
 from . import files as ai_files
+from .bought_hint import suggested_kind
 from .ek_setup import build_dish_input, build_owner_result, save_cost_summary
 from .exceptions import AiDailyLimitReached, AiUnavailable
 from .extraction import run_menu_extraction
@@ -55,6 +56,7 @@ def _run(scan: MenuScan) -> None:
     for section in outcome.merged["sections"]:
         for dish in section["dishes"]:
             dish["existing"] = normalise(dish["name"]) in existing
+            dish["suggested_kind"] = suggested_kind(dish["name"])
 
     scan.status = MenuScanStatus.DONE
     scan.result = {**outcome.merged, "incomplete": outcome.incomplete}

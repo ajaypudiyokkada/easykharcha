@@ -16,6 +16,9 @@ type Props = {
   onConfirm: () => void;
   onCancel: () => void;
   confirmLoading?: boolean;
+  /** The confirm button is danger red by default; pass another colour for an action that deletes
+   * nothing (e.g. a bulk switch). */
+  confirmColour?: string;
 };
 
 /** A destructive-action confirmation — names the thing being deleted, never a bare "Are you sure?". */
@@ -28,6 +31,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   confirmLoading,
+  confirmColour = colours.danger,
 }: Props) {
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
@@ -42,7 +46,7 @@ export function ConfirmDialog({
             <Button
               label={confirmLabel}
               variant="primary"
-              colour={colours.danger}
+              colour={confirmColour}
               onPress={onConfirm}
               loading={confirmLoading}
             />
