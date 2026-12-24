@@ -194,6 +194,7 @@ async function main() {
     // Recipes made easy: best sellers (R2), one dish per card (R3), sizes from one dish (R4).
     ['recipes-best-sellers', '/recipes/best-sellers?returnTo=settings'],
     ['recipes-card', '/recipes/card?ids=1,2,3&returnTo=settings'],
+    ['recipes-card-long', '/recipes/card?ids=2&returnTo=settings'],
     ['recipes-sizes', '/recipes/sizes'],
     ...(reviewScan ? [['menu-review', `/menu-scan/review?businessId=${bid}&scanId=${reviewScan}&returnTo=settings`]] : []),
     ...(ekScan ? [['ek-progress', `/menu-scan/ek?businessId=${bid}&scanId=${ekScan}&returnTo=settings`]] : []),
