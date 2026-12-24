@@ -15,6 +15,7 @@ from rest_framework.views import APIView
 from businesses.models import Business
 from businesses.permissions import require_permission
 from businesses.plans import consume_ai_photos
+from stock.consumables import guess_consumable
 
 from . import files as ai_files
 from . import limits, prompts
@@ -407,16 +408,24 @@ class RecipeSuggestionView(APIView):
             suggestion = suggestions_by_norm.get(
                 normalise(name), {"portion_label": "", "ingredients": [], "minor_ingredients": []}
             )
+            # Main items only: no salt, spices, oil, sauces or water; at most three as the recipe, the
+            # next two offered as optional extras.
+            rows = self._ingredient_rows(
+                [
+                    *suggestion.get("ingredients", []),
+                    *suggestion.get("minor_ingredients", []),
+                ],
+                stock_by_norm,
+            )
+            rows = [row for row in rows if not guess_consumable(row["name"])]
+            rows.sort(key=lambda row: row["role"] != "main")  # stable: main items first
             response.append(
                 {
                     "dish_name": name,
                     "portion_label": suggestion.get("portion_label", ""),
-                    "ingredients": self._ingredient_rows(
-                        suggestion.get("ingredients", []), stock_by_norm
-                    ),
-                    "minor_ingredients": self._ingredient_rows(
-                        suggestion.get("minor_ingredients", []), stock_by_norm
-                    ),
+                    "ingredients": rows[:3],
+                    "minor_ingredients": [],
+                    "extras": rows[3:5],
                 }
             )
         return response

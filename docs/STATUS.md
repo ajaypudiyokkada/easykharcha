@@ -1285,3 +1285,5 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
   slow requests logged as JSON. Tab payments on UPI/card/bank need a proof photo only (no reference number). See docs/ops/performance.md.
 - Menu scan: AI recipes are now optional (switch on the review screen, off by default; stored as MenuScan.ai_recipes), options (e.g. 4/6/12 pieces) become one dish each,
   and EK suggestions drop tap water, cap frying oil, flag big proteins and merge near-duplicate ingredient names. Later: What you sell > Suggest recipes with AI.
+- Recipes made easy: recipes list main items only (salt, spices, oil, sauces, water are kitchen consumables, tracked from purchases and shown on Reports); best sellers screen (top 10 by 30-day
+  sales), one dish per card, and sizes from one dish (set one size, EK works the rest). AI suggestions are main items only, max 3.

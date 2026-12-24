@@ -85,6 +85,24 @@ def _pct(numerator: Decimal, denominator: Decimal) -> str | None:
     return str(((numerator / denominator) * Decimal("100")).quantize(PCT_PLACES))
 
 
+def _kitchen_consumables(
+    business: Business, window_start, window_end_exclusive, sales_total
+) -> dict:
+    """What was bought of salt, spices, oil, sauces and the like in the period: the money that dish
+    costs leave out, and its share of sales."""
+    spent = (
+        PurchaseLine.objects.filter(
+            purchase__business=business,
+            purchase__is_deleted=False,
+            purchase__purchase_date_time__gte=window_start,
+            purchase__purchase_date_time__lt=window_end_exclusive,
+            stock_item__is_consumable=True,
+        ).aggregate(total=Sum("line_total"))["total"]
+        or ZERO
+    )
+    return {"amount": _money(spent), "pct_of_sales": _pct(spent, sales_total)}
+
+
 def _money(value: Decimal) -> str:
     return str(value.quantize(Decimal("0.01")))
 
@@ -423,7 +441,8 @@ def _sales_vs_cost(business, buckets, window_start_date, window_end_date):
         total_amount += sale.amount
         sales_by_date[sale.business_date] += sale.amount
         sell_item = sale.sell_item
-        ingredients = list(sell_item.ingredients.all())
+        # Kitchen consumables (salt, spices, oil...) are tracked from purchases, not per dish.
+        ingredients = [i for i in sell_item.ingredients.all() if not i.stock_item.is_consumable]
         if sell_item.recipe_status != RecipeStatus.CONFIRMED or not ingredients:
             continue
 
@@ -497,6 +516,7 @@ def summary_for(business: Business, period: str, item_id: int | None) -> dict:
         business, window_start_date, window_end_date
     )
 
+    sales_vs_cost = _sales_vs_cost(business, buckets, window_start_date, window_end_date)
     return {
         "period": period,
         "money_went": _money_went(
@@ -512,7 +532,13 @@ def summary_for(business: Business, period: str, item_id: int | None) -> dict:
             tz,
         ),
         "price_trend": _price_trend(business, window_start_dt, window_end_dt, item_id),
-        "sales_vs_cost": _sales_vs_cost(business, buckets, window_start_date, window_end_date),
+        "sales_vs_cost": sales_vs_cost,
+        "kitchen_consumables": _kitchen_consumables(
+            business,
+            window_start_dt,
+            window_end_dt,
+            Decimal(sales_vs_cost["total"]["sales"]),
+        ),
         "biggest_gaps": _biggest_gaps(per_item),
         "recipe_coverage_pct": _recipe_coverage_pct(business, window_start_date, window_end_date),
     }

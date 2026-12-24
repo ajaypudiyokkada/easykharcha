@@ -82,6 +82,8 @@ class StockItemRowSerializer(serializers.Serializer):
     )
     supplier = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
     shared = serializers.BooleanField(required=False, default=False)
+    # Salt, spices, oil, sauces, water: left out of recipes. Absent = guessed from the name.
+    is_consumable = serializers.BooleanField(required=False)
     goes_off = serializers.BooleanField(required=False, default=False)
     shelf_life_days = serializers.IntegerField(required=False, allow_null=True, min_value=1)
     group = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
@@ -132,6 +134,7 @@ class StockItemUpdateSerializer(serializers.Serializer):
     )
     supplier = serializers.CharField(max_length=120, required=False, allow_blank=True)
     shared = serializers.BooleanField(required=False)
+    is_consumable = serializers.BooleanField(required=False)
     goes_off = serializers.BooleanField(required=False)
     shelf_life_days = serializers.IntegerField(required=False, allow_null=True, min_value=1)
     group = serializers.CharField(max_length=40, required=False, allow_blank=True)
@@ -222,6 +225,7 @@ class StockItemSerializer(serializers.ModelSerializer):
             "usual_price_per_major_unit",
             "supplier",
             "shared",
+            "is_consumable",
             "goes_off",
             "shelf_life_days",
             "group",

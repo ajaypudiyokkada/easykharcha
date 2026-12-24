@@ -202,6 +202,16 @@ export default function Reports() {
               timezone={timezone}
               onViewSales={() => pushRoute(router, '/sales')}
             />
+            <Card style={styles.listCard}>
+              <Heading level={3}>{s.kitchenConsumables.title}</Heading>
+              <Heading level={2}>{formatRupees(data.kitchen_consumables.amount)}</Heading>
+              <Body style={styles.muted}>
+                {data.kitchen_consumables.pct_of_sales
+                  ? s.kitchenConsumables.share(data.kitchen_consumables.pct_of_sales)
+                  : s.kitchenConsumables.noSales}
+              </Body>
+              <Body style={styles.muted}>{s.kitchenConsumables.help}</Body>
+            </Card>
             <BiggestGapsCard
               data={data.biggest_gaps}
               onReviewCounts={() => pushRoute(router, '/counts')}

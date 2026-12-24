@@ -6,6 +6,7 @@ from django.db.models.functions import Lower
 
 from businesses.models import Business
 
+from .consumables import guess_consumable
 from .units import UnitFamily
 
 
@@ -108,6 +109,9 @@ class StockItem(models.Model):
         max_digits=10, decimal_places=3, null=True, blank=True
     )
     active = models.BooleanField(default=True)
+    # Salt, spices, oil, sauces, garnish, water: recipes leave them out (see stock/consumables.py).
+    # A new item is marked from its name; the owner can change it on the stock item sheet.
+    is_consumable = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="stock_items_created"
     )
@@ -124,6 +128,12 @@ class StockItem(models.Model):
                 Lower("name"), "business", name="unique_stock_item_name_per_business"
             )
         ]
+
+    def save(self, *args, **kwargs):
+        # A brand new item named "Salt" or "Soy sauce" starts as a kitchen consumable.
+        if self._state.adding and not self.is_consumable and guess_consumable(self.name):
+            self.is_consumable = True
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:
         return self.name
@@ -325,3 +335,45 @@ class SellItemBase(models.Model):
 
     def __str__(self) -> str:
         return f"{self.sell_item.name} uses {self.quantity} of base {self.base.name}"
+
+
+class SizeGroup(models.Model):
+    """Dishes that are sizes of one dish (Buffalo Wings 4 / 6 / 12 wings, Half / Full, Small / Regular /
+    Large). The owner sets one size's recipe (the base); the others are worked out from it by their
+    factor and follow it, unless one was set by hand (`SizeGroupMember.is_manual`)."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="size_groups")
+    name = models.CharField(max_length=120)
+    # "wing" for 4 / 6 / 12 wings: what one unit is called in "= 40 g chicken per wing". Blank for
+    # Half / Full and Small / Large, where there is no countable unit.
+    unit_word = models.CharField(max_length=30, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("name",)
+
+    def __str__(self) -> str:
+        return f"{self.name} (business {self.business_id})"
+
+
+class SizeGroupMember(models.Model):
+    group = models.ForeignKey(SizeGroup, on_delete=models.CASCADE, related_name="members")
+    sell_item = models.OneToOneField(SellItem, on_delete=models.CASCADE, related_name="size_member")
+    # How big this size is: 4 / 6 / 12 for wings, 0.5 / 1 for Half / Full, 0.75 / 1 / 1.25 for
+    # Small / Regular / Large. Only the ratio between members matters.
+    factor = models.DecimalField(max_digits=10, decimal_places=3)
+    # The number of units in this size when sizes are counts (4 wings), for the per-unit line.
+    count = models.DecimalField(max_digits=10, decimal_places=3, null=True, blank=True)
+    is_base = models.BooleanField(default=False)
+    is_manual = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ("factor", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["group"], condition=models.Q(is_base=True), name="one_base_per_size_group"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.sell_item_id} x{self.factor} in group {self.group_id}"

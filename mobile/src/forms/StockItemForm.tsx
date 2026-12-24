@@ -34,6 +34,9 @@ export type StockItemDraft = {
   usualPrice: string;
   supplier: string;
   shared: boolean;
+  /** Kitchen consumable (salt, spices, oil...). null on a new item: the name decides, and the
+   * toggle only appears once the item exists. */
+  isConsumable: boolean | null;
   goesOff: boolean;
   shelfLifeDays: string;
   group: string;
@@ -53,6 +56,7 @@ export const EMPTY_STOCK_ITEM_DRAFT: StockItemDraft = {
   usualPrice: '',
   supplier: '',
   shared: false,
+  isConsumable: null,
   goesOff: false,
   shelfLifeDays: '',
   group: '',
@@ -76,6 +80,7 @@ export function stockItemToDraft(item: StockItem): StockItemDraft {
     usualPrice: item.usual_price ?? '',
     supplier: item.supplier,
     shared: item.shared,
+    isConsumable: item.is_consumable,
     goesOff: item.goes_off,
     shelfLifeDays: item.shelf_life_days != null ? String(item.shelf_life_days) : '',
     group: item.group,
@@ -333,6 +338,15 @@ export function StockItemForm({
             value={value.shared}
             onChange={(shared) => onChange({ shared })}
           />
+
+          {value.isConsumable !== null ? (
+            <Toggle
+              title={strings.mainItems.consumableToggle}
+              helpText={strings.mainItems.consumableHelp}
+              value={value.isConsumable}
+              onChange={(isConsumable) => onChange({ isConsumable })}
+            />
+          ) : null}
 
           {cfg.goesOffDefault ? (
             <>

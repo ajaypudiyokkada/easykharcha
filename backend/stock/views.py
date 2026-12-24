@@ -20,7 +20,9 @@ from counts.models import CountLine, CountLineState
 from purchases.models import Purchase, PurchaseLine
 from purchases.serializers import PurchaseSerializer
 
+from . import size_groups
 from .bought import COUNT_FAMILY, make_bought, mark_many_bought, stock_item_for
+from .consumables import guess_consumable
 from .dish_delete import delete_dish, delete_unused_inactive, with_in_use
 from .exceptions import (
     BaseInUse,
@@ -434,6 +436,9 @@ class StockItemBulkCreateView(APIView):
 
         results: list[StockItem] = []
         with transaction.atomic():
+            for kind, data in planned:
+                if kind == "new" and "is_consumable" not in data:
+                    data["is_consumable"] = guess_consumable(data["name"])
             new_items = [
                 StockItem(business=business, created_by=request.user, **data)
                 for kind, data in planned
@@ -544,6 +549,11 @@ class SellItemGroupOrderView(APIView):
         return Response({"order": ordered_groups(business)})
 
 
+def has_main_item(ingredient_rows, base_rows) -> bool:
+    """At least one main item: a stock item that is not a kitchen consumable, or a batch recipe."""
+    return bool(base_rows) or any(not stock_item.is_consumable for stock_item, _ in ingredient_rows)
+
+
 def _item_fields(data: dict) -> dict:
     """A bulk row's own SellItem fields (its bought-only keys are for the stock item)."""
     return {
@@ -644,7 +654,9 @@ class SellItemListView(APIView):
         data["group"] = _canonical_group(_group_resolver(business.sell_items), data["group"])
         # A dish saved with no ingredients is allowed: it shows "Recipe needed" until one is added.
         data["recipe_status"] = (
-            RecipeStatus.CONFIRMED if ingredient_rows or base_rows else RecipeStatus.NONE
+            RecipeStatus.CONFIRMED
+            if has_main_item(ingredient_rows, base_rows)
+            else RecipeStatus.NONE
         )
 
         try:
@@ -839,8 +851,11 @@ class SellItemDetailView(APIView):
         # Step 42b1c1: a dish needs at least one real line (ingredient or base) total — checked
         # here, once both replacements (if any) are resolved, against whichever side wasn't sent
         # this time (its existing row count stands).
+        # A dish is set up once it has one main item; salt, spices, oil and the like do not count.
         final_ingredient_count = (
-            len(ingredient_rows) if ingredient_rows is not None else item.ingredients.count()
+            sum(1 for stock_item, _ in ingredient_rows if not stock_item.is_consumable)
+            if ingredient_rows is not None
+            else item.ingredients.filter(stock_item__is_consumable=False).count()
         )
         final_base_count = len(base_rows) if base_rows is not None else item.bases.count()
         if ingredient_rows is not None or base_rows is not None:
@@ -889,6 +904,9 @@ class SellItemDetailView(APIView):
                     SellItemBase(sell_item=item, base=base, quantity=quantity)
                     for base, quantity in base_rows
                 )
+        if ingredient_rows is not None or base_rows is not None:
+            # Sizes of one dish follow the size the owner set; a size edited by hand stops following.
+            size_groups.after_recipe_edit(item)
 
         log_action(
             user=request.user,

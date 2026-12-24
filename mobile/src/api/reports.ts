@@ -87,6 +87,8 @@ export type ReportsSummary = {
   wastage_trend: WastageTrend;
   price_trend: PriceTrend;
   sales_vs_cost: SalesVsCost;
+  /** What was bought of salt, spices, oil and sauces: left out of dish costs. */
+  kitchen_consumables: { amount: string; pct_of_sales: string | null };
   biggest_gaps: BiggestGaps;
   /** Step 45b1c2b (docs/BASES_PLAN.md sec 5, Decision 5): revenue-weighted, business-level —
    * Home's "Recipes cover X% of your sales" banner. null when there were no sales in the window. */
