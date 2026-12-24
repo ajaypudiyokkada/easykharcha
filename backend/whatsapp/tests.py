@@ -48,8 +48,8 @@ class WhatsAppBillTests(TestCase):
         self.base = f"/api/v1/businesses/{self.business.id}/"
         self.n = 0
 
-    def set_plan(self, plan, override=False):
-        Business.objects.filter(pk=self.business.pk).update(plan=plan, whatsapp_override=override)
+    def set_plan(self, plan):
+        Business.objects.filter(pk=self.business.pk).update(plan=plan)
         self.business.refresh_from_db()
 
     def switch(self, on=True):

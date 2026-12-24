@@ -131,9 +131,6 @@ class Business(models.Model):
     period_ended_at = models.DateTimeField(null=True, blank=True)
     # Which plan the signup link asked about (?plan=growth|pro). Only a hint for sales.
     plan_interest = models.CharField(max_length=10, blank=True, default="")
-    # Admin override: lets a business use automatic WhatsApp bills without a Growth/Pro plan (it uses
-    # the Growth monthly limit). Off for everyone by default.
-    whatsapp_override = models.BooleanField(default=False)
     # Step O1: which way the owner chose at the "How do you want to set up?" fork (between steps 1
     # and 2, shown only for menuScanEnabled sectors) — "" until chosen, so a reload or "Save and
     # continue later" resumes at the fork itself rather than silently picking a path.

@@ -1,7 +1,9 @@
 """Every count form starts from the previous physical count; only wastage adjusts it."""
 
-from datetime import timedelta
+import os
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from unittest import mock
 
 from django.test import TestCase
 from django.utils import timezone
@@ -16,9 +18,22 @@ from purchases.models import Purchase, PurchaseLine
 from stock.models import StockItem, Unit
 from wastage.models import WastageEntry, WastageReason
 
+# The count tests run on a frozen clock, so they pass at any time of day. 21:00 IST on 15 Dec 2026 is the
+# default; a test class can set NOW, and EK_TEST_NOW (an ISO time with an offset) overrides it for a run.
+EVENING_IST = datetime(2026, 12, 15, 15, 30, tzinfo=UTC)
+JUST_AFTER_MIDNIGHT_IST = datetime(2026, 12, 15, 19, 0, tzinfo=UTC)  # 00:30 on the 16th
+
 
 class CountChainTestBase(TestCase):
+    NOW = EVENING_IST
+    PINNED = False  # True: the class tests one specific time and ignores EK_TEST_NOW
+
     def setUp(self):
+        override = os.environ.get("EK_TEST_NOW")
+        now = datetime.fromisoformat(override) if override and not self.PINNED else self.NOW
+        clock = mock.patch("django.utils.timezone.now", return_value=now)
+        clock.start()
+        self.addCleanup(clock.stop)
         self.owner = User.objects.create_user(
             mobile="9100009100", name="Jahidul", password="x-Pass-1"
         )
@@ -39,11 +54,9 @@ class CountChainTestBase(TestCase):
 
     def count(self, kind, hours_ago, quantities, source="manual", skipped=(), today=False):
         self._days += 1
-        date = (
-            business_date_for(self.business)
-            if today
-            else timezone.localdate() - timedelta(days=self._days)
-        )
+        # Dated by the business day (which starts at 05:00), never the calendar date, so the helper
+        # means the same thing at 21:00 and at 00:30.
+        date = business_date_for(self.business) - timedelta(days=0 if today else self._days)
         count = StockCount.objects.create(
             business=self.business,
             count_type=kind,
@@ -285,7 +298,7 @@ class SavingTests(CountChainTestBase):
         bill = Sale.objects.create(
             business=self.business,
             sell_item=dish,
-            business_date=timezone.localdate(),
+            business_date=timezone.localdate(timezone.now() - timedelta(hours=5)),
             quantity=Decimal("4"),
             amount=Decimal("120"),
             recorded_by=self.owner,

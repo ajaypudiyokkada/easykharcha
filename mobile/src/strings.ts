@@ -3084,6 +3084,7 @@ export const strings = {
     trialEnding: (days: number) =>
       `Trial ends in ${days} ${days === 1 ? 'day' : 'days'}. Our team will contact you for payment.`,
     grace: 'Your trial has ended. Our team will contact you to complete payment.',
+    graceRenew: 'Your plan has ended. Our team will contact you to renew.',
     readOnly:
       'Your account is read-only until payment is completed. Contact sales: WhatsApp +91 88674 64747 or sales@easykharcha.com',
     talkToSales: 'Talk to sales',

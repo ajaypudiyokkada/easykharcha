@@ -23,7 +23,9 @@ export function BillingBanner() {
     billing.banner === 'trial_ending'
       ? s.trialEnding(billing.days_left ?? 0)
       : billing.banner === 'grace'
-        ? s.grace
+        ? billing.ended_kind === 'paid'
+          ? s.graceRenew
+          : s.grace
         : s.readOnly;
   const talk = () =>
     Linking.openURL(

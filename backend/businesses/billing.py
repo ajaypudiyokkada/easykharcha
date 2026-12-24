@@ -177,6 +177,8 @@ def billing_info(business, now: datetime | None = None) -> dict:
         "days_left": days_left,
         "grace_ends_at": grace_end,
         "read_only": status == READ_ONLY,
+        # What ended: a "trial", or a "paid" plan whose paid_until passed (the banner says so).
+        "ended_kind": "paid" if business.paid_until else "trial",
         "banner": banner,
     }
 

@@ -131,7 +131,7 @@ class BusinessSettingsView(APIView):
         # always works, and a saved switch stays as it is after a downgrade).
         if any(serializer.validated_data.get(f) for f in KITCHEN_SWITCHES):
             require_feature(business, "kitchen", "Kitchen tokens, Floor and tables")
-        # Automatic WhatsApp bills: the Owner's switch, and only on a plan (or admin override) with it.
+        # Automatic WhatsApp bills: the Owner's switch, and only on a plan that includes it.
         if "whatsapp_auto_bills" in serializer.validated_data:
             owner_access_or_403(business, request.user)
             if serializer.validated_data["whatsapp_auto_bills"] and not whatsapp_bill_limit(
