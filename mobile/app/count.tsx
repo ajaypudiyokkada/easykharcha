@@ -586,7 +586,7 @@ export default function Count() {
                 </View>
                 <Small style={styles.subtitle}>
                   {listKind === 'daily'
-                    ? s.listSubtitleDaily(listInfo.daily_minutes)
+                    ? s.listSubtitleDaily(listInfo.daily_minutes, countType === 'closing')
                     : s.listSubtitleFull(listInfo.full_minutes)}
                 </Small>
               </View>

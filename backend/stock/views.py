@@ -273,12 +273,17 @@ class StockItemDetailView(APIView):
             if area_id is not None and not business.storage_areas.filter(id=area_id).exists():
                 raise ValidationError({"storage_area": "Choose a shelf from this business."})
             data["storage_area_id"] = area_id
+            data["storage_area_by_owner"] = True
 
         changed = sorted(data.keys())
         before = {f: jsonable(getattr(item, f)) for f in changed}
         for field, value in data.items():
             setattr(item, field, value)
         item.save()
+        if "count_frequency" in data and before.get("count_frequency") != item.count_frequency:
+            from .count_lists import mark_daily_list_edited
+
+            mark_daily_list_edited(business)  # a hand-edited daily list is never re-picked
         after = {f: jsonable(getattr(item, f)) for f in changed}
 
         log_action(

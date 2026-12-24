@@ -257,7 +257,7 @@ async function main() {
       // Counts made easy (run with DISPLAY_COUNT_STATE=opening): the full weekly list, the folded
       // "Same as before" group opened, another shelf, and the Next button.
       { name: 'count-weekly', path: '/count', clicks: ['Weekly'] },
-      { name: 'count-same-shown', path: '/count', clicks: ['Fridge', 'Show'] },
+      { name: 'count-same-shown', path: '/count', clicks: ['Same as before'] },
       { name: 'count-other-shelf', path: '/count', clicks: ['Dry store'] },
       { name: 'count-next-shelf', path: '/count', clicks: ['Next:'] },
       // R4 after linking: the sticky "Save all N sizes" button, with Back inside the page.

@@ -539,12 +539,16 @@ export const strings = {
     // Counts made easy: daily or weekly list, shelves, only what moved.
     listDaily: (n: number) => `Daily · ${n}`,
     listFull: (day: string, n: number) => `Weekly (${day}) · ${n}`,
-    listSubtitleDaily: (minutes: number) =>
-      `Tonight: daily items only · about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`,
+    // The opening count is done in the morning, the closing count at night.
+    listSubtitleDaily: (minutes: number, closing: boolean) =>
+      `${closing ? 'Tonight' : 'Today'}: daily items only · about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`,
     listSubtitleFull: (minutes: number) =>
       `All items · about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`,
     areaChip: (name: string, done: number, total: number) => `${name} ${done}/${total}`,
     areaProgress: (done: number, total: number) => `${done} of ${total} counted`,
+    // When some items are kept as before: "2 counted · 5 kept of 9".
+    areaProgressKept: (counted: number, kept: number, total: number) =>
+      `${counted} counted · ${kept} kept of ${total}`,
     nextArea: (name: string) => `Next: ${name}`,
     movedTitle: 'Moved since last count',
     sameGroup: (n: number) => `Same as before (${n})`,
