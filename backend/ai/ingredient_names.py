@@ -35,6 +35,7 @@ ALIAS_GROUPS: list[tuple[str, list[str]]] = [
     ("Black pepper", ["black pepper", "black pepper powder", "pepper powder"]),
     ("Chilli powder", ["chilli powder", "red chilli powder", "chili powder", "red chili powder"]),
     ("Bread crumbs", ["bread crumbs", "breadcrumbs", "bread crumb"]),
+    ("Mayonnaise", ["mayonnaise", "mayo"]),
     ("Curd", ["curd", "yogurt", "yoghurt", "dahi"]),
     ("Coriander", ["coriander", "cilantro", "dhania", "coriander leaves", "fresh coriander"]),
     ("Capsicum", ["capsicum", "bell pepper", "green capsicum", "green bell pepper"]),

@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { ApiError } from '../../src/api/client';
 import type { Base } from '../../src/api/bases';
@@ -43,6 +43,7 @@ export default function SellItemsSettings() {
   const router = useRouter();
   const { status, user, businesses, authedFetch } = useAuth();
   const business = businesses[0];
+  const { width: windowWidth } = useWindowDimensions();
   const permissions = business?.permissions ?? [];
   const params = useLocalSearchParams<{ filter?: string; edit?: string }>();
 
@@ -273,6 +274,14 @@ export default function SellItemsSettings() {
             label={sms.entryButton(sector.menuNoun)}
             variant="secondary"
             onPress={() => router.push(`/menu-scan?businessId=${business.id}&returnTo=settings`)}
+          />
+        ) : null}
+
+        {can(permissions, 'sellitems.manage') && windowWidth >= 1024 ? (
+          <Button
+            label={strings.recipes.grid.button}
+            variant="secondary"
+            onPress={() => router.push('/recipes/grid')}
           />
         ) : null}
 

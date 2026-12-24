@@ -96,6 +96,22 @@ class ConsumableWordTests(SimpleTestCase):
         ):
             self.assertTrue(guess_consumable(name), name)
 
+    def test_a_finished_food_is_never_a_staple(self):
+        for name in (
+            "Cinnamon roll",
+            "Masala Chai",
+            "Pepper Chicken",
+            "Garlic bread",
+            "Masala tea",
+            "Coffee shake",
+            "Cinnamon cookies",
+            "Mint brownie",
+            "Pepper toast",
+        ):
+            self.assertFalse(guess_consumable(name), name)
+        for name in ("Cinnamon", "Garam masala", "Black pepper", "Cooking oil", "Salt"):
+            self.assertTrue(guess_consumable(name), name)
+
     def test_real_per_dish_costs_are_never_guessed(self):
         for name in (
             "Nacho Cheese Sauce",
@@ -611,3 +627,107 @@ class SizeRecipeTests(Base):
             ],
         }
         self.assertEqual(self.api.post(url, no_base, format="json").status_code, 400)
+
+
+class BulkRecipeTests(Base):
+    def post(self, recipes):
+        return self.api.post(
+            f"{self.base}sell-items/recipes/bulk/", {"recipes": recipes}, format="json"
+        )
+
+    def lines(self, dish):
+        return {
+            i.stock_item.name: i.quantity for i in dish.ingredients.select_related("stock_item")
+        }
+
+    def test_it_saves_several_dishes_and_keeps_lines_the_grid_does_not_show(self):
+        chicken, paneer, salt = self.stock("Chicken"), self.stock("Paneer"), self.stock("Salt")
+        a, b = self.dish("Tikka"), self.dish("Roll")
+        self.give(a, (chicken, "100"), (salt, "3"))
+        res = self.post(
+            [
+                {"sell_item": a.id, "lines": [{"stock_item": paneer.id, "quantity": "150"}]},
+                {"sell_item": b.id, "lines": [{"stock_item": chicken.id, "quantity": "80"}]},
+            ]
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.json(), {"saved": 2})
+        # The main line was replaced; the consumable line it already had is kept as it was.
+        self.assertEqual(self.lines(a), {"Paneer": Decimal("150"), "Salt": Decimal("3")})
+        self.assertEqual(self.lines(b), {"Chicken": Decimal("80")})
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertEqual((a.recipe_status, b.recipe_status), (RecipeStatus.CONFIRMED,) * 2)
+
+    def test_it_is_all_or_nothing(self):
+        chicken = self.stock("Chicken")
+        other_owner = User.objects.create_user(mobile="9100009501", name="P", password="x-Pass-1")
+        other = create_business(user=other_owner, name="Other", business_type="cafe")
+        theirs = StockItem.objects.create(
+            business=other, name="Theirs", unit="g", unit_family="weight", created_by=other_owner
+        )
+        a, b = self.dish("A"), self.dish("B")
+        self.give(a, (chicken, "50"))
+        res = self.post(
+            [
+                {"sell_item": a.id, "lines": [{"stock_item": chicken.id, "quantity": "999"}]},
+                {"sell_item": b.id, "lines": [{"stock_item": theirs.id, "quantity": "10"}]},
+            ]
+        )
+        self.assertEqual(res.status_code, 400, res.content)
+        self.assertEqual(self.lines(a), {"Chicken": Decimal("50")})  # the first dish was not saved
+        self.assertEqual(self.lines(b), {})
+
+    def test_it_is_checked_like_the_single_editor(self):
+        chicken = self.stock("Chicken")
+        a = self.dish("A")
+        twice = [
+            {"stock_item": chicken.id, "quantity": "5"},
+            {"stock_item": chicken.id, "quantity": "6"},
+        ]
+        for lines in (twice, [{"stock_item": chicken.id, "quantity": "0"}]):
+            self.assertEqual(self.post([{"sell_item": a.id, "lines": lines}]).status_code, 400)
+        self.assertEqual(self.post([]).status_code, 400)
+        self.assertEqual(self.post([{"sell_item": 999999, "lines": []}]).status_code, 400)
+        self.assertEqual(
+            self.post(
+                [{"sell_item": a.id, "lines": []}, {"sell_item": a.id, "lines": []}]
+            ).status_code,
+            400,
+        )
+
+    def test_a_base_size_updates_its_automatic_sizes_and_a_typed_size_becomes_manual(self):
+        chicken = self.stock("Chicken")
+        sizes = {n: self.dish(f"Hot Wings {n} Wings") for n in (4, 6, 12)}
+        gid = self.api.post(
+            f"{self.base}sell-items/size-groups/",
+            {
+                "name": "Hot Wings",
+                "unit_word": "wing",
+                "base": sizes[4].id,
+                "members": [
+                    {"sell_item": d.id, "factor": str(n), "count": str(n)} for n, d in sizes.items()
+                ],
+            },
+            format="json",
+        ).json()["id"]
+        self.assertTrue(gid)
+
+        def line(qty):
+            return [{"stock_item": chicken.id, "quantity": qty}]
+
+        self.post([{"sell_item": sizes[4].id, "lines": line("160")}])
+        self.assertEqual(
+            [self.lines(sizes[n])["Chicken"] for n in (6, 12)], [Decimal("240"), Decimal("480")]
+        )
+        # Typing into the 12-wing row (and changing the base in the same save): 12 stays as typed.
+        self.post(
+            [
+                {"sell_item": sizes[4].id, "lines": line("200")},
+                {"sell_item": sizes[12].id, "lines": line("500")},
+            ]
+        )
+        self.assertTrue(SizeGroupMember.objects.get(sell_item=sizes[12]).is_manual)
+        self.assertEqual(
+            [self.lines(sizes[n])["Chicken"] for n in (6, 12)], [Decimal("300"), Decimal("500")]
+        )

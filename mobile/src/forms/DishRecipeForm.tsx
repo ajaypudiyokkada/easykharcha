@@ -216,6 +216,8 @@ type Props = {
   /** Saves one new stock item (the picker's "+ Add a new item") and returns it — the caller owns
    * the actual request, since this form has no fetch access of its own. */
   onAddStockItem: (draft: StockItemDraft) => Promise<StockItem>;
+  /** R6: opens "Say the recipe". Absent where it is not offered. */
+  onSay?: () => void;
   /** Switches a turned-off stock item back on (used when its old unit is kept). */
   onUseTurnedOffItem?: (id: number) => Promise<StockItem>;
   /** Step 42b1c1: this business's batch recipes ("bases"), for the "use a batch recipe" picker —
@@ -256,6 +258,7 @@ export function DishRecipeForm({
   businessType,
   stockItems,
   onAddStockItem,
+  onSay,
   onUseTurnedOffItem,
   mode = 'made',
   linkCandidate,
@@ -810,13 +813,20 @@ export function DishRecipeForm({
                 </View>
               )
             ) : (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setPickerOpen(true)}
-                style={styles.addNewButton}
-              >
-                <Small style={styles.addNewButtonText}>{sd.addIngredient}</Small>
-              </Pressable>
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setPickerOpen(true)}
+                  style={styles.addNewButton}
+                >
+                  <Small style={styles.addNewButtonText}>{sd.addIngredient}</Small>
+                </Pressable>
+                {onSay ? (
+                  <Pressable accessibilityRole="button" onPress={onSay} style={styles.addNewButton}>
+                    <Small style={styles.addNewButtonText}>{strings.recipes.say.button}</Small>
+                  </Pressable>
+                ) : null}
+              </>
             )}
           </View>
 

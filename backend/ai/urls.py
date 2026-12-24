@@ -6,6 +6,7 @@ from .views import (
     EkSetupView,
     MenuScanCreateView,
     MenuScanDetailView,
+    RecipeFromSpeechView,
     RecipeSuggestionView,
 )
 
@@ -34,6 +35,11 @@ urlpatterns = [
         "businesses/<int:business_id>/ai/menu-scans/<int:scan_id>/ek-setup/apply/",
         EkSetupApplyView.as_view(),
         name="ai-ek-setup-apply",
+    ),
+    path(
+        "businesses/<int:business_id>/ai/recipe-from-speech/",
+        RecipeFromSpeechView.as_view(),
+        name="ai-recipe-from-speech",
     ),
     path(
         "businesses/<int:business_id>/ai/recipe-suggestions/",

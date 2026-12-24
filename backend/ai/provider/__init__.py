@@ -47,6 +47,10 @@ def suggest_recipes(
     return _provider().suggest_recipes(dish_names, business_type, stock_items)
 
 
+def parse_recipe_speech(text: str, dish_names: list[str], stock_names: list[str]) -> AiCallResult:
+    return _provider().parse_recipe_speech(text, dish_names, stock_names)
+
+
 def classify_dishes(dish_names: list[str], sector: str, dish_types: list[str]) -> AiCallResult:
     return _provider().classify_dishes(dish_names, sector, dish_types)
 

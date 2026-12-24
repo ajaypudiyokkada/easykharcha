@@ -196,6 +196,7 @@ async function main() {
     ['recipes-card', '/recipes/card?ids=1,2,3&returnTo=settings'],
     ['recipes-card-long', '/recipes/card?ids=2&returnTo=settings'],
     ['recipes-sizes', '/recipes/sizes'],
+    ['recipes-grid', '/recipes/grid'],
     ...(reviewScan ? [['menu-review', `/menu-scan/review?businessId=${bid}&scanId=${reviewScan}&returnTo=settings`]] : []),
     ...(ekScan ? [['ek-progress', `/menu-scan/ek?businessId=${bid}&scanId=${ekScan}&returnTo=settings`]] : []),
     ['settings', '/settings'],
@@ -248,6 +249,15 @@ async function main() {
       { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
       { name: 'purchase-sheet', path: '/stock', clicks: ['Record purchase'] },
       { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
+      // R4 after linking: the sticky "Save all N sizes" button, with Back inside the page.
+      { name: 'recipes-sizes-linked', path: '/recipes/sizes', clicks: ['?Link them'] },
+      // R6 Say it: the sheet, then what EK understood from a typed sentence (the fake parser answers).
+      { name: 'recipes-say-sheet', path: '/recipes/card?ids=1,2,3&returnTo=settings', clicks: ['Say the recipe'] },
+      {
+        name: 'recipes-say-understood',
+        path: '/recipes/card?ids=1,2,3&returnTo=settings',
+        clicks: ['Say the recipe', '=You said|Butter naan mein ek flour, pachas gram paneer, aur do gram salt', 'Understand it'],
+      },
       { name: 'recipes-card-pick', path: '/recipes/card?ids=1,2,3&returnTo=settings', clicks: ['+ Something else'] },
       // "Suggest recipes with AI" later, from What you sell: the picker of dishes that need a recipe.
       { name: 'suggest-recipes-sheet', path: '/settings/sell', clicks: ['Suggest recipes with AI'] },

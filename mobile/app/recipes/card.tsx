@@ -8,6 +8,7 @@ import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { guessUnit } from '../../src/forms/unitGuess';
 import { formatRupees } from '../../src/format';
+import { SayRecipeSheet, type Understood } from '../../src/recipes/SayRecipeSheet';
 import { splitMainItems } from '../../src/recipes/mainItems';
 import { packFraction, shownAmount, startAmount, stepFor } from '../../src/recipes/cardMath';
 import { strings } from '../../src/strings';
@@ -77,6 +78,7 @@ export default function RecipeCards() {
   const [suggesting, setSuggesting] = useState(false);
   const [picking, setPicking] = useState(false);
   const [showOther, setShowOther] = useState(false);
+  const [saying, setSaying] = useState(false);
   const [search, setSearch] = useState('');
   const touchStart = useRef<number | null>(null);
 
@@ -230,6 +232,37 @@ export default function RecipeCards() {
     } finally {
       setSuggesting(false);
     }
+  }
+
+  /** "Edit" from Say it: the understood lines go onto this card for the owner to adjust. */
+  function applySpoken(result: Understood) {
+    setLines((current) => {
+      let next = [...current];
+      for (const spoken of result.lines) {
+        const amount = Number(spoken.base_quantity);
+        if (!(amount > 0)) continue;
+        const item = spoken.matched_stock_item_id
+          ? stockById.get(spoken.matched_stock_item_id)
+          : undefined;
+        next = next.filter(
+          (l) =>
+            !(
+              (item && l.stockItemId === item.id) ||
+              (!item && l.name.toLowerCase() === spoken.name.toLowerCase())
+            ),
+        );
+        next.push({
+          key: nextKey(),
+          stockItemId: item?.id ?? null,
+          newItem: item ? undefined : { name: spoken.name, unit: spoken.base_unit },
+          name: item?.name ?? spoken.name,
+          amount,
+          ek: false,
+          consumable: spoken.consumable,
+        });
+      }
+      return next;
+    });
   }
 
   function advance() {
@@ -493,6 +526,13 @@ export default function RecipeCards() {
               </Pressable>
               <Pressable
                 accessibilityRole="button"
+                onPress={() => setSaying(true)}
+                style={styles.link}
+              >
+                <Small style={styles.linkText}>{strings.recipes.say.button}</Small>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
                 onPress={() => void suggest()}
                 disabled={suggesting}
                 style={styles.link}
@@ -504,6 +544,18 @@ export default function RecipeCards() {
           </View>
         ) : null}
       </Screen>
+
+      <SayRecipeSheet
+        visible={saying}
+        onClose={() => setSaying(false)}
+        sellItemId={dish?.id ?? null}
+        onEdit={applySpoken}
+        onSaved={() => {
+          setSaying(false);
+          setSaved((n) => n + 1);
+          advance();
+        }}
+      />
 
       <Sheet visible={picking} onClose={() => setPicking(false)} title={s.pickTitle}>
         <View style={styles.pickWrap}>

@@ -109,6 +109,8 @@ class EkSetupRun(models.Model):
 class AiUsageKind(models.TextChoices):
     MENU_SCAN = "menu_scan", "menu_scan"
     RECIPE_SUGGESTION = "recipe_suggestion", "recipe_suggestion"
+    # R6 "Say it": turning one spoken recipe into lines (ai/speech.py).
+    RECIPE_SPEECH = "recipe_speech", "recipe_speech"
     KITCHEN_BASE_DISCOVERY = "kitchen_base_discovery", "kitchen_base_discovery"
     # Step EK-3: recipe_composer.py's best-seller pick (one call/menu) and per-family recipe calls.
     SETUP_BEST_SELLERS = "setup_best_sellers", "setup_best_sellers"

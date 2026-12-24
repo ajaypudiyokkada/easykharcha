@@ -2,6 +2,7 @@ from django.urls import path
 
 from .recipe_views import (
     BestSellersView,
+    RecipesBulkView,
     SizeGroupDetailView,
     SizeGroupListView,
     SizeGroupRecipeView,
@@ -24,6 +25,11 @@ from .views import (
 )
 
 urlpatterns = [
+    path(
+        "businesses/<int:business_id>/sell-items/recipes/bulk/",
+        RecipesBulkView.as_view(),
+        name="recipes-bulk",
+    ),
     path(
         "businesses/<int:business_id>/recipes/best-sellers/",
         BestSellersView.as_view(),
