@@ -30,6 +30,7 @@ import {
   Small,
   SkeletonList,
   TextField,
+  Toggle,
 } from '../../src/ui';
 import { MIN_TOUCH_TARGET } from '../../src/ui/constants';
 import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
@@ -127,6 +128,8 @@ export default function MenuScanReview() {
   // opened for the owner to see it.
   const [expand, setExpand] = useState({ groups: [] as string[], nonce: 0 });
   const [saving, setSaving] = useState(false);
+  // "Let EK suggest recipes (AI)": off every time the screen opens, so no AI call is ever a surprise.
+  const [aiRecipes, setAiRecipes] = useState(false);
 
   const load = React.useCallback(() => {
     if (!business || !params.scanId) return;
@@ -334,6 +337,35 @@ export default function MenuScanReview() {
     if (detail.incomplete) setIncomplete(true);
   }
 
+  /** Keeps the owner's choice on the scan, for reporting. Best effort: it never blocks the save. */
+  async function rememberChoice(value: boolean) {
+    try {
+      await authedFetch(`/businesses/${business!.id}/ai/menu-scans/${params.scanId}/`, {
+        method: 'PATCH',
+        body: { ai_recipes: value },
+      });
+    } catch {
+      // The dishes are saved either way.
+    }
+  }
+
+  /** The same next step the done screen offers: back to Settings, or on to the setup wizard. */
+  async function continueWithoutRecipes() {
+    if (returnTo === 'settings') {
+      router.replace('/settings/sell');
+      return;
+    }
+    try {
+      await authedFetch(`/businesses/${business!.id}/`, {
+        method: 'PATCH',
+        body: { onboarding_step: 2 },
+      });
+    } catch {
+      // setup/2 works out what it needs from the business itself.
+    }
+    router.replace('/setup/2');
+  }
+
   async function handleSave() {
     const rows: { section: SectionRow; dish: DishRow }[] = [];
     for (const section of sections) {
@@ -399,8 +431,15 @@ export default function MenuScanReview() {
         method: 'POST',
         body: { items, skip_existing: true },
       });
+      if (!aiRecipes) {
+        // No recipes asked for: the dishes are saved ("Recipe needed" where made here) and no AI call
+        // is made. On to the next step.
+        await continueWithoutRecipes();
+        return;
+      }
+      await rememberChoice(true);
       // Step EK-4c-1: the dish list is confirmed ("Looks good") — on to EK setup, which starts
-      // (and polls) its own run; its stuck/failed states fall back to this same done screen.
+      // (and polls) its own run; its stuck/failed states fall back to the done screen.
       router.replace(
         `/menu-scan/ek?businessId=${business.id}&scanId=${params.scanId}&returnTo=${returnTo}&count=${created.length}`,
       );
@@ -483,22 +522,32 @@ export default function MenuScanReview() {
             needRecipes === null ? null : needRecipes > 0 ? (
               <Button
                 label={sr.setUpRecipes(needRecipes, sector.sellNoun, sector.sellNounPlural)}
-                onPress={() =>
+                onPress={() => {
+                  // Asking for the recipes by name is the opt-in.
+                  void rememberChoice(true);
                   router.replace(
                     `/menu-scan/ek?businessId=${business.id}&scanId=${params.scanId}&returnTo=${returnTo}&count=0`,
-                  )
-                }
+                  );
+                }}
               />
             ) : (
               <Button label={sr.allSetUpDone} onPress={() => router.replace(backPath)} />
             )
           ) : (
-            <Button
-              label={sr.addSelected(tickedCount, sector.sellNoun, sector.sellNounPlural)}
-              onPress={handleSave}
-              loading={saving}
-              disabled={tickedCount === 0}
-            />
+            <>
+              <Toggle
+                value={aiRecipes}
+                onChange={setAiRecipes}
+                title={sr.aiRecipesTitle}
+                helpText={sr.aiRecipesHelp}
+              />
+              <Button
+                label={sr.addSelected(tickedCount, sector.sellNoun, sector.sellNounPlural)}
+                onPress={handleSave}
+                loading={saving}
+                disabled={tickedCount === 0}
+              />
+            </>
           )}
           <Pressable
             accessibilityRole="link"

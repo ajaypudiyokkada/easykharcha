@@ -65,6 +65,8 @@ export type EkRecipeIngredientDraft = {
   note?: string;
   /** What EK called it, when the line was linked to an item the business names differently. */
   writtenAs?: string;
+  /** "Check this amount" — cleared as soon as the owner changes the amount. */
+  checkAmount?: boolean;
 };
 
 export type EkFamilyBaseUseDraft = {
@@ -328,6 +330,7 @@ export function draftFromResult(result: EkSetupResult): EkSetupDraft {
             entryUnit: unit,
             note: member.main_note ?? '',
             writtenAs: member.main_written_as ?? '',
+            checkAmount: member.check_amount ?? false,
           },
         };
       }),
@@ -348,6 +351,7 @@ export function draftFromResult(result: EkSetupResult): EkSetupDraft {
       entryUnit: line.display_unit,
       note: line.note ?? '',
       writtenAs: line.written_as ?? '',
+      checkAmount: line.check_amount ?? false,
     })),
   }));
 
@@ -738,6 +742,11 @@ export function addBestSeller(
   };
 }
 
+/** Changing an amount answers the "Check this amount" flag. */
+function clearCheck(patch: { amount?: string }): { checkAmount?: boolean } {
+  return 'amount' in patch ? { checkAmount: false } : {};
+}
+
 export function updateFamilyMainQty(
   draft: EkSetupDraft,
   familyKey: string,
@@ -752,7 +761,9 @@ export function updateFamilyMainQty(
         : {
             ...family,
             members: family.members.map((member) =>
-              member.dishId === dishId ? { ...member, main: { ...member.main, ...patch } } : member,
+              member.dishId === dishId
+                ? { ...member, main: { ...member.main, ...patch, ...clearCheck(patch) } }
+                : member,
             ),
           },
     ),
@@ -794,7 +805,7 @@ export function updateFamilyOtherLine(
         : {
             ...family,
             otherIngredients: family.otherIngredients.map((line) =>
-              line.id === lineId ? { ...line, ...patch } : line,
+              line.id === lineId ? { ...line, ...patch, ...clearCheck(patch) } : line,
             ),
           },
     ),

@@ -27,6 +27,7 @@ import {
   NoAccess,
   ReadError,
   Screen,
+  Sheet,
   SkeletonList,
   Small,
   TextField,
@@ -71,6 +72,11 @@ export default function SellItemsSettings() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirmingBought, setConfirmingBought] = useState(false);
   const [markBusy, setMarkBusy] = useState(false);
+  // "Suggest recipes with AI": pick which dishes that still need a recipe EK should look at.
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestPicked, setSuggestPicked] = useState<Set<number>>(new Set());
+  const [suggestBusy, setSuggestBusy] = useState(false);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (!business) return;
@@ -169,6 +175,37 @@ export default function SellItemsSettings() {
     setSelected(new Set());
   }
 
+  // Dishes made here with no recipe yet (turned-off and bought items are never offered).
+  const needRecipe = all.filter(
+    (item) => item.active && item.item_kind !== 'bought' && item.recipe_status === 'none',
+  );
+
+  function openSuggest() {
+    setSuggestPicked(new Set(needRecipe.map((item) => item.id))); // all ticked by default
+    setSuggestError(null);
+    setSuggesting(true);
+  }
+
+  async function startSuggest() {
+    if (!business || suggestPicked.size === 0) return;
+    setSuggestBusy(true);
+    setSuggestError(null);
+    try {
+      const run = await authedFetch<{ scan_id: number; dishes: number }>(
+        `/businesses/${business.id}/ai/ek-setup/for-dishes/`,
+        { method: 'POST', body: { dish_ids: [...suggestPicked] } },
+      );
+      setSuggesting(false);
+      router.push(
+        `/menu-scan/ek?businessId=${business.id}&scanId=${run.scan_id}&returnTo=settings&count=${run.dishes}`,
+      );
+    } catch (err) {
+      setSuggestError(err instanceof ApiError && err.message ? err.message : ss.suggestFailed);
+    } finally {
+      setSuggestBusy(false);
+    }
+  }
+
   async function confirmMarkBought() {
     if (!business || selected.size === 0) return;
     setMarkBusy(true);
@@ -236,6 +273,14 @@ export default function SellItemsSettings() {
             label={sms.entryButton(sector.menuNoun)}
             variant="secondary"
             onPress={() => router.push(`/menu-scan?businessId=${business.id}&returnTo=settings`)}
+          />
+        ) : null}
+
+        {can(permissions, 'sellitems.manage') && needRecipe.length > 0 ? (
+          <Button
+            label={ss.suggestRecipes(needRecipe.length)}
+            variant="secondary"
+            onPress={openSuggest}
           />
         ) : null}
 
@@ -406,6 +451,33 @@ export default function SellItemsSettings() {
         onConfirm={() => void confirmDeletion()}
         onCancel={() => setDeleting(null)}
       />
+      <Sheet visible={suggesting} onClose={() => setSuggesting(false)} title={ss.suggestTitle}>
+        <View style={styles.suggestSheet}>
+          <Small style={styles.rowMeta}>{ss.suggestHelp}</Small>
+          <Button
+            label={ss.suggestGo(suggestPicked.size)}
+            onPress={() => void startSuggest()}
+            loading={suggestBusy}
+            disabled={suggestPicked.size === 0}
+          />
+          {suggestError ? <Small style={styles.suggestError}>{suggestError}</Small> : null}
+          {needRecipe.map((item) => (
+            <Checkbox
+              key={item.id}
+              checked={suggestPicked.has(item.id)}
+              onChange={(on) =>
+                setSuggestPicked((current) => {
+                  const next = new Set(current);
+                  if (on) next.add(item.id);
+                  else next.delete(item.id);
+                  return next;
+                })
+              }
+              title={item.name}
+            />
+          ))}
+        </View>
+      </Sheet>
       <ConfirmDialog
         visible={confirmingBought}
         title={ss.markBoughtTitle(selected.size)}
@@ -571,6 +643,14 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
+  },
+  suggestSheet: {
+    gap: spacing.sm,
+    marginBottom: spacing.lg,
+  },
+  suggestError: {
+    color: colours.danger,
+    fontFamily: fonts.bodyBold,
   },
   tickCell: {
     flex: 1,

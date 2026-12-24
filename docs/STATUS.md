@@ -1283,3 +1283,5 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Follow-ups: count tests run on a frozen clock (21:00 IST, plus a 00:30 case); landing buttons say Start free trial; grace text for ended paid plans; whatsapp_override removed.
 - Performance: stock figures, gap alerts, stock list and reports are batched (about a tenth of the queries) and cached 60 s per business; gunicorn 3x4 threads;
   slow requests logged as JSON. Tab payments on UPI/card/bank need a proof photo only (no reference number). See docs/ops/performance.md.
+- Menu scan: AI recipes are now optional (switch on the review screen, off by default; stored as MenuScan.ai_recipes), options (e.g. 4/6/12 pieces) become one dish each,
+  and EK suggestions drop tap water, cap frying oil, flag big proteins and merge near-duplicate ingredient names. Later: What you sell > Suggest recipes with AI.

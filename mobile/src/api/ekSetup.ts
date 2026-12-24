@@ -22,6 +22,8 @@ export type EkDisplayQty = {
   note?: string;
   /** What EK called it when that differs from the stock item it is linked to. */
   written_as?: string;
+  /** The amount was corrected, or is unusually large for one portion: ask the owner to look. */
+  check_amount?: boolean;
   display_qty: string;
   display_unit: string;
 };
@@ -42,6 +44,7 @@ export type EkFamilyMember = EkDishRef & {
   main_item: string;
   main_note?: string;
   main_written_as?: string;
+  check_amount?: boolean;
   qty_display: string;
 };
 

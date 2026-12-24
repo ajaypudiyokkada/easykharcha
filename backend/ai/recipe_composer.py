@@ -586,6 +586,102 @@ def _sanitise_main_item_qty(name: str, unit: str, qty: float) -> tuple[str, floa
 
 _SOY_SAUCE_VARIANTS = {"dark soy sauce", "light soy sauce"}
 
+# Tap water is never a stock item (nobody buys it): dropped from every suggested recipe. Bottled water
+# is a real stock item, but only a "Water bottle" dish sells it, so it stays only there.
+_TAP_WATER = {
+    "water",
+    "hot water",
+    "cold water",
+    "warm water",
+    "lukewarm water",
+    "tap water",
+    "drinking water",
+    "boiled water",
+    "filtered water",
+    "chilled water",
+    "ice water",
+    "normal water",
+    "plain water",
+}
+_BOTTLED_WATER = {"bottled water", "water bottle", "packaged water", "mineral water"}
+_PROTEIN_WORDS = {"chicken", "mutton", "lamb", "fish", "prawn", "paneer", "beef", "pork", "tofu"}
+# Frying oil: only what a plate absorbs (about 10-20 ml) counts, never the fryer's volume.
+OIL_MAX_PER_PORTION = 20.0
+OIL_PER_PORTION = 15.0
+# A single snack plate rarely holds more main protein than this; above it the amount is flagged.
+PROTEIN_CHECK_ABOVE_G = 250.0
+
+
+def _plain_name(name: str) -> str:
+    return normalise(split_note(name)[0] or name)
+
+
+def is_tap_water(name: str) -> bool:
+    return _plain_name(name) in _TAP_WATER
+
+
+def _is_oil(name: str) -> bool:
+    words = _plain_name(name).split()
+    return bool(words) and words[-1] == "oil"
+
+
+def _is_protein(name: str) -> bool:
+    return bool(set(_plain_name(name).split()) & _PROTEIN_WORDS)
+
+
+def sanitise_family_lines(
+    dish_names: list[str],
+    members: list[dict],
+    ingredients: list[dict],
+    minor_ingredients: list[dict],
+    corrections: list[str],
+    flags: list[str],
+) -> tuple[list[dict], list[dict]]:
+    """A deterministic pass over what the model suggested, so owners never see: tap water as an
+    ingredient, a fryer's worth of oil per plate, or an implausible main protein without a warning.
+    Changes copies (the cached model reply stays as it came). A line whose amount was changed or looks
+    large carries `check_amount: True` so the screen can say "Check this amount"."""
+    sells_bottled_water = any(
+        phrase in _plain_name(dish) for dish in dish_names for phrase in _BOTTLED_WATER
+    )
+
+    def keep(ing: dict) -> bool:
+        name = _plain_name(ing["name"])
+        if name in _TAP_WATER:
+            return False
+        return not (name in _BOTTLED_WATER and not sells_bottled_water)
+
+    def fix(ing: dict) -> dict:
+        if _is_oil(ing["name"]) and ing.get("unit") in ("ml", "g"):
+            amount = float(ing.get("amount") or 0)
+            if amount > OIL_MAX_PER_PORTION:
+                corrections.append(
+                    f"{ing['name']}: {amount:g} {ing['unit']} per portion is the fryer, not the "
+                    f"plate; counted {OIL_PER_PORTION:g} {ing['unit']}"
+                )
+                return {**ing, "amount": OIL_PER_PORTION, "check_amount": True}
+        return ing
+
+    clean = [fix(ing) for ing in ingredients if keep(ing)]
+    clean_minor = [fix(ing) for ing in minor_ingredients if keep(ing)]
+
+    for member in members:
+        name = member.get("main_item_name") or ""
+        if name and _plain_name(name) in _TAP_WATER:
+            member.update({"main_item_name": "", "main_item_unit": "", "qty": 0.0})
+        elif (
+            name
+            and member.get("main_item_unit") == "g"
+            and member.get("qty", 0) > PROTEIN_CHECK_ABOVE_G
+            and _is_protein(name)
+        ):
+            member["check_amount"] = True
+            flags.append(
+                f'check this amount: "{member["dish_name"]}" has {member["qty"]:g} g of {name} '
+                "per portion"
+            )
+    return clean, clean_minor
+
 
 def _base_ingredient_names_for_family(family_dishes: list[str], bases: list[dict]) -> list[str]:
     """Every raw ingredient name already covered by a base used by any dish in this family — the
@@ -832,6 +928,9 @@ def compose_family_recipes(
             if _merge_key(ing["name"]) not in excluded_keys
         ]
 
+        ingredients, minor_ingredients = sanitise_family_lines(
+            family["dishes"], members, ingredients, minor_ingredients, corrections, flags
+        )
         _ensure_dish_ingredients(
             members, ingredients, minor_ingredients, excluded_keys, flags, corrections
         )

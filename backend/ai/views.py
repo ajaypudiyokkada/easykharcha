@@ -7,6 +7,7 @@ from django.db import IntegrityError
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from PIL import Image
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -17,6 +18,8 @@ from businesses.plans import consume_ai_photos
 
 from . import files as ai_files
 from . import limits, prompts
+from .base_discovery import expand_dish_options
+from .bought_hint import suggested_kind
 from .ek_apply import apply_ek_setup
 from .exceptions import (
     AiDailyLimitReached,
@@ -27,7 +30,13 @@ from .exceptions import (
     InvalidMenuFile,
 )
 from .jobs import process_ek_setup_run, process_menu_scan
-from .matching import match_stock_item, normalise, stock_items_by_normalised_name, unit_family
+from .matching import (
+    existing_dish_names,
+    match_stock_item,
+    normalise,
+    stock_items_by_normalised_name,
+    unit_family,
+)
 from .models import (
     AiRecipeCache,
     AiUsageKind,
@@ -152,10 +161,10 @@ class MenuScanDetailView(APIView):
         require_permission(business, request.user, "sellitems.manage")
         scan = get_object_or_404(MenuScan, id=scan_id, business=business)
 
-        data = {"id": scan.id, "status": scan.status}
+        data = {"id": scan.id, "status": scan.status, "ai_recipes": scan.ai_recipes}
         if scan.status == MenuScanStatus.DONE:
             data["is_menu"] = scan.result["is_menu"]
-            data["sections"] = scan.result["sections"]
+            data["sections"] = _review_sections(business, scan.result["sections"])
             if scan.result.get("incomplete"):
                 data["incomplete"] = True
                 data["message"] = (
@@ -164,6 +173,39 @@ class MenuScanDetailView(APIView):
         elif scan.status == MenuScanStatus.FAILED:
             data["error_code"] = scan.error_code
         return Response(data)
+
+    def patch(self, request, business_id, scan_id):
+        """The owner's "Let EK suggest recipes (AI)" choice from the review screen, kept on the scan."""
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "sellitems.manage")
+        scan = get_object_or_404(MenuScan, id=scan_id, business=business)
+        value = request.data.get("ai_recipes")
+        if not isinstance(value, bool):
+            raise ValidationError({"ai_recipes": "Send true or false."})
+        scan.ai_recipes = value
+        scan.save(update_fields=["ai_recipes"])
+        return Response({"id": scan.id, "ai_recipes": scan.ai_recipes})
+
+
+def _review_sections(business, sections: list[dict]) -> list[dict]:
+    """The scan's sections as the review screen shows them: a dish that came with options (Chicken
+    Wing: 4 / 6 / 12 pieces) becomes one row per option, named "<dish> <option>" (or "<option> <dish>"
+    for a suffix heading) with that option's own price, so each can be priced and saved as its own
+    dish. `existing` and the Bought suggestion are worked out per row from its final name."""
+    existing = existing_dish_names(business)
+    shaped = []
+    for section in sections:
+        rows = []
+        for dish in expand_dish_options(section["dishes"]):
+            row = dict(dish)
+            if row.get("expanded_from"):
+                row["variants"] = []
+                row["variant_prices"] = None
+            row["existing"] = normalise(row["name"]) in existing
+            row["suggested_kind"] = suggested_kind(row["name"])
+            rows.append(row)
+        shaped.append({**section, "dishes": rows})
+    return shaped
 
 
 def _ek_setup_payload(run: EkSetupRun) -> dict:
@@ -175,6 +217,38 @@ def _ek_setup_payload(run: EkSetupRun) -> dict:
     elif run.status == EkSetupRunStatus.FAILED:
         data["error_code"] = run.error
     return data
+
+
+class EkSetupForDishesView(APIView):
+    """ "Suggest recipes with AI" from What you sell, later: starts the same EK setup for only the
+    dishes the owner picked (the ones with "Recipe needed"). It makes a scan row of its own to hang
+    the run on (no photo, nothing to read), then the app opens the usual EK screens for it. The run
+    itself is started, gated and limited by EkSetupView like any other."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, business_id):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "sellitems.manage")
+        ids = request.data.get("dish_ids")
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+            raise ValidationError({"dish_ids": "Choose at least one dish."})
+        dishes = list(
+            business.sell_items.filter(id__in=ids, active=True)
+            .exclude(item_kind="bought")
+            .values_list("id", flat=True)
+        )
+        if not dishes:
+            raise ValidationError({"dish_ids": "Choose at least one dish that is made here."})
+        scan = MenuScan.objects.create(
+            business=business,
+            created_by=request.user,
+            status=MenuScanStatus.DONE,
+            temp_dir="",
+            ai_recipes=True,
+            result={"is_menu": True, "sections": [], "ek_dish_ids": sorted(dishes)},
+        )
+        return Response({"scan_id": scan.id, "dishes": len(dishes)}, status=201)
 
 
 class EkSetupView(APIView):
