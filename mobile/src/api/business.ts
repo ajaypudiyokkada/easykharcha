@@ -54,6 +54,8 @@ export type BillingInfo = {
   /** When grace ends and the account turns read-only. */
   grace_ends_at: string | null;
   read_only: boolean;
+  /** What ended: a trial, or a paid plan whose paid-until date passed. */
+  ended_kind: 'trial' | 'paid';
   banner: 'trial_ending' | 'grace' | 'read_only' | null;
 };
 
@@ -98,7 +100,7 @@ export type BusinessSettings = {
   open_orders_enabled: boolean;
   guest_tabs_enabled: boolean;
   whatsapp_auto_bills?: boolean;
-  /** Read-only: the plan (or an admin override) allows automatic WhatsApp bills. */
+  /** Read-only: the plan allows automatic WhatsApp bills. */
   whatsapp_available?: boolean;
   default_order_mode: 'open' | 'prepaid' | 'ask';
   show_token_on_bill: boolean;

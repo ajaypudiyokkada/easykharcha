@@ -18,7 +18,7 @@ from sales.models import Sale
 from stock.low_stock import estimated_stock_now
 from stock.models import RecipeStatus, SellItem, SellItemIngredient
 
-from .test_opening_prefill import CountChainTestBase
+from .test_opening_prefill import JUST_AFTER_MIDNIGHT_IST, CountChainTestBase
 
 
 class BigDropTests(CountChainTestBase):
@@ -215,6 +215,35 @@ class ClosingTimingTests(CountChainTestBase):
         self.assertEqual(response.status_code, 201, response.content)
 
 
+class DayBoundaryTests(CountChainTestBase):
+    """At 00:30 IST the calendar date has moved on but the business day (it starts at 05:00) has not."""
+
+    NOW = JUST_AFTER_MIDNIGHT_IST
+    PINNED = True
+
+    def test_the_business_day_is_still_yesterday_at_half_past_midnight(self):
+        self.assertEqual(timezone.localdate().isoformat(), "2026-12-16")
+        self.assertEqual(business_date_for(self.business).isoformat(), "2026-12-15")
+
+    def test_a_closing_count_after_midnight_belongs_to_the_day_before_and_is_not_early(self):
+        self.count(CountType.CLOSING, 30, {self.flour: "100"})
+        self.count(CountType.OPENING, 5, {self.flour: "100"}, today=True)
+        lines = [
+            {"stock_item": self.flour.id, "state": "counted", "counted_qty": "100"},
+            {"stock_item": self.milk.id, "state": "skipped"},
+            {"stock_item": self.eggs.id, "state": "skipped"},
+            {"stock_item": self.salt.id, "state": "skipped"},
+        ]
+        response = self.api.post(
+            f"{self.base}/counts/",
+            {"type": "closing", "idempotency_key": "late-1", "lines": lines},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        saved = StockCount.objects.get(count_type=CountType.CLOSING, business_date="2026-12-15")
+        self.assertEqual(saved.business_date.isoformat(), "2026-12-15")
+
+
 class ExpectedStockTests(CountChainTestBase):
     def setUp(self):
         super().setUp()
@@ -228,6 +257,11 @@ class ExpectedStockTests(CountChainTestBase):
         SellItemIngredient.objects.create(
             sell_item=self.dish, stock_item=self.flour, quantity=Decimal("50")
         )
+
+    def day_of(self, hours_ago):
+        """The plain calendar date a moment `hours_ago` hours back falls on: a Sale is recorded under
+        that, not under the (05:00-shifted) business day a count belongs to."""
+        return timezone.localdate(timezone.now() - timedelta(hours=hours_ago))
 
     def sale(self, source, qty, business_date, created_hours_ago):
         sale = Sale.objects.create(
@@ -245,18 +279,18 @@ class ExpectedStockTests(CountChainTestBase):
 
     def test_a_bill_made_before_the_count_is_not_subtracted_again_after_it(self):
         self.count(CountType.OPENING, 2, {self.flour: "1000"})  # the 11:00 opening
-        self.sale("invoice", "4", timezone.localdate(), created_hours_ago=3)  # the 10:30 bill
+        self.sale("invoice", "4", self.day_of(hours_ago=3), created_hours_ago=3)  # the 10:30 bill
         self.assertEqual(
             estimated_stock_now(self.business, self.flour)["estimate"], Decimal("1000")
         )
-        self.sale("invoice", "2", timezone.localdate(), created_hours_ago=1)  # after the count
+        self.sale("invoice", "2", self.day_of(hours_ago=1), created_hours_ago=1)  # after the count
         self.assertEqual(estimated_stock_now(self.business, self.flour)["estimate"], Decimal("900"))
 
     def test_the_gap_leaves_out_a_bill_made_before_the_previous_count(self):
-        self.count(CountType.OPENING, 2, {self.flour: "1000"})
-        closing = self.count(CountType.CLOSING, 0, {self.flour: "900"})
-        self.sale("invoice", "4", timezone.localdate(), created_hours_ago=3)
-        self.sale("invoice", "2", timezone.localdate(), created_hours_ago=1)
+        self.count(CountType.OPENING, 2, {self.flour: "1000"}, today=True)
+        closing = self.count(CountType.CLOSING, 0, {self.flour: "900"}, today=True)
+        self.sale("invoice", "4", self.day_of(hours_ago=3), created_hours_ago=3)
+        self.sale("invoice", "2", self.day_of(hours_ago=1), created_hours_ago=1)
         row = {r["stock_item_name"]: r for r in lines_with_gap(self.business, closing)}["Flour"]
         self.assertEqual(
             row["expected_used"], Decimal("100")
