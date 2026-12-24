@@ -46,6 +46,11 @@ class WastageEntry(models.Model):
 
     class Meta:
         ordering = ("-recorded_at", "-id")
+        indexes = [
+            models.Index(
+                fields=["business", "stock_item", "recorded_at"], name="wastage_item_time_idx"
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.quantity} of stock item {self.stock_item_id} wasted ({self.reason})"

@@ -84,6 +84,8 @@ class CountLine(models.Model):
                 fields=["count", "stock_item"], name="unique_count_line_per_item"
             )
         ]
+        # "The latest counted line of this item" — asked for every item on every stock screen.
+        indexes = [models.Index(fields=["stock_item", "state"], name="countline_item_state_idx")]
 
     def __str__(self) -> str:
         return f"{self.stock_item_id} on count {self.count_id}: {self.state}"

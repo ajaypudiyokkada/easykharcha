@@ -2,7 +2,8 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import OuterRef, Subquery
+from django.db.models import Count, OuterRef, Subquery
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
@@ -14,7 +15,7 @@ from businesses.access import owner_access_or_403
 from businesses.models import Business
 from businesses.permissions import access_or_403, permissions_for, require_permission
 from businesses.plans import check_recipe_room
-from counts.gap import unit_cost_for
+from counts.gap import unit_costs_for
 from counts.models import CountLine, CountLineState
 from purchases.models import Purchase, PurchaseLine
 from purchases.serializers import PurchaseSerializer
@@ -30,7 +31,7 @@ from .exceptions import (
     StockItemUnitLocked,
     TooManyRows,
 )
-from .history import history_reasons, reasons_sentence
+from .history import attach_history_reasons, history_reasons, reasons_sentence
 from .low_stock import default_category_for, low_stock_rows
 from .models import (
     Base,
@@ -148,9 +149,18 @@ class StockItemListView(APIView):
             if request.query_params.get("include_inactive")
             else business.stock_items.filter(active=True)
         )
+        in_dishes = (
+            SellItemIngredient.objects.filter(stock_item=OuterRef("pk"))
+            .order_by()
+            .values("stock_item")
+            .annotate(n=Count("sell_item", distinct=True))
+            .values("n")
+        )
+        base = base.annotate(used_in_dishes=Coalesce(Subquery(in_dishes), 0))
         items = attach_on_hand(
             _with_last_count_info(_with_last_purchase_info(base)), business=business
         )
+        attach_history_reasons(items)
         return Response(StockItemSerializer(items, many=True).data)
 
 
@@ -977,7 +987,9 @@ class LowStockListView(APIView):
 
         grouped: dict[str, list] = {}
         results = []
-        for row in low_stock_rows(business):
+        rows = low_stock_rows(business)
+        costs = unit_costs_for([row["stock_item"] for row in rows]) if can_see_money else {}
+        for row in rows:
             item = row["stock_item"]
             display, display_unit = display_quantities(
                 {
@@ -1000,7 +1012,7 @@ class LowStockListView(APIView):
                 "partly_unconfirmed": row["partly_unconfirmed"],
             }
             if can_see_money:
-                unit_cost = unit_cost_for(item)
+                unit_cost = costs.get(item.id)
                 entry["shortfall_value"] = (
                     (row["suggested_order_qty"] * unit_cost) if unit_cost is not None else None
                 )

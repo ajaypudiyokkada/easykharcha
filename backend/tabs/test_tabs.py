@@ -11,7 +11,7 @@ from businesses.creation import create_business
 from businesses.models import Access, AccessRole
 from invoices.models import Invoice, StoredImage, StoredImageKind
 from stock.models import SellItem
-from tabs.models import Tab, TabStatus
+from tabs.models import Tab, TabPayment, TabStatus
 
 
 class TabTests(TestCase):
@@ -100,20 +100,50 @@ class TabTests(TestCase):
         self.pay(tab, {"mode": "cash", "amount": "600.01"}, expect=400)
         self.assertEqual(Invoice.objects.filter(tab=tab, payment_status="paid").count(), 0)
 
-    def test_non_cash_needs_a_reference_and_a_proof(self):
+    def test_non_cash_needs_a_proof_photo_and_no_reference(self):
         _, _, _, tab = self.three_bills()
-        self.pay(tab, {"mode": "upi", "amount": "100"}, expect=400)
-        self.pay(tab, {"mode": "upi", "amount": "100", "reference": "UTR1"}, expect=400)
-        proof = self.proof()
-        self.pay(tab, {"mode": "upi", "amount": "100", "reference": "UTR1", "proof_id": proof.id})
+        url = self.base + f"tabs/{tab.id}/payments/"
+        # Without a proof: refused, and the message is about the photo, never a reference number.
+        res = self.api.post(url, {"mode": "upi", "amount": "100"}, format="json")
+        self.assertEqual(res.status_code, 400, res.content)
+        body = res.content.decode()
+        self.assertIn("Add a photo of the payment proof.", body)
+        self.assertNotIn("reference", body.lower())
+        # A reference alone is not enough either.
+        res = self.api.post(url, {"mode": "upi", "amount": "100", "reference": "X"}, format="json")
+        self.assertEqual(res.status_code, 400, res.content)
+        # With a proof and no reference at all it saves, for every digital mode.
+        for mode in ("upi", "card", "bank_transfer"):
+            self.pay(tab, {"mode": mode, "amount": "10", "proof_id": self.proof().id})
+        self.assertEqual(
+            set(TabPayment.objects.filter(tab=tab).values_list("reference", flat=True)), {""}
+        )
+
+    def test_cash_needs_no_proof_and_no_reference(self):
+        _, _, _, tab = self.three_bills()
+        self.pay(tab, {"mode": "cash", "amount": "25"})
+        self.assertEqual(TabPayment.objects.get(tab=tab).proof_id, None)
+
+    def test_a_reference_that_is_sent_is_ignored(self):
+        _, _, _, tab = self.three_bills()
+        self.pay(
+            tab, {"mode": "upi", "amount": "40", "reference": "UTR9", "proof_id": self.proof().id}
+        )
+        self.assertEqual(TabPayment.objects.get(tab=tab).reference, "")
+
+    def test_an_old_payment_still_shows_its_reference_in_the_tab(self):
+        _, _, _, tab = self.three_bills()
+        TabPayment.objects.create(
+            tab=tab, amount=Decimal("5"), mode="upi", reference="UTR-OLD", received_by=self.owner
+        )
+        detail = self.api.get(self.base + f"tabs/{tab.id}/").json()
+        self.assertEqual([p["reference"] for p in detail["payments"]], ["UTR-OLD"])
 
     def test_the_payment_proof_is_for_the_owner_only_and_needs_a_proof(self):
         _, _, _, tab = self.three_bills()
         cash = self.pay(tab, {"mode": "cash", "amount": "50"})
         proof = self.proof()
-        upi = self.pay(
-            tab, {"mode": "upi", "amount": "100", "reference": "UTR1", "proof_id": proof.id}
-        )
+        upi = self.pay(tab, {"mode": "upi", "amount": "100", "proof_id": proof.id})
         url = self.base + f"tabs/{tab.id}/payments/%s/proof/"
         # A cash payment has no proof.
         self.assertEqual(self.api.get(url % cash["payment_id"]).status_code, 404)

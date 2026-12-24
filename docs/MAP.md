@@ -55,6 +55,7 @@ One line per item. Current as of Step 16. Backend API prefix on every endpoint b
   Step 43b1c2a: `estimated_stock_now`'s usage subtraction now covers unconfirmed recipes too (not
   confirmed-only), flagging `partly_unconfirmed` rather than hiding it — threaded through
   `low_stock_rows`/`LowStockListView`/the `low_stock` alert.
+- Performance: `stock/on_hand_batch.py` (`figures()` — every item's on-hand/low-stock numbers in ~9 queries, cached 60 s per business under a stock version bumped by `stock/signals.py` + `config/request_logging.py`'s StockVersionMiddleware; SlowRequestMiddleware logs API calls over 800 ms as JSON), `counts/gap.py` `GapBatch` (batched `lines_with_gap`), `counts/gap.py` `unit_costs_for`, `stock/history.py` `attach_history_reasons`; `stock/perf_seed.py` + `scripts/perf_endpoints.py` measure it; query-count tests `stock/test_endpoint_queries.py`. See docs/ops/performance.md.
 - `wastage/` — wastage entries; models.py (WastageEntry — Step U1b-1 widened `unit_cost_at_entry`
   to 4dp/12 digits, matching `usual_price`), views.py, serializers.py, urls.py
 - `sales/` — manual sales entries (one row per sell item per business date); models.py (Sale), views.py, serializers.py, exceptions.py, urls.py

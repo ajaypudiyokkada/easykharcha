@@ -21,8 +21,8 @@ const MODES: { value: Mode; label: string }[] = [
 ];
 
 /** Settle full (amount locked to the balance) or Pay part (more than 0, less than the balance).
- * Cash needs nothing more; other modes need a reference number and a proof photo, and Complete stays
- * disabled until they are filled. */
+ * Cash needs nothing more; UPI, card and bank transfer need a photo of the payment proof (no
+ * reference number), and Complete stays disabled until it is added. */
 export function TabPaymentSheet({
   tab,
   full,
@@ -38,7 +38,6 @@ export function TabPaymentSheet({
   const businessId = businesses[0]?.id;
   const [mode, setMode] = useState<Mode>('cash');
   const [amount, setAmount] = useState(full ? tab.balance : '');
-  const [reference, setReference] = useState('');
   const [proofId, setProofId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +48,7 @@ export function TabPaymentSheet({
     ? true
     : amount.trim() !== '' && Number.isFinite(typed) && typed > 0 && typed < balance;
   const nonCash = mode !== 'cash';
-  const ready = amountOk && (!nonCash || (reference.trim() !== '' && proofId !== null));
+  const ready = amountOk && (!nonCash || proofId !== null);
 
   async function complete() {
     if (!businessId || !ready || saving) return;
@@ -64,7 +63,7 @@ export function TabPaymentSheet({
           body: {
             mode,
             amount: sent,
-            ...(nonCash ? { reference: reference.trim(), proof_id: proofId } : {}),
+            ...(nonCash ? { proof_id: proofId } : {}),
           },
         },
       );
@@ -98,13 +97,7 @@ export function TabPaymentSheet({
         />
         {nonCash ? (
           <>
-            <TextField
-              label={s.reference}
-              value={reference}
-              onChangeText={setReference}
-              maxLength={60}
-            />
-            <ProofField proofId={proofId} onChange={setProofId} label={s.proof} />
+            <ProofField proofId={proofId} onChange={setProofId} label={s.proofLabel} />
           </>
         ) : null}
         {error ? <Banner kind="error">{error}</Banner> : null}

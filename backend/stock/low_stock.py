@@ -208,13 +208,17 @@ def low_stock_rows(business: Business) -> list[dict]:
     low_stock alert and the shopping-list endpoint both read, so the two never disagree. Each row
     includes `suggested_order_qty`: enough to reach (days of cover + 1 day) of average usage, or
     (when there's no usage data to project from) enough to clear the fixed-minimum threshold."""
-    today = _business_today(business)
+    from .on_hand_batch import figures
+
+    items = list(business.stock_items.filter(active=True))
+    batch = figures(business, items)  # every item in a fixed set of queries, shared and cached
     rows = []
-    for item in business.stock_items.filter(active=True):
-        estimate_info = estimated_stock_now(business, item)
+    for item in items:
+        figs = batch[item.id]
+        estimate_info = figs.estimate
         if estimate_info is None:
             continue
-        avg_daily_usage = avg_daily_expected_usage(business, item, today)
+        avg_daily_usage = figs.avg_daily
         threshold = effective_threshold(item, avg_daily_usage)
         if threshold is None:
             continue

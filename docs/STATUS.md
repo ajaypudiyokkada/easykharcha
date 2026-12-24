@@ -1281,3 +1281,5 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
 - Bought-in items: an existing dish can be switched Made here <-> Sold as bought (Edit sheet), several at once (What you sell > Select), and the menu scan
   suggests Bought for ready-made items. Bought items link 1:1 to a same-name stock item, need no recipe, and cost/count like any stock item.
 - Follow-ups: count tests run on a frozen clock (21:00 IST, plus a 00:30 case); landing buttons say Start free trial; grace text for ended paid plans; whatsapp_override removed.
+- Performance: stock figures, gap alerts, stock list and reports are batched (about a tenth of the queries) and cached 60 s per business; gunicorn 3x4 threads;
+  slow requests logged as JSON. Tab payments on UPI/card/bank need a proof photo only (no reference number). See docs/ops/performance.md.

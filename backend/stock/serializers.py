@@ -242,13 +242,23 @@ class StockItemSerializer(serializers.ModelSerializer):
     def get_restored(self, obj: StockItem) -> bool:
         return bool(getattr(obj, "restored", False))
 
+    def _reasons(self, obj: StockItem) -> list[str]:
+        # A list view fills `_history_reasons` for all its items at once (attach_history_reasons).
+        reasons = getattr(obj, "_history_reasons", None)
+        if reasons is None:
+            reasons = obj._history_reasons = history_reasons(obj)
+        return reasons
+
     def get_history_reasons(self, obj: StockItem) -> list[str]:
-        return history_reasons(obj)
+        return self._reasons(obj)
 
     def get_unit_locked(self, obj: StockItem) -> bool:
-        return bool(history_reasons(obj))
+        return bool(self._reasons(obj))
 
     def get_used_in_dishes_count(self, obj: StockItem) -> int:
+        counted = getattr(obj, "used_in_dishes", None)  # annotated by the list view
+        if counted is not None:
+            return counted
         return obj.used_in.values("sell_item_id").distinct().count()
 
     def get_usual_price_per_major_unit(self, obj: StockItem) -> str | None:
