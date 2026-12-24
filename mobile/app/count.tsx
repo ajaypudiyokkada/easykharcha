@@ -5,13 +5,17 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { ApiError } from '../src/api/client';
 import type {
   CountForm,
+  CountFormArea,
   CountFormItem,
+  CountListInfo,
   CountPrefill,
   CountsTodayStatus,
   CountType,
 } from '../src/api/counts';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
+import { AreaCount } from '../src/count/AreaCount';
+import { countedAndKept, groupByArea } from '../src/count/areas';
 import { CompactCount, type CompactLine } from '../src/count/CompactCount';
 import { EntryCard } from '../src/countImport/EntryCard';
 import { defaultEntryUnit } from '../src/forms/QuantityInput';
@@ -70,6 +74,11 @@ export default function Count() {
   const [locked, setLocked] = useState(false);
   const [today, setToday] = useState<CountsTodayStatus | null>(null);
   const [items, setItems] = useState<CountFormItem[]>([]);
+  // C1/C2: which list (daily or full) and which shelf the person is on.
+  const [areas, setAreas] = useState<CountFormArea[]>([]);
+  const [listInfo, setListInfo] = useState<CountListInfo | null>(null);
+  const [listKind, setListKind] = useState<'daily' | 'full'>('full');
+  const [areaIndex, setAreaIndex] = useState(0);
   // An opening count started from the last closing count: where those numbers came from.
   const [prefillInfo, setPrefillInfo] = useState<CountPrefill | null>(null);
   const [lines, setLines] = useState<Record<number, LineState>>({});
@@ -128,6 +137,11 @@ export default function Count() {
         `/businesses/${business.id}/counts/form/?type=${nextType}`,
       );
       setItems(form.items);
+      setAreas(form.areas ?? []);
+      setListInfo(form.list ?? null);
+      // A first-ever count lists everything; otherwise the day decides (the full list on the weekly day).
+      setListKind(todayStatus.is_first_count || !form.list ? 'full' : form.list.default);
+      setAreaIndex(0);
       setPrefillInfo(form.prefill ?? null);
 
       const loaded = await countDraftStorage.load(business.id, nextType);
@@ -283,16 +297,25 @@ export default function Count() {
     : countType === 'closing'
       ? s.closingTitle
       : s.openingTitle;
-  const handCounted = items.filter((item) => isCounted(lines[item.id] ?? emptyLine())).length;
+  // The items on today's list. An item that is not on it gets no line at all.
+  const visibleItems =
+    listKind === 'daily' ? items.filter((item) => item.count_frequency === 'daily') : items;
+  const shelves = groupByArea(visibleItems, areas, s.noShelf);
+  const useShelves = areas.length > 0 && !isFirstCount;
+  const lastShelf = !useShelves || areaIndex >= shelves.length - 1;
+  const handCounted = visibleItems.filter((item) =>
+    isCounted(lines[item.id] ?? emptyLine()),
+  ).length;
   const canSave = handCounted >= 1;
   // With a starting value on the rows: how many were changed and how many are the same as before.
-  const hasPrefill = items.some((item) => prefillText(item) !== null);
-  const changedRows = items.filter((item) =>
+  const hasPrefill = visibleItems.some((item) => prefillText(item) !== null);
+  const changedRows = visibleItems.filter((item) =>
     isChanged(item, lines[item.id]?.countedQty ?? ''),
   ).length;
-  const sameRows = items.filter((item) =>
+  const sameRows = visibleItems.filter((item) =>
     isSameAsBefore(item, lines[item.id]?.countedQty ?? ''),
   ).length;
+  const tally = countedAndKept(visibleItems, lines);
   async function submit(extraConfirmIds?: Set<number>) {
     if (!business || !countType) return;
     setFormError(null);
@@ -301,8 +324,9 @@ export default function Count() {
     try {
       const payload = {
         type: countType,
+        list: listKind,
         confirm_ids: Array.from(confirmSet),
-        lines: items.map((item) => {
+        lines: visibleItems.map((item) => {
           const line = lines[item.id] ?? emptyLine();
           // A blank row is sent as skipped (it keeps its previous value), so the server still
           // sees every active item addressed.
@@ -313,7 +337,7 @@ export default function Count() {
             counted_qty: skipped ? null : line.countedQty.trim(),
             entry_unit: skipped ? null : line.entryUnit,
             // A row left at the value the form started it at (the server checks it really is).
-            prefilled: !skipped && isSameAsBefore(item, line.countedQty),
+            prefilled: !skipped && isSameAsBefore(item, line.countedQty) && !line.confirmed,
           };
         }),
         ...(closeEarly.current ? { close_early: true } : {}),
@@ -433,13 +457,24 @@ export default function Count() {
           showForm ? (
             <BottomActionBar
               primaryLabel={
-                hasPrefill
-                  ? s.saveChanged(changedRows, sameRows)
-                  : s.saveCounted(handCounted, items.length)
+                !lastShelf
+                  ? s.nextArea(shelves[areaIndex + 1].name)
+                  : useShelves && hasPrefill
+                    ? s.saveKept(tally.counted, tally.kept)
+                    : hasPrefill
+                      ? s.saveChanged(changedRows, sameRows)
+                      : s.saveCounted(handCounted, visibleItems.length)
               }
-              onPrimaryPress={() => submit()}
+              onPrimaryPress={() => {
+                if (!lastShelf) {
+                  setAreaIndex((index) => index + 1);
+                  if (typeof window !== 'undefined') window.scrollTo?.({ top: 0 });
+                } else {
+                  void submit();
+                }
+              }}
               primaryLoading={saving}
-              primaryDisabled={!canSave}
+              primaryDisabled={lastShelf && !canSave}
             />
           ) : undefined
         }
@@ -526,13 +561,58 @@ export default function Count() {
             ) : null}
             {formError ? <Small style={styles.errorText}>{formError}</Small> : null}
 
-            <CompactCount
-              items={items}
-              lines={lines}
-              onChange={updateLine}
-              onClearAll={prefillInfo ? clearAll : undefined}
-              focusItemId={focusItemId}
-            />
+            {listInfo && !isFirstCount ? (
+              <View style={styles.listToggle}>
+                <View style={styles.listChips}>
+                  {(
+                    [
+                      ['daily', s.listDaily(listInfo.daily_count)],
+                      ['full', s.listFull(listInfo.weekly_day_label, listInfo.full_count)],
+                    ] as const
+                  ).map(([kind, label]) => (
+                    <Pressable
+                      key={kind}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: listKind === kind }}
+                      onPress={() => {
+                        setListKind(kind);
+                        setAreaIndex(0);
+                      }}
+                      style={[styles.listChip, listKind === kind ? styles.listChipOn : null]}
+                    >
+                      <Small style={styles.listChipText}>{label}</Small>
+                    </Pressable>
+                  ))}
+                </View>
+                <Small style={styles.subtitle}>
+                  {listKind === 'daily'
+                    ? s.listSubtitleDaily(listInfo.daily_minutes)
+                    : s.listSubtitleFull(listInfo.full_minutes)}
+                </Small>
+              </View>
+            ) : null}
+
+            {useShelves ? (
+              <AreaCount
+                groups={shelves}
+                areaIndex={areaIndex}
+                onAreaIndex={setAreaIndex}
+                lines={lines}
+                onChange={updateLine}
+                focusItemId={focusItemId}
+              />
+            ) : (
+              <CompactCount
+                items={visibleItems}
+                lines={lines}
+                onChange={updateLine}
+                onClearAll={prefillInfo ? clearAll : undefined}
+                focusItemId={focusItemId}
+              />
+            )}
+            {useShelves && lastShelf && hasPrefill && tally.kept > 0 ? (
+              <Small style={styles.subtitle}>{s.keptNote(tally.kept)}</Small>
+            ) : null}
           </>
         )}
       </Screen>
@@ -633,6 +713,19 @@ const styles = StyleSheet.create({
     color: colours.muted,
   },
   topLine: { gap: spacing.xs },
+  listToggle: { gap: spacing.xs },
+  listChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  listChip: {
+    minHeight: MIN_TOUCH_TARGET,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.pill,
+    backgroundColor: colours.card,
+  },
+  listChipOn: { borderColor: colours.primary, backgroundColor: colours.mint },
+  listChipText: { fontFamily: fonts.bodyExtraBold },
   links: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.lg },
   link: { minHeight: MIN_TOUCH_TARGET, justifyContent: 'center' },
   linkText: {

@@ -26,6 +26,10 @@ export type StockItem = {
   shared: boolean;
   /** Salt, spices, oil, sauces, water: left out of recipes and dish cost (tracked from purchases). */
   is_consumable: boolean;
+  /** C1: counted every day, or once a week. */
+  count_frequency: 'daily' | 'weekly';
+  /** C2: the shelf it is kept on (a storage area id), or null. */
+  storage_area: number | null;
   goes_off: boolean;
   shelf_life_days: number | null;
   /** Free text, "" means Ungrouped — canonicalised case-insensitively against this business's

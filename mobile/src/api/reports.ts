@@ -1,3 +1,4 @@
+import type { SpotRow } from './counts';
 export type ReportPeriod = 'today' | '7d' | '30d' | '90d';
 
 export type ReportBucket = {
@@ -89,6 +90,8 @@ export type ReportsSummary = {
   sales_vs_cost: SalesVsCost;
   /** What was bought of salt, spices, oil and sauces: left out of dish costs. */
   kitchen_consumables: { amount: string; pct_of_sales: string | null };
+  /** C4: spot checks in the period: counted against expected, newest first. */
+  spot_checks: SpotRow[];
   biggest_gaps: BiggestGaps;
   /** Step 45b1c2b (docs/BASES_PLAN.md sec 5, Decision 5): revenue-weighted, business-level —
    * Home's "Recipes cover X% of your sales" banner. null when there were no sales in the window. */

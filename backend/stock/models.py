@@ -59,6 +59,31 @@ class LowStockCategory(models.TextChoices):
     PACKAGING_CLEANING = "packaging_cleaning", "Packaging and cleaning"
 
 
+class CountFrequency(models.TextChoices):
+    DAILY = "daily", "daily"
+    WEEKLY = "weekly", "weekly"
+
+
+class StorageArea(models.Model):
+    """A place stock is kept (Freezer, Fridge, Dry store, Drinks counter, Other): the count form walks
+    these in `order`."""
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name="storage_areas")
+    name = models.CharField(max_length=40)
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ("order", "id")
+        constraints = [
+            models.UniqueConstraint(
+                Lower("name"), "business", name="unique_storage_area_name_per_business"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class StockItem(models.Model):
     """Something a business buys. No recipes, quantities or costing here yet — just what it is."""
 
@@ -112,6 +137,15 @@ class StockItem(models.Model):
     # Salt, spices, oil, sauces, garnish, water: recipes leave them out (see stock/consumables.py).
     # A new item is marked from its name; the owner can change it on the stock item sheet.
     is_consumable = models.BooleanField(default=False)
+    # C1: what the opening and closing counts list on an ordinary day. "daily" items are counted every
+    # day; "weekly" ones only on the business's weekly count day (or when staff open the full list).
+    count_frequency = models.CharField(
+        max_length=6, choices=CountFrequency.choices, default=CountFrequency.DAILY
+    )
+    # C2: where the item is kept, so a count can walk the shelves in order.
+    storage_area = models.ForeignKey(
+        "StorageArea", null=True, blank=True, on_delete=models.SET_NULL, related_name="items"
+    )
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="stock_items_created"
     )

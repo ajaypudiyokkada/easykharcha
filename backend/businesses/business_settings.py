@@ -33,6 +33,10 @@ FIELDS = (
     "whatsapp_auto_bills",
     "wait_amber_minutes",
     "wait_red_minutes",
+    "weekly_count_day",
+    "spot_checks_enabled",
+    "spot_check_items",
+    "spot_checks_per_day",
 )
 
 
@@ -88,6 +92,9 @@ class BusinessSettingsSerializer(serializers.ModelSerializer):
 
     wait_amber_minutes = serializers.IntegerField(min_value=1, max_value=240)
     wait_red_minutes = serializers.IntegerField(min_value=1, max_value=240)
+    weekly_count_day = serializers.IntegerField(min_value=0, max_value=6)
+    spot_check_items = serializers.IntegerField(min_value=3, max_value=5)
+    spot_checks_per_day = serializers.IntegerField(min_value=1, max_value=3)
 
     def validate(self, attrs):
         current = self.instance

@@ -107,7 +107,9 @@ def effective_threshold(stock_item: StockItem, avg_daily_usage: Decimal) -> Deci
     return max(fixed, days_based)
 
 
-def estimated_stock_now(business: Business, stock_item: StockItem, as_of=None) -> dict | None:
+def estimated_stock_now(
+    business: Business, stock_item: StockItem, as_of=None, before_count_id=None
+) -> dict | None:
     """last count + purchases since - wastage since - expected usage since. Step 43b1c2a: the usage
     part now counts ALL recipes (confirmed and unconfirmed/suggested), not confirmed-only, since an
     estimate that ignores a suggested-but-unreviewed recipe's usage *overstates* available stock —
@@ -117,12 +119,11 @@ def estimated_stock_now(business: Business, stock_item: StockItem, as_of=None) -
     rules in counts/gap.py — it does not gate this estimate. None if this item has never been
     counted — there's no baseline to estimate from at all."""
     as_of = as_of or timezone.now()
-    last_line = (
-        CountLine.objects.filter(stock_item=stock_item, state=CountLineState.COUNTED)
-        .select_related("count")
-        .order_by("-count__submitted_at", "-id")
-        .first()
-    )
+    last_lines = CountLine.objects.filter(stock_item=stock_item, state=CountLineState.COUNTED)
+    if before_count_id is not None:
+        # "What was it expected to be just before this count": leave that count's own line out.
+        last_lines = last_lines.exclude(count_id=before_count_id)
+    last_line = last_lines.select_related("count").order_by("-count__submitted_at", "-id").first()
     if last_line is None or last_line.counted_qty is None:
         return None
 

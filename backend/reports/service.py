@@ -18,6 +18,7 @@ from django.utils import timezone
 from businesses.models import Business
 from counts.gap import lines_with_gap, unit_costs_for
 from counts.models import CountType, StockCount
+from counts.spot_report import spot_rows
 from purchases.models import Purchase, PurchaseLine
 from sales.models import Sale
 from stock.models import RecipeStatus
@@ -533,6 +534,7 @@ def summary_for(business: Business, period: str, item_id: int | None) -> dict:
         ),
         "price_trend": _price_trend(business, window_start_dt, window_end_dt, item_id),
         "sales_vs_cost": sales_vs_cost,
+        "spot_checks": spot_rows(business, window_start_dt, window_end_dt),
         "kitchen_consumables": _kitchen_consumables(
             business,
             window_start_dt,

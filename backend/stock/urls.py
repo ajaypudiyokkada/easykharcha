@@ -1,5 +1,12 @@
 from django.urls import path
 
+from .count_setup_views import (
+    DailyCountItemsView,
+    StockItemsStorageAreaView,
+    StorageAreaDetailView,
+    StorageAreaListView,
+    StorageAreaOrderView,
+)
 from .recipe_views import (
     BestSellersView,
     RecipesBulkView,
@@ -25,6 +32,31 @@ from .views import (
 )
 
 urlpatterns = [
+    path(
+        "businesses/<int:business_id>/stock-items/count-frequency/",
+        DailyCountItemsView.as_view(),
+        name="count-frequency",
+    ),
+    path(
+        "businesses/<int:business_id>/stock-items/storage-area/",
+        StockItemsStorageAreaView.as_view(),
+        name="stock-items-storage-area",
+    ),
+    path(
+        "businesses/<int:business_id>/storage-areas/",
+        StorageAreaListView.as_view(),
+        name="storage-areas",
+    ),
+    path(
+        "businesses/<int:business_id>/storage-areas/order/",
+        StorageAreaOrderView.as_view(),
+        name="storage-areas-order",
+    ),
+    path(
+        "businesses/<int:business_id>/storage-areas/<int:area_id>/",
+        StorageAreaDetailView.as_view(),
+        name="storage-area-detail",
+    ),
     path(
         "businesses/<int:business_id>/sell-items/recipes/bulk/",
         RecipesBulkView.as_view(),

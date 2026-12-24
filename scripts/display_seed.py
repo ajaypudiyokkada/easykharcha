@@ -138,11 +138,23 @@ stock[3].pack_size_base_qty = Decimal("12")
 stock[3].pack_name = "crate"
 stock[3].save(update_fields=["pack_size_base_qty", "pack_name"])
 _state = os.environ.get("DISPLAY_COUNT_STATE", "closing")
+from counts.business_day import business_date_for as _business_date_for
+
+business.refresh_from_db()  # the seed sets the time zone through the API
+if _state == "opening":
+    # This state ends in Pacific/Pago_Pago (set last, below), so that is the zone whose business day counts.
+    from zoneinfo import ZoneInfo as _ZoneInfo
+
+    _bd = (
+        now.astimezone(_ZoneInfo("Pacific/Pago_Pago")) - _td(hours=business.settings.day_starts_hour)
+    ).date()
+else:
+    _bd = _business_date_for(business)  # today's business day (before 05:00 it is still yesterday)
 if _state != "starting":
     count = StockCount.objects.create(
         business=business,
         count_type=CountType.OPENING,
-        business_date=timezone.localdate() - (_td(days=1) if _state == "opening" else _td(0)),
+        business_date=_bd - (_td(days=1) if _state == "opening" else _td(0)),
         counted_by=owner,
         deadline_at=now,
     )
@@ -158,13 +170,21 @@ if _state == "opening":
     # and plus the purchases recorded since.
     _closing = StockCount.objects.create(
         business=business, count_type=CountType.CLOSING,
-        business_date=timezone.localdate() - _td(days=1), counted_by=owner, deadline_at=now,
+        business_date=_bd - _td(days=1), counted_by=owner, deadline_at=now,
     )
     StockCount.objects.filter(id=_closing.id).update(submitted_at=now - _td(hours=3))
     for item in stock[:8]:
         CountLine.objects.create(
             count=_closing, stock_item=item, counted_qty=Decimal("5"), state=CountLineState.COUNTED
         )
+# Counting: the first 8 stock items are daily, the rest weekly; the shelves are guessed on first use.
+StockItem.objects.filter(id__in=[i.id for i in stock[8:]]).update(count_frequency="weekly")
+if _state == "closing":
+    # Today's opening is done and the first sale was hours ago, so a spot check is due now; closing is
+    # late in the day so it has not expired whatever time the check runs.
+    _s = business.settings
+    _s.closing_count_hour = 23
+    _s.save(update_fields=["closing_count_hour"])
 for i, item in enumerate(stock[:3]):
     WastageEntry.objects.create(
         business=business, stock_item=item, quantity=Decimal("2"), reason="spoiled",
@@ -360,6 +380,11 @@ print("COUNTIMPORT", _count_import.id)
 from invoices.models import Invoice as _Invoice
 
 print("BILLTOKEN", _Invoice.objects.filter(business=business).order_by("id").first().public_token)
+if _state == "closing":
+    # The first sale was hours ago, so a spot check is due now (done last: the bills above exist by here).
+    from sales.models import Sale as _Sale
+
+    _Sale.objects.filter(business=business).update(created_at=now - _td(hours=5))
 print("SEED OK", business.id, t1["order_id"])
 
 # The opening-count state ends with a time zone eleven hours behind UTC, so "now" is early in the business

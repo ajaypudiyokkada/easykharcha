@@ -7,6 +7,7 @@ from .models import (
     BASE_UNIT_FAMILY_CHOICES,
     Base,
     BaseIngredient,
+    CountFrequency,
     FoodType,
     ItemKind,
     LowStockCategory,
@@ -135,6 +136,8 @@ class StockItemUpdateSerializer(serializers.Serializer):
     supplier = serializers.CharField(max_length=120, required=False, allow_blank=True)
     shared = serializers.BooleanField(required=False)
     is_consumable = serializers.BooleanField(required=False)
+    count_frequency = serializers.ChoiceField(choices=CountFrequency.choices, required=False)
+    storage_area = serializers.IntegerField(required=False, allow_null=True)
     goes_off = serializers.BooleanField(required=False)
     shelf_life_days = serializers.IntegerField(required=False, allow_null=True, min_value=1)
     group = serializers.CharField(max_length=40, required=False, allow_blank=True)
@@ -226,6 +229,8 @@ class StockItemSerializer(serializers.ModelSerializer):
             "supplier",
             "shared",
             "is_consumable",
+            "count_frequency",
+            "storage_area",
             "goes_off",
             "shelf_life_days",
             "group",

@@ -15,7 +15,13 @@ import type {
 } from '../src/api/reports';
 import { useAuth } from '../src/auth/AuthContext';
 import { can } from '../src/auth/permissions';
-import { formatBusinessDay, formatDate, formatRupees, formatSoldQty } from '../src/format';
+import {
+  formatBusinessDay,
+  formatDate,
+  formatDateTime,
+  formatRupees,
+  formatSoldQty,
+} from '../src/format';
 import { strings } from '../src/strings';
 import { colours, fonts, radii, spacing } from '../src/theme/tokens';
 import {
@@ -202,6 +208,32 @@ export default function Reports() {
               timezone={timezone}
               onViewSales={() => pushRoute(router, '/sales')}
             />
+            <Card style={styles.listCard}>
+              <Heading level={3}>{strings.spot.reportTitle}</Heading>
+              <Body style={styles.muted}>{strings.spot.reportHelp}</Body>
+              {data.spot_checks.length === 0 ? (
+                <Body style={styles.muted}>{strings.spot.reportEmpty}</Body>
+              ) : (
+                data.spot_checks.slice(0, 12).map((row, index) => (
+                  <View key={`${row.count_id}-${row.stock_item}-${index}`} style={styles.spotRow}>
+                    <Body style={row.big ? styles.spotBig : styles.spotName}>{row.name}</Body>
+                    <Small style={styles.muted}>
+                      {`${strings.spot.reportCounted} ${row.counted} ${row.unit}`}
+                      {row.expected !== null
+                        ? ` · ${strings.spot.reportExpected} ${row.expected}`
+                        : ''}
+                      {row.difference !== null
+                        ? ` · ${strings.spot.reportDiff} ${row.difference}`
+                        : ''}
+                    </Small>
+                    <Small style={styles.muted}>
+                      {strings.spot.reportBy(row.by, formatDateTime(row.at, timezone))}
+                      {row.big ? ` · ${strings.spot.reportBig}` : ''}
+                    </Small>
+                  </View>
+                ))
+              )}
+            </Card>
             <Card style={styles.listCard}>
               <Heading level={3}>{s.kitchenConsumables.title}</Heading>
               <Heading level={2}>{formatRupees(data.kitchen_consumables.amount)}</Heading>
@@ -626,6 +658,9 @@ const styles = StyleSheet.create({
   cardWrap: {
     gap: spacing.sm,
   },
+  spotRow: { gap: 2, paddingVertical: spacing.xs },
+  spotName: { fontFamily: fonts.bodyExtraBold },
+  spotBig: { fontFamily: fonts.bodyExtraBold, color: colours.danger },
   muted: {
     color: colours.muted,
   },

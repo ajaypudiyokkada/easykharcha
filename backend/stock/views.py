@@ -268,6 +268,12 @@ class StockItemDetailView(APIView):
             if blocking:
                 raise StockItemInUse(blocking)
 
+        if "storage_area" in data:
+            area_id = data.pop("storage_area")
+            if area_id is not None and not business.storage_areas.filter(id=area_id).exists():
+                raise ValidationError({"storage_area": "Choose a shelf from this business."})
+            data["storage_area_id"] = area_id
+
         changed = sorted(data.keys())
         before = {f: jsonable(getattr(item, f)) for f in changed}
         for field, value in data.items():

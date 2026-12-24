@@ -297,6 +297,12 @@ class BusinessSettings(models.Model):
     auto_print_token = models.BooleanField(default=False)
     wait_amber_minutes = models.PositiveSmallIntegerField(default=10)
     wait_red_minutes = models.PositiveSmallIntegerField(default=20)
+    # C1: the day (0 Monday ... 6 Sunday) when opening and closing list every item, not just the daily ones.
+    weekly_count_day = models.PositiveSmallIntegerField(default=6)
+    # C4: spot checks on/off, items per check (3-5) and how many a day.
+    spot_checks_enabled = models.BooleanField(default=True)
+    spot_check_items = models.PositiveSmallIntegerField(default=4)
+    spot_checks_per_day = models.PositiveSmallIntegerField(default=1)
 
     def __str__(self) -> str:
         return f"Settings for {self.business_id}"

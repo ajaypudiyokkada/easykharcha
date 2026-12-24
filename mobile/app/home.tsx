@@ -7,6 +7,7 @@ import type { PurchaseListResponse } from '../src/api/purchases';
 import type { TodayStatus } from '../src/api/counts';
 import type { SaleDay } from '../src/api/sales';
 import type { ReportsSummary, SalesVsCost } from '../src/api/reports';
+import type { SpotCheck, SpotCheckResponse } from '../src/api/counts';
 import type { BestSellers } from '../src/api/recipes';
 import type { LowStockListResponse, SellItem } from '../src/api/stock';
 import type { WastageListResponse } from '../src/api/wastage';
@@ -336,6 +337,8 @@ function OwnerHome() {
   const [salesDay, setSalesDay] = useState<SaleDay | null>(null);
   const [needsIngredientsCount, setNeedsIngredientsCount] = useState(0);
   const [bestSellers, setBestSellers] = useState<BestSellers | null>(null);
+  // C4: a spot check that is due now (staff who can count).
+  const [spot, setSpot] = useState<SpotCheck | null>(null);
   const [checkRecipesCount, setCheckRecipesCount] = useState(0);
   // The Today status could not be loaded: the Stock card still shows, with a way in and a retry.
   const [todayFailed, setTodayFailed] = useState(false);
@@ -378,6 +381,11 @@ function OwnerHome() {
       // The same call as the Sales screen's Daily summary, so the two always show the same total.
       authedFetch<SaleDay>(`/businesses/${business.id}/sales/day/?date=${today_}`)
         .then(setSalesDay)
+        .catch(() => {});
+    }
+    if (can(permissions, 'counts.create')) {
+      authedFetch<SpotCheckResponse>(`/businesses/${business.id}/counts/spot/`)
+        .then((response) => setSpot(response.check))
         .catch(() => {});
     }
     if (isOwner) {
@@ -786,6 +794,23 @@ function OwnerHome() {
           </Heading>
           <Muted>{`${business.name} · ${formatTodayLong(timezone)}`}</Muted>
         </View>
+
+        {spot ? (
+          <Pressable
+            accessibilityRole="button"
+            style={styles.setupCard}
+            onPress={() => router.push('/spot-check')}
+          >
+            <View style={styles.setupIcon}>
+              <Icon name="info" size={20} colour={colours.card} />
+            </View>
+            <View style={styles.entryMain}>
+              <Body style={styles.attentionTitle}>{strings.spot.cardTitle(spot.items.length)}</Body>
+              <Small style={styles.entryMeta}>{strings.spot.cardBody}</Small>
+            </View>
+            <Icon name="chevronRight" size={20} colour={colours.muted} />
+          </Pressable>
+        ) : null}
 
         {setupOpen ? setupCards : null}
 

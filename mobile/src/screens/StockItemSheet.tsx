@@ -62,6 +62,7 @@ export function StockItemSheet({
   const [errors, setErrors] = useState<ReturnType<typeof validateStockItemDraft>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [areas, setAreas] = useState<{ id: number; name: string }[]>([]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [removing, setRemoving] = useState(false);
   const canRemove = !thresholdsOnly && Boolean(business?.permissions.includes('stockitems.manage'));
@@ -77,6 +78,14 @@ export function StockItemSheet({
     setDraft(stockItemToDraft(editingItem));
     setErrors({});
     setFormError(null);
+    if (business) {
+      // The shelves, for the Shelf choice (a person who cannot manage stock never sees the sheet).
+      authedFetch<{ areas: { id: number; name: string }[] }>(
+        `/businesses/${business.id}/storage-areas/`,
+      )
+        .then((response) => setAreas(response.areas))
+        .catch(() => setAreas([]));
+    }
     // Only re-seed when the sheet opens or what it's editing changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, editingItem.id]);
@@ -152,6 +161,8 @@ export function StockItemSheet({
               supplier: draft.supplier.trim(),
               shared: draft.shared,
               is_consumable: draft.isConsumable ?? undefined,
+              count_frequency: draft.countFrequency ?? undefined,
+              storage_area: draft.storageArea,
               goes_off: draft.goesOff,
               shelf_life_days:
                 draft.goesOff && draft.shelfLifeDays.trim() ? Number(draft.shelfLifeDays) : null,
@@ -192,6 +203,7 @@ export function StockItemSheet({
             showActive={!thresholdsOnly}
             canManageThresholds={!thresholdsOnly}
             thresholdsOnly={thresholdsOnly}
+            areas={areas}
           />
         </View>
         <Button

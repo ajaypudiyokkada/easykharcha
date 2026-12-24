@@ -19,12 +19,15 @@ from businesses.models import Access, Business
 from businesses.permissions import access_or_403, permissions_for, require_permission
 from countimport.models import StockCountImport
 from invoices.images import absolute_path
+from stock.storage_areas import assign_missing_areas
 from wastage.models import WastageEntry
 
 from .business_day import business_date_for
+from .count_list import LIST_FULL, list_info
 from .fix import check_fixable, fix_lines
 from .gap import lines_with_gap
 from .models import CountLine, CountLineState, CountType, OpeningSkip, StockCount
+from .moved import moved_since
 from .prefill import count_prefill
 from .serializers import CountCreateSerializer, StockCountSerializer
 from .service import clean_idempotency_key, create_count
@@ -72,13 +75,30 @@ class CountFormView(APIView):
         access = require_permission(business, request.user, "counts.create")
 
         count_type = request.query_params.get("type")
-        if count_type not in CountType.values:
+        if count_type not in (CountType.OPENING, CountType.CLOSING):
             raise ValidationError({"type": "Choose opening or closing."})
 
+        assign_missing_areas(
+            business
+        )  # a new item gets its guessed shelf the first time it is counted
+        areas = [
+            {"id": a.id, "name": a.name, "order": a.order}
+            for a in business.storage_areas.order_by("order", "id")
+        ]
         items = list(
             business.stock_items.filter(active=True)
             .order_by("name")
-            .values("id", "name", "unit", "unit_family", "pack_size_base_qty", "pack_name", "group")
+            .values(
+                "id",
+                "name",
+                "unit",
+                "unit_family",
+                "pack_size_base_qty",
+                "pack_name",
+                "group",
+                "count_frequency",
+                "storage_area_id",
+            )
         )
         # The category is only for grouping rows. A person who can review counts (Owner, Manager)
         # also gets the item's last counted quantity as a quiet hint; a counter (Head chef, Helper)
@@ -121,6 +141,17 @@ class CountFormView(APIView):
                 format(row.wastage.normalize(), "f") if row and row.wastage else None
             )
             item["prefill_source"] = row.source if row else None
+        # C3: what moved since each row's own source count (sold, bought, wasted), so the form can show
+        # those first and fold the rest into "Same as before".
+        since = {
+            item["id"]: datetime.fromisoformat(item["prefill_source"]["submitted_at"])
+            if item["prefill_source"]
+            else None
+            for item in items
+        }
+        moved = moved_since(business, items, since)
+        for item in items:
+            item["moved"] = moved.get(item["id"])
         if prefill is not None:
             source = prefill.source
             prefill_info = {
@@ -129,7 +160,16 @@ class CountFormView(APIView):
                 "source_at": source.submitted_at.isoformat() if source else None,
                 "source_by": (source.counted_by.name if source and source.counted_by else ""),
             }
-        return Response({"items": items, "prefill": prefill_info})
+        business_date = business_date_for(business)
+        daily = sum(1 for i in items if i["count_frequency"] == "daily")
+        return Response(
+            {
+                "items": items,
+                "prefill": prefill_info,
+                "areas": areas,
+                "list": list_info(business, business_date, daily, len(items)),
+            }
+        )
 
 
 class CountListCreateView(APIView):
@@ -174,6 +214,8 @@ class CountListCreateView(APIView):
 
         header = CountCreateSerializer(data=request.data)
         header.is_valid(raise_exception=True)
+        if header.validated_data["type"] == CountType.SPOT:
+            raise ValidationError({"type": "A spot check is saved from its own screen."})
         result = create_count(
             business,
             request.user,
@@ -183,6 +225,7 @@ class CountListCreateView(APIView):
             count_date=header.validated_data.get("count_date"),
             idempotency_key=clean_idempotency_key(header.validated_data.get("idempotency_key")),
             close_early=request.data.get("close_early") is True,
+            count_list=request.data.get("list") or LIST_FULL,
         )
         return Response(
             {**StockCountSerializer(result.count).data, "date_is_old": result.date_is_old},

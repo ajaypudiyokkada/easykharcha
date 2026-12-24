@@ -1289,3 +1289,5 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
   sales), one dish per card, and sizes from one dish (set one size, EK works the rest). AI suggestions are main items only, max 3.
 - Recipes part 2: laptop recipe grid (What you sell > Grid view, one save for the changed dishes), "Say the recipe" (browser speech or typing, EK parses it,
   owner confirms; counts as 1 AI use), finished foods never auto-marked as staples, sizes screen has a sticky Save all.
+- Counts made easy: daily vs weekly item lists (weekly day lists all), count by shelf with "Next: <shelf>", moved items first and "Same as before" folded, blind spot checks
+  (Home card, Reports list), Settings > Counting. Recipe grid columns are now the top-3-by-cost items only (max 12). Spot counts never feed the next opening/closing.

@@ -8,6 +8,9 @@ from stock.models import StockItem
 class CountType(models.TextChoices):
     OPENING = "opening", "Opening"
     CLOSING = "closing", "Closing"
+    # C4: a few items counted blind in the middle of the day. Never the source of a later opening or
+    # closing form; it does update each item's latest physical count (on hand, low stock).
+    SPOT = "spot", "Spot check"
 
 
 class CountSource(models.TextChoices):
@@ -47,6 +50,8 @@ class StockCount(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["business", "count_type", "business_date"],
+                # One opening and one closing a day; spot checks can be several.
+                condition=~models.Q(count_type="spot"),
                 name="unique_count_per_business_type_date",
             ),
             models.UniqueConstraint(
@@ -126,3 +131,31 @@ class CountLineEdit(models.Model):
 
     def __str__(self) -> str:
         return f"line {self.line_id}: {self.old_qty} -> {self.new_qty}"
+
+
+class SpotCheck(models.Model):
+    """C4: one planned spot check: the items EK picked for today's n-th check, until it is done or
+    expires at closing time. `count` is the StockCount (type spot) once it has been done."""
+
+    business = models.ForeignKey(
+        "businesses.Business", on_delete=models.CASCADE, related_name="spot_checks"
+    )
+    business_date = models.DateField()
+    number = models.PositiveSmallIntegerField(default=1)
+    item_ids = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    count = models.OneToOneField(
+        StockCount, null=True, blank=True, on_delete=models.SET_NULL, related_name="spot_check"
+    )
+
+    class Meta:
+        ordering = ("-business_date", "-number")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["business", "business_date", "number"], name="unique_spot_check_per_day"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"Spot check {self.number} on {self.business_date}"

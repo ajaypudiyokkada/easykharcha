@@ -1,5 +1,6 @@
 from django.urls import path
 
+from .spot_views import SpotCheckView
 from .views import (
     CountDetailView,
     CountFormView,
@@ -14,6 +15,11 @@ from .views import (
 )
 
 urlpatterns = [
+    path(
+        "businesses/<int:business_id>/counts/spot/",
+        SpotCheckView.as_view(),
+        name="count-spot",
+    ),
     path(
         "businesses/<int:business_id>/counts/form/",
         CountFormView.as_view(),

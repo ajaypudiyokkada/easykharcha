@@ -106,4 +106,11 @@ export type BusinessSettings = {
   show_token_on_bill: boolean;
   wait_amber_minutes: number;
   wait_red_minutes: number;
+  /** 0 Monday ... 6 Sunday: the day opening and closing list every item. */
+  weekly_count_day: number;
+  spot_checks_enabled: boolean;
+  /** 3-5 items in one spot check. */
+  spot_check_items: number;
+  /** How many spot checks a day (1-3). */
+  spot_checks_per_day: number;
 };
