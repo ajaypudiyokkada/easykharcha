@@ -146,6 +146,8 @@ class StockItem(models.Model):
     storage_area = models.ForeignKey(
         "StorageArea", null=True, blank=True, on_delete=models.SET_NULL, related_name="items"
     )
+    # True once a person chose the shelf: EK's name guess never moves the item after that.
+    storage_area_by_owner = models.BooleanField(default=False)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="stock_items_created"
     )

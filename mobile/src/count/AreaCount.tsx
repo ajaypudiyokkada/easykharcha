@@ -6,7 +6,7 @@ import { strings } from '../strings';
 import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { Small } from '../ui';
 import { MIN_TOUCH_TARGET } from '../ui/constants';
-import { type AreaGroup, isDone, isMoved } from './areas';
+import { type AreaGroup, countedAndKept, isDone, isMoved } from './areas';
 import { CompactLine, CountRow } from './CompactCount';
 import { isSameAsBefore } from './prefill';
 
@@ -34,6 +34,7 @@ export function AreaCount({ groups, areaIndex, onAreaIndex, lines, onChange, foc
   const moved = group.items.filter(isMoved);
   const same = group.items.filter((item) => !isMoved(item));
   const done = group.items.filter((item) => isDone(item, lines[item.id])).length;
+  const tally = countedAndKept(group.items, lines);
 
   function row(item: CountFormItem, withConfirm: boolean) {
     const line = lineOf(lines, item);
@@ -90,7 +91,11 @@ export function AreaCount({ groups, areaIndex, onAreaIndex, lines, onChange, foc
       <View style={styles.card}>
         <View style={styles.cardHead}>
           <Small style={styles.cardTitle}>{group.name}</Small>
-          <Small style={styles.muted}>{s.areaProgress(done, group.items.length)}</Small>
+          <Small style={styles.muted}>
+            {tally.kept > 0
+              ? s.areaProgressKept(tally.counted, tally.kept, group.items.length)
+              : s.areaProgress(done, group.items.length)}
+          </Small>
         </View>
         {moved.length > 0 ? (
           <>
