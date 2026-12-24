@@ -82,6 +82,8 @@ def count_prefill(business, count_type: str, business_date, item_ids) -> CountPr
                 state=CountLineState.COUNTED,
                 counted_qty__isnull=False,
             )
+            # A spot check never becomes the starting point of an opening or closing form.
+            .exclude(count__count_type=CountType.SPOT)
             .select_related("count", "count__counted_by")
             .order_by("stock_item_id", "-count__submitted_at", "-id")
         )

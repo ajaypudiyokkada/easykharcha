@@ -269,17 +269,22 @@ class GapBatch:
                 count__submitted_at__lt=count.submitted_at,
             )
             .exclude(count=count)
+            .exclude(count__count_type=CountType.SPOT)  # a spot check is never "the previous count"
             .order_by("-count__submitted_at")
         )
         self.prev: dict[int, tuple] = {}
         for row in (
-            StockItem.objects.filter(id__in=ids)
-            .annotate(
-                p_qty=Subquery(prev.values("counted_qty")[:1]),
-                p_at=Subquery(prev.values("count__submitted_at")[:1]),
-                p_type=Subquery(prev.values("count__count_type")[:1]),
+            ()
+            if count.count_type == CountType.SPOT
+            else (
+                StockItem.objects.filter(id__in=ids)
+                .annotate(
+                    p_qty=Subquery(prev.values("counted_qty")[:1]),
+                    p_at=Subquery(prev.values("count__submitted_at")[:1]),
+                    p_type=Subquery(prev.values("count__count_type")[:1]),
+                )
+                .values("id", "p_qty", "p_at", "p_type")
             )
-            .values("id", "p_qty", "p_at", "p_type")
         ):
             if row["p_at"] is not None:
                 self.prev[row["id"]] = (row["p_qty"], row["p_at"], row["p_type"])
@@ -390,13 +395,16 @@ def lines_with_gap(business: Business, count: StockCount, *, batched: bool = Tru
                 )
         else:
             prev_line = (
-                CountLine.objects.filter(
+                None
+                if count.count_type == CountType.SPOT
+                else CountLine.objects.filter(
                     stock_item=line.stock_item,
                     count__business=business,
                     state=CountLineState.COUNTED,
                     count__submitted_at__lt=count.submitted_at,
                 )
                 .exclude(count=count)
+                .exclude(count__count_type=CountType.SPOT)
                 .select_related("count")
                 .order_by("-count__submitted_at")
                 .first()

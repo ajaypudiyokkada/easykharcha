@@ -25,6 +25,7 @@ from .config import (
     UNUSUAL_VALUE_LOOKBACK_DAYS,
     UNUSUAL_VALUE_MULTIPLIER,
 )
+from .count_list import LIST_DAILY, LIST_FULL, required_items
 from .exceptions import (
     ClosingEarly,
     CountExists,
@@ -160,6 +161,7 @@ def create_count(
     source: str = CountSource.MANUAL,
     partly_saved: bool = False,
     close_early: bool = False,
+    count_list: str = LIST_FULL,
 ) -> CountResult:
     confirm_ids = confirm_ids or set()
     now = timezone.now()
@@ -213,7 +215,11 @@ def create_count(
     if not isinstance(raw_lines, list) or not raw_lines:
         raise ValidationError({"lines": "Count or skip every item before saving."})
 
-    active_items = {item.id: item for item in business.stock_items.filter(active=True)}
+    if count_list not in (LIST_DAILY, LIST_FULL):
+        raise ValidationError({"list": "Choose the daily or the full list."})
+    # The items this count has to cover: the daily list, or every item. Items that are not on the list
+    # get no line at all.
+    active_items = required_items(business, count_list)
 
     row_errors: list[dict] = []
     cleaned = []
@@ -252,7 +258,11 @@ def create_count(
 
     if seen_ids != set(active_items):
         row_errors.append(
-            {"row": 0, "field": "lines", "message": "Every stock item must be counted or skipped."}
+            {
+                "row": 0,
+                "field": "lines",
+                "message": "Every item on the list must be counted or skipped.",
+            }
         )
 
     if row_errors:
