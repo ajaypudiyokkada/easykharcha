@@ -2547,6 +2547,19 @@ export const strings = {
     linkUse: 'Use that stock item',
     linkUsed: 'Linked to your existing stock item.',
     linkUnlink: 'Make a new one instead',
+    /** The Edit item sheet's "How do you sell it?" switch for an item that already exists. */
+    switchKind: {
+      title: 'How do you sell it?',
+      made: 'Made here',
+      bought: 'Sold as bought',
+      reuses: (name: string) => `${name} is already in your stock, so it will be used.`,
+      removeRecipeTitle: 'Remove its recipe?',
+      removeRecipeBody: (name: string) =>
+        `${name} will be sold as bought, so its ingredients are taken off. Past sales stay as they are.`,
+      removeRecipeConfirm: 'Remove recipe',
+      removeRecipeKeep: 'Keep the recipe',
+      toMadeHint: 'Its stock item stays as the first ingredient. Add the rest below.',
+    },
     recipeOptionalHint:
       'You can add ingredients now or later. Without them the item shows Recipe needed.',
     errors: {
@@ -2612,6 +2625,11 @@ export const strings = {
         'We may have missed some items. Please check the list or add another photo.',
       addAnotherPhoto: 'Add another photo',
       checkThisChip: 'Check this',
+      /** Per item: made in the kitchen, or bought ready-made and resold (no recipe needed). */
+      madeHere: 'Made here',
+      bought: 'Bought',
+      boughtNote: (n: number) =>
+        `${n} ${n === 1 ? 'item looks' : 'items look'} ready-made, so ${n === 1 ? 'it is' : 'they are'} set to Bought. Bought items need no recipe. Change any that you make yourself.`,
       noteHasOptions: 'has options',
       noteTwoNames: 'two names',
       searchPlaceholder: 'Search items',
@@ -2911,7 +2929,30 @@ export const strings = {
       estimateConfirmBadge: 'Estimate - confirm',
       needsIngredientsFilter: 'Recipe needed',
       checkRecipesFilter: 'Recipes to check',
+      allFilter: 'All',
       clearFilter: 'Clear',
+      boughtBadge: 'Sold as bought',
+      /** Select mode: pick several items and switch them to "sold as bought" in one go. */
+      select: 'Select',
+      selectDone: 'Done',
+      selectAllShown: (n: number) => `Select all ${n} shown`,
+      selectedCount: (n: number) => `${n} selected`,
+      markBought: 'Mark as sold as bought',
+      markBoughtTitle: (n: number) => `Mark ${n} ${n === 1 ? 'item' : 'items'} as sold as bought?`,
+      markBoughtBody: (withRecipe: number) =>
+        withRecipe > 0
+          ? `Each one is linked to a stock item with the same name (a new one if there isn't one). ${withRecipe} ${withRecipe === 1 ? 'has a recipe, which is' : 'have recipes, which are'} removed. Past sales stay as they are.`
+          : "Each one is linked to a stock item with the same name (a new one if there isn't one). One sold uses one in stock.",
+      markBoughtConfirm: 'Mark as sold as bought',
+      markBoughtKeep: 'Not now',
+      markedToast: (marked: number, skipped: { name: string; reason: string }[]) =>
+        skipped.length === 0
+          ? `${marked} marked as sold as bought`
+          : `${marked} marked. ${skipped.length} not changed: ${skipped
+              .slice(0, 2)
+              .map((s) => `${s.name} (${s.reason.replace(/\.$/, '')})`)
+              .join(', ')}${skipped.length > 2 ? '…' : ''}`,
+      markBoughtFailed: "Couldn't mark them. Try again.",
       deleteButton: 'Delete',
       deleteTitle: (name: string) => `Delete ${name}?`,
       deleteBody: "This can't be undone.",

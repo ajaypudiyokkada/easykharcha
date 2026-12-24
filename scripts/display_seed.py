@@ -16,7 +16,7 @@ from businesses.models import Business
 from counts.models import CountLine, CountLineState, CountType, StockCount
 from orders.models import Token
 from purchases.models import Purchase, PurchaseLine
-from stock.models import SellItem, StockItem
+from stock.models import RecipeStatus, SellItem, SellItemIngredient, StockItem
 from wastage.models import WastageEntry
 
 owner = User.objects.create_user(mobile="9100009999", name="Display Owner", password="Disp-Check-1")
@@ -91,6 +91,9 @@ for i, name in enumerate(
             group="Groceries & dry goods",
         )
     )
+# One dish with a recipe, so switching it to "sold as bought" shows the "Remove its recipe?" ask.
+SellItemIngredient.objects.create(sell_item=butter, stock_item=stock[0], quantity=Decimal("2"))
+SellItem.objects.filter(id=butter.id).update(recipe_status=RecipeStatus.CONFIRMED)
 # A "Don't track per dish" item: it must still show in the recipe pickers, tagged "shared".
 StockItem.objects.create(
     business=business, name="Table salt", unit="g", unit_family="weight", created_by=owner,
@@ -224,6 +227,7 @@ _long_menu = {
                 {"name": "Crispy Fried Veg Burger With Cheese", "price": 149, "confidence": 0.95, "kind": "dish", "note": "", "variants": [], "existing": False},
                 {"name": "Classic Fries", "price": 99, "confidence": 0.7, "kind": "dish", "note": "", "variants": [], "existing": False},
                 {"name": "Crispy Veg Roll", "price": 89, "confidence": 0.9, "kind": "dish", "note": "", "variants": [], "existing": False},
+                {"name": "Chocolate Brownie", "price": 120, "confidence": 0.9, "kind": "dish", "note": "", "variants": [], "existing": False, "suggested_kind": "bought"},
             ],
         }
     ],

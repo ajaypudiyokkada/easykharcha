@@ -206,6 +206,9 @@ type Props = {
   mode?: 'made' | 'bought';
   /** An existing stock item with this item's name, offered as a link in "bought" mode. */
   linkCandidate?: StockItem | null;
+  /** Editing normally hides the stock fields of a bought item (its stock item is already set);
+   * true while an existing dish is being switched to "sold as bought" and needs them. */
+  showBoughtStock?: boolean;
   /** Saves one new stock item (the picker's "+ Add a new item") and returns it — the caller owns
    * the actual request, since this form has no fetch access of its own. */
   onAddStockItem: (draft: StockItemDraft) => Promise<StockItem>;
@@ -252,6 +255,7 @@ export function DishRecipeForm({
   onUseTurnedOffItem,
   mode = 'made',
   linkCandidate,
+  showBoughtStock = false,
   bases,
   existingGroups,
   showActive,
@@ -490,7 +494,7 @@ export function DishRecipeForm({
       {bought ? (
         <View style={styles.field}>
           <Banner kind="info">{ai.boughtBanner}</Banner>
-          {showActive ? null : (
+          {showActive && !showBoughtStock ? null : (
             <>
               {linkCandidate && value.linkStockItemId === null ? (
                 <View style={styles.field}>

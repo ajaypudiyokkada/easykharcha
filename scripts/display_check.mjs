@@ -243,6 +243,24 @@ async function main() {
       { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
       { name: 'purchase-sheet', path: '/stock', clicks: ['Record purchase'] },
       { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
+      // Bought-in items: the Edit item switch, the "Remove its recipe?" ask, and Select mode.
+      { name: 'bought-edit-sheet', path: '/settings/sell', clicks: ['Desserts', 'Gulab jamun'] },
+      { name: 'bought-edit-switch', path: '/settings/sell', clicks: ['Desserts', 'Gulab jamun', 'Sold as bought'] },
+      {
+        name: 'bought-remove-recipe-confirm',
+        path: '/settings/sell',
+        clicks: ['Breads', 'Butter naan', 'Sold as bought', 'Save item'],
+      },
+      {
+        name: 'bought-select-mode',
+        path: '/settings/sell',
+        clicks: ['Select', 'Desserts', 'Gulab jamun', 'Drinks', 'Mango lassi'],
+      },
+      {
+        name: 'bought-mark-confirm',
+        path: '/settings/sell',
+        clicks: ['Select', 'Desserts', 'Gulab jamun', 'Drinks', 'Mango lassi', 'Mark as sold as bought'],
+      },
       // Turned-off dishes that were never sold: Delete on each row, Delete all unused on top, confirm.
       { name: 'sell-inactive-list', path: '/settings/sell', clicks: ['=Search items|thali'] },
       {

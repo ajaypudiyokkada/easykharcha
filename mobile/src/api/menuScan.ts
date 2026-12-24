@@ -12,6 +12,9 @@ export type ExtractedDish = {
   /** True when a sell item with this (normalised) name already exists — ai/jobs.py sets this so
    * the review screen can skip it instead of creating a duplicate. */
   existing: boolean;
+  /** ai/bought_hint.py's suggestion: ready-made things a café buys and resells. The owner confirms
+   * on the review screen; absent on scans saved before this existed. */
+  suggested_kind?: 'made' | 'bought';
 };
 
 export type ExtractedSection = {

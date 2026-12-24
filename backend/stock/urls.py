@@ -10,6 +10,7 @@ from .views import (
     SellItemDetailView,
     SellItemGroupOrderView,
     SellItemListView,
+    SellItemMarkBoughtView,
     StockItemBulkCreateView,
     StockItemBulkDeleteView,
     StockItemDetailView,
@@ -67,6 +68,11 @@ urlpatterns = [
         "businesses/<int:business_id>/bases/<int:base_id>/used-in/",
         BaseUsedInView.as_view(),
         name="base-used-in",
+    ),
+    path(
+        "businesses/<int:business_id>/sell-items/mark-bought/",
+        SellItemMarkBoughtView.as_view(),
+        name="sell-item-mark-bought",
     ),
     path(
         "businesses/<int:business_id>/sell-items/delete-unused/",

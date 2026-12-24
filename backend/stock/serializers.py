@@ -280,6 +280,11 @@ class SellItemRowSerializer(serializers.Serializer):
         max_length=40, required=False, allow_blank=True, default=""
     )
     group = serializers.CharField(max_length=40, required=False, allow_blank=True, default="")
+    # The menu-scan review's "Made here / Bought" toggle: a bought row also gets its stock item.
+    item_kind = serializers.ChoiceField(
+        choices=ItemKind.choices, required=False, default=ItemKind.MADE
+    )
+    unit = serializers.ChoiceField(choices=Unit.choices, required=False)
 
     def validate_name(self, value: str) -> str:
         value = value.strip()
@@ -292,6 +297,11 @@ class SellItemRowSerializer(serializers.Serializer):
 
     def validate_portion_label(self, value: str) -> str:
         return _clean_portion_label(value)
+
+    def validate(self, attrs: dict) -> dict:
+        if attrs.get("unit"):
+            _resolve_unit_and_family(attrs)
+        return attrs
 
 
 class IngredientRowSerializer(serializers.Serializer):
@@ -458,6 +468,11 @@ class SellItemUpdateSerializer(serializers.Serializer):
     ingredients = IngredientRowSerializer(many=True, required=False)
     bases = BaseUsageRowSerializer(many=True, required=False)
     active = serializers.BooleanField(required=False)
+    # "How do you sell it?": switch between made here and sold as bought. `bought` (unit etc.) is
+    # only read when switching to bought; `remove_recipe` says the owner agreed to drop the recipe.
+    item_kind = serializers.ChoiceField(choices=ItemKind.choices, required=False)
+    bought = BoughtStockSerializer(required=False)
+    remove_recipe = serializers.BooleanField(required=False, default=False)
 
     def validate_name(self, value: str) -> str:
         value = value.strip()
@@ -479,6 +494,15 @@ class SellItemUpdateSerializer(serializers.Serializer):
 
     def validate_bases(self, value: list[dict]) -> list[dict]:
         return _validate_base_rows(value)
+
+
+class MarkBoughtSerializer(serializers.Serializer):
+    """POST sell-items/mark-bought/ — several items switched to "sold as bought" at once."""
+
+    ids = serializers.ListField(
+        child=serializers.IntegerField(), min_length=1, max_length=200, allow_empty=False
+    )
+    remove_recipe = serializers.BooleanField(required=False, default=False)
 
 
 # Step 41b1b3a: the fields of StockItemUpdateSerializer gated on "stockitems.thresholds_manage"

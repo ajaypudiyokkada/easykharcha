@@ -1278,4 +1278,6 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
   Owner switch in Orders & Kitchen; Growth/Pro or admin override; counts against whatsapp_bills. See docs/ops/whatsapp.md.
 - No Free plan: Growth/Pro only, 3-month Growth trial -> 7-day grace -> read-only (402 on writes), admin Mark as paid, sales emails via worker.
   Landing shows two plans; app has a billing banner, status on Your plan and a trial screen at the end of signup. See docs/ops/billing.md.
+- Bought-in items: an existing dish can be switched Made here <-> Sold as bought (Edit sheet), several at once (What you sell > Select), and the menu scan
+  suggests Bought for ready-made items. Bought items link 1:1 to a same-name stock item, need no recipe, and cost/count like any stock item.
 - Follow-ups: count tests run on a frozen clock (21:00 IST, plus a 00:30 case); landing buttons say Start free trial; grace text for ended paid plans; whatsapp_override removed.

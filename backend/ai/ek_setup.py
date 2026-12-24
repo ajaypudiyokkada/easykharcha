@@ -31,8 +31,10 @@ def _slugify(text: str, used: set[str]) -> str:
 def build_dish_input(business) -> tuple[list[dict], dict[str, int]]:
     """The owner's confirmed dish list: every active SellItem on this business right now — a
     deleted dish was never created or is deactivated, so it's already absent; an edited dish shows
-    its current (edited) name. Returns (dishes for suggest_setup, dish_id by normalised name)."""
-    rows = business.sell_items.filter(active=True).values_list("id", "name")
+    its current (edited) name. Items sold as bought have no recipe to suggest, so they are left
+    out. Returns (dishes for suggest_setup, dish_id by normalised name)."""
+    rows = business.sell_items.filter(active=True).exclude(item_kind="bought")
+    rows = rows.values_list("id", "name")
     dish_id_by_norm = {normalise(name): dish_id for dish_id, name in rows}
     dishes = [{"name": name} for _dish_id, name in rows]
     return dishes, dish_id_by_norm
