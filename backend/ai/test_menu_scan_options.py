@@ -375,7 +375,7 @@ class SuggestionCleanUpTests(TestCase):
         self.assertEqual(fam["ingredients"], [])
         self.assertEqual(fam["members"][0]["main_item_name"], "Bottled water")
 
-    def test_frying_oil_counts_only_what_a_plate_absorbs_and_a_big_protein_is_flagged(self):
+    def test_a_big_protein_amount_is_flagged_and_consumables_never_appear(self):
         reply = _reply(
             [
                 {
@@ -385,17 +385,20 @@ class SuggestionCleanUpTests(TestCase):
                     "main_item_qty": 400,
                 }
             ],
-            [_line("Cooking oil", 300, "ml"), _line("Sesame oil", 5, "ml")],
+            [
+                _line("Cooking oil", 300, "ml"),
+                _line("Soy sauce", 10, "ml"),
+                _line("Salt", 3),
+                _line("Panko crumbs", 30),
+            ],
+            [_line("Black pepper", 2), _line("Garlic", 5)],
         )
         fam = _compose(["Chicken Wings"], reply)
-        oil = next(i for i in fam["ingredients"] if i["name"] == "Cooking oil")
-        self.assertEqual((oil["amount"], oil["unit"], oil["check_amount"]), (15.0, "ml", True))
-        sesame = next(i for i in fam["ingredients"] if i["name"] == "Sesame oil")
-        self.assertEqual(sesame["amount"], 5)
-        self.assertNotIn("check_amount", sesame)
+        names = [i["name"] for i in fam["ingredients"]]
+        self.assertEqual(names, ["Panko crumbs", "Garlic"])
+        self.assertEqual(fam["minor_ingredients"], [])
         member = fam["members"][0]
         self.assertEqual((member["qty"], member["check_amount"]), (400.0, True))
-        # The owner's screen carries the flags through.
         raw = {
             "best_sellers": [],
             "bases": [],
@@ -404,11 +407,26 @@ class SuggestionCleanUpTests(TestCase):
         }
         shown = build_owner_result(raw, {})["families"][0]
         self.assertTrue(shown["members"][0]["check_amount"])
-        self.assertTrue(
-            next(o for o in shown["other_ingredients"] if o["name"] == "Cooking oil")[
-                "check_amount"
-            ]
+
+    def test_a_dish_has_at_most_three_main_items(self):
+        reply = _reply(
+            [
+                {
+                    "dish_name": "Chicken Roll",
+                    "main_item_name": "Chicken",
+                    "main_item_unit": "g",
+                    "main_item_qty": 120,
+                }
+            ],
+            [
+                _line("Paratha", 1, "pieces"),
+                _line("Onion", 30),
+                _line("Cabbage", 20),
+                _line("Egg", 1),
+            ],
         )
+        fam = _compose(["Chicken Roll"], reply)
+        self.assertEqual(len(fam["ingredients"]), 2)  # plus the main item: three in all
 
     def test_a_normal_plate_is_left_alone(self):
         reply = _reply(
@@ -420,9 +438,9 @@ class SuggestionCleanUpTests(TestCase):
                     "main_item_qty": 200,
                 }
             ],
-            [_line("Cooking oil", 15, "ml")],
+            [_line("Panko crumbs", 30)],
         )
         fam = _compose(["Chicken Wings"], reply)
         self.assertFalse(fam["members"][0].get("check_amount"))
-        self.assertEqual(fam["ingredients"][0]["amount"], 15)
+        self.assertEqual(fam["ingredients"][0]["amount"], 30)
         self.assertNotIn("check_amount", fam["ingredients"][0])

@@ -15,6 +15,8 @@ from decimal import Decimal
 
 from django.conf import settings
 
+from stock.consumables import guess_consumable
+
 from . import limits
 from .base_discovery import _word_tokens, discover_bases
 from .classification import classify_dishes
@@ -605,9 +607,7 @@ _TAP_WATER = {
 }
 _BOTTLED_WATER = {"bottled water", "water bottle", "packaged water", "mineral water"}
 _PROTEIN_WORDS = {"chicken", "mutton", "lamb", "fish", "prawn", "paneer", "beef", "pork", "tofu"}
-# Frying oil: only what a plate absorbs (about 10-20 ml) counts, never the fryer's volume.
-OIL_MAX_PER_PORTION = 20.0
-OIL_PER_PORTION = 15.0
+MAX_SHARED_MAIN_ITEMS = 2
 # A single snack plate rarely holds more main protein than this; above it the amount is flagged.
 PROTEIN_CHECK_ABOVE_G = 250.0
 
@@ -620,9 +620,8 @@ def is_tap_water(name: str) -> bool:
     return _plain_name(name) in _TAP_WATER
 
 
-def _is_oil(name: str) -> bool:
-    words = _plain_name(name).split()
-    return bool(words) and words[-1] == "oil"
+def _is_consumable(name: str) -> bool:
+    return guess_consumable(split_note(name)[0] or name)
 
 
 def _is_protein(name: str) -> bool:
@@ -647,23 +646,16 @@ def sanitise_family_lines(
 
     def keep(ing: dict) -> bool:
         name = _plain_name(ing["name"])
-        if name in _TAP_WATER:
-            return False
+        if name in _TAP_WATER or _is_consumable(ing["name"]):
+            return False  # recipes list main items only: no salt, spices, oil, sauces or water
         return not (name in _BOTTLED_WATER and not sells_bottled_water)
 
-    def fix(ing: dict) -> dict:
-        if _is_oil(ing["name"]) and ing.get("unit") in ("ml", "g"):
-            amount = float(ing.get("amount") or 0)
-            if amount > OIL_MAX_PER_PORTION:
-                corrections.append(
-                    f"{ing['name']}: {amount:g} {ing['unit']} per portion is the fryer, not the "
-                    f"plate; counted {OIL_PER_PORTION:g} {ing['unit']}"
-                )
-                return {**ing, "amount": OIL_PER_PORTION, "check_amount": True}
-        return ing
-
-    clean = [fix(ing) for ing in ingredients if keep(ing)]
-    clean_minor = [fix(ing) for ing in minor_ingredients if keep(ing)]
+    clean = [ing for ing in ingredients if keep(ing)]
+    # Minor lines are salt, spice and the like by definition; anything real in there counts as a main
+    # item. A dish has 1-3 main items in all, so a shared list holds at most two beyond each main item.
+    clean += [ing for ing in minor_ingredients if keep(ing)]
+    clean = clean[:MAX_SHARED_MAIN_ITEMS]
+    clean_minor: list[dict] = []
 
     for member in members:
         name = member.get("main_item_name") or ""

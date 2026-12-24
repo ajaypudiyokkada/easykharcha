@@ -447,7 +447,7 @@ FAMILY_RECIPE_TOOL_NAME = "record_family_recipe"
 # member dish now gets its own main item instead of one shared main_item_qty with overrides, since a
 # family's "main item" was proving to be a label, not a real shared ingredient (Gobi Pepper uses
 # Gobi, Chicken Pepper uses Chicken, a plain rice/veg member may use none at all).
-FAMILY_RECIPE_PROMPT_VERSION = 6
+FAMILY_RECIPE_PROMPT_VERSION = 7
 
 FAMILY_RECIPE_SYSTEM_PROMPT = (
     "You suggest a realistic shared per-portion recipe for a FAMILY of dishes sold by a small "
@@ -472,8 +472,10 @@ FAMILY_RECIPE_SYSTEM_PROMPT = (
     "You may be told this family's dishes already get some ingredients from a shared batch base "
     "(e.g. a curry gravy or sauce already covers onion/tomato/oil/spices) — in that case do NOT "
     "repeat any of those named base ingredients in your own lists; only add what's genuinely still "
-    "needed beyond the base. ingredients holds at most 7 significant shared items; minor_ingredients "
-    "holds salt, pepper, water and any spice used in a small amount (under about 2 g). Every "
+    "needed beyond the base. Recipes are MAIN ITEMS ONLY: the items that really cost money in the "
+    "dish, 1 to 3 per dish counting its main item (so ingredients holds at most 2 shared items). "
+    "NEVER include salt, pepper, spices, masalas, oil, sauces, condiments, garnish or water — the "
+    "owner tracks those as kitchen consumables from purchases — and leave minor_ingredients empty. Every "
     "ingredient needs an amount, unit, role (main/auxiliary), confidence, and matched_stock_name "
     "only when one of the given stock item names is clearly the right match. Never return empty "
     "lists for a family: always give your best realistic estimate (for example oil for anything fried, "

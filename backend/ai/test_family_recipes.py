@@ -59,14 +59,14 @@ class DishNamedIngredientTests(TestCase):
     def test_empty_main_takes_the_matching_shared_line(self):
         def compose(name, dishes, *_):
             return _result(
-                [_member("Hakka Noodles")], [_ing("Noodles", 150), _ing("Oil", 10, "ml")]
+                [_member("Hakka Noodles")], [_ing("Noodles", 150), _ing("Spring onion", 20)]
             )
 
         fam = _run([_family("Noodles one", ["Hakka Noodles"])], compose)[0]
         member = fam["members"][0]
         self.assertEqual(member["main_item_name"], "Noodles")
         self.assertEqual(member["qty"], 150.0)
-        self.assertEqual([i["name"] for i in fam["ingredients"]], ["Oil"])
+        self.assertEqual([i["name"] for i in fam["ingredients"]], ["Spring onion"])
 
     def test_missing_named_ingredient_is_added_as_main_with_a_default(self):
         def compose(name, dishes, *_):

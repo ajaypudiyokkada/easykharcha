@@ -1,5 +1,11 @@
 from django.urls import path
 
+from .recipe_views import (
+    BestSellersView,
+    SizeGroupDetailView,
+    SizeGroupListView,
+    SizeGroupRecipeView,
+)
 from .views import (
     BaseDetailView,
     BaseListView,
@@ -18,6 +24,26 @@ from .views import (
 )
 
 urlpatterns = [
+    path(
+        "businesses/<int:business_id>/recipes/best-sellers/",
+        BestSellersView.as_view(),
+        name="recipes-best-sellers",
+    ),
+    path(
+        "businesses/<int:business_id>/sell-items/size-groups/",
+        SizeGroupListView.as_view(),
+        name="size-groups",
+    ),
+    path(
+        "businesses/<int:business_id>/sell-items/size-groups/<int:group_id>/",
+        SizeGroupDetailView.as_view(),
+        name="size-group-detail",
+    ),
+    path(
+        "businesses/<int:business_id>/sell-items/size-groups/<int:group_id>/recipe/",
+        SizeGroupRecipeView.as_view(),
+        name="size-group-recipe",
+    ),
     path(
         "businesses/<int:business_id>/stock-items/",
         StockItemListView.as_view(),

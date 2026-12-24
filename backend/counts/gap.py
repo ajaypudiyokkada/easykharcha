@@ -119,6 +119,9 @@ def gap_for_line(
         "coverage_pct": None,
         "gap_tolerance_pct": None,
     }
+    if stock_item.is_consumable:
+        # Salt, spices, oil and the like are not in recipes, so there is nothing to compare with.
+        return {**empty, "gap_reason": {"code": "consumable"}}
     if prev_count is None or used_since_last_count is None:
         return {**empty, "gap_reason": {"code": "no_previous_count"}}
 
