@@ -16,7 +16,7 @@ from django.db.models.functions import TruncDate
 from django.utils import timezone
 
 from businesses.models import Business
-from counts.gap import lines_with_gap, unit_cost_for
+from counts.gap import lines_with_gap, unit_costs_for
 from counts.models import CountType, StockCount
 from purchases.models import Purchase, PurchaseLine
 from sales.models import Sale
@@ -411,7 +411,13 @@ def _sales_vs_cost(business, buckets, window_start_date, window_end_date):
     sales_by_date: dict = defaultdict(lambda: ZERO)
     cost_by_date: dict = defaultdict(lambda: ZERO)
     total_amount = covered_amount = ZERO
-    cost_cache: dict = {}
+    # Every ingredient's unit cost in one query, not one per ingredient per dish.
+    stock_in_use = {
+        ingredient.stock_item.id: ingredient.stock_item
+        for sale in sales
+        for ingredient in sale.sell_item.ingredients.all()
+    }
+    cost_cache: dict = unit_costs_for(stock_in_use.values())
 
     for sale in sales:
         total_amount += sale.amount
@@ -425,8 +431,6 @@ def _sales_vs_cost(business, buckets, window_start_date, window_end_date):
         every_ingredient_costed = True
         for ingredient in ingredients:
             stock_item = ingredient.stock_item
-            if stock_item.id not in cost_cache:
-                cost_cache[stock_item.id] = unit_cost_for(stock_item)
             unit_cost = cost_cache[stock_item.id]
             if unit_cost is None:
                 every_ingredient_costed = False

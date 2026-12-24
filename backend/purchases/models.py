@@ -55,6 +55,9 @@ class Purchase(models.Model):
 
     class Meta:
         ordering = ("-purchase_date_time", "-id")
+        indexes = [
+            models.Index(fields=["business", "purchase_date_time"], name="purchase_time_idx"),
+        ]
 
     def __str__(self) -> str:
         return f"Purchase {self.id} for business {self.business_id}"

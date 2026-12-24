@@ -39,6 +39,11 @@ class Sale(models.Model):
 
     class Meta:
         ordering = ("-business_date", "-created_at", "-id")
+        indexes = [
+            # Units of a dish sold since a count (by when a bill was made) and per business day.
+            models.Index(fields=["business", "sell_item", "created_at"], name="sale_dish_time_idx"),
+            models.Index(fields=["business", "business_date"], name="sale_business_date_idx"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.quantity} of sell item {self.sell_item_id} sold on {self.business_date}"

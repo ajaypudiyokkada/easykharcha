@@ -141,7 +141,8 @@ def _money(raw) -> Decimal | None:
 
 def record_tab_payment(*, tab: Tab, user, raw) -> TabPayment:
     """One payment on a tab, applied to its bills oldest first, in one transaction. Refuses more than
-    the balance; a non-cash payment needs a reference and a proof photo."""
+    the balance; a non-cash payment needs a photo of the payment proof (no reference number: any
+    `reference` sent is ignored, and old payments keep the one they were saved with)."""
     if not isinstance(raw, dict):
         raise InvoiceValidationError({"amount": "Enter the amount."})
     business = tab.business
@@ -152,15 +153,9 @@ def record_tab_payment(*, tab: Tab, user, raw) -> TabPayment:
     amount = _money(raw.get("amount"))
     if amount is None or amount <= ZERO:
         errors["amount"] = "Enter an amount more than 0 (rupees and paise)."
-    reference = str(raw.get("reference") or "").strip()
     proof_id = raw.get("proof_id")
-    if mode in PaymentMode.values and mode != PaymentMode.CASH:
-        if not reference:
-            errors["reference"] = "Enter the reference number."
-        if not proof_id:
-            errors["proof_id"] = "Add a photo of the payment proof."
-    if len(reference) > 60:
-        errors["reference"] = "Keep the reference under 60 characters."
+    if mode in PaymentMode.values and mode != PaymentMode.CASH and not proof_id:
+        errors["proof_id"] = "Add a photo of the payment proof."
     if errors:
         raise InvoiceValidationError(errors)
 
@@ -178,7 +173,6 @@ def record_tab_payment(*, tab: Tab, user, raw) -> TabPayment:
             tab=locked,
             amount=amount,
             mode=mode,
-            reference=reference if mode != PaymentMode.CASH else "",
             proof=proof,
             received_by=user,
         )

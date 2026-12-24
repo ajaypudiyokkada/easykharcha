@@ -16,10 +16,10 @@ from django.utils import timezone
 
 from businesses.models import AccessRole, Business
 from counts.business_day import business_date_for, has_any_count
-from counts.gap import lines_with_gap, unit_cost_for
+from counts.gap import lines_with_gap, unit_costs_for
 from counts.models import CountLine, CountLineState, CountType, StockCount
 from purchases.models import PurchaseLine
-from stock.low_stock import avg_daily_expected_usage, effective_threshold, estimated_stock_now
+from stock.low_stock import low_stock_rows
 from stock.units import display_price_per_major_unit, display_quantities, display_quantity
 from wastage.models import WastageEntry
 
@@ -241,7 +241,7 @@ def _wastage_high_alerts(business: Business) -> list[dict]:
         .annotate(total=Sum("quantity"))
     }
 
-    alerts = []
+    flagged = []
     for item in business.stock_items.filter(active=True):
         wasted = wasted_by_item.get(item.id)
         bought = bought_by_item.get(item.id)
@@ -250,7 +250,12 @@ def _wastage_high_alerts(business: Business) -> list[dict]:
         pct = (wasted / bought) * Decimal("100")
         if pct <= wastage_alert_pct:
             continue
-        unit_cost = unit_cost_for(item)
+        flagged.append((item, wasted, bought, pct))
+    costs = unit_costs_for([item for item, *_ in flagged])  # one query for every flagged item
+
+    alerts = []
+    for item, wasted, bought, pct in flagged:
+        unit_cost = costs.get(item.id)
         value = wasted * unit_cost if unit_cost is not None else ZERO
         pct_display = pct.quantize(Decimal("0.01"))
         display, display_unit = display_quantities({"wasted": wasted, "bought": bought}, item.unit)
@@ -442,24 +447,18 @@ def _low_stock_alerts(business: Business) -> list[dict]:
     shortfall's ₹ value is shown, and only to a caller who can already see money elsewhere."""
     today = _business_today(business)
     alerts = []
-    for item in business.stock_items.filter(active=True):
-        estimate_info = estimated_stock_now(business, item)
-        if estimate_info is None:
-            continue
-        avg_daily_usage = avg_daily_expected_usage(business, item, today)
-        threshold = effective_threshold(item, avg_daily_usage)
-        if threshold is None:
-            continue
-        estimate = estimate_info["estimate"]
-        if estimate >= threshold:
-            continue
+    # The same rows the shopping list reads, worked out once for every item (stock/on_hand_batch.py).
+    for row in low_stock_rows(business):
+        item = row["stock_item"]
+        estimate = row["estimate"]
+        threshold = row["threshold"]
 
         severity = "danger" if estimate <= ZERO else "warning"
         display, display_unit = display_quantities(
             {"estimate": estimate, "threshold": threshold}, item.unit
         )
-        coverage_pct = estimate_info["coverage_pct"]
-        partly_unconfirmed = estimate_info["partly_unconfirmed"]
+        coverage_pct = row["coverage_pct"]
+        partly_unconfirmed = row["partly_unconfirmed"]
         detail = (
             f"About {display['estimate']} {display_unit} left, below the "
             f"{display['threshold']} {display_unit} threshold."

@@ -1,19 +1,22 @@
 """Step 14's stock-gap math, pulled out of views.py so Step 15's alerts app can reuse the exact
 same computation for the gap_flagged alert type instead of a second implementation."""
 
+from collections import defaultdict
 from datetime import timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from django.db.models import Sum
+from django.db.models import OuterRef, Subquery, Sum
 from django.utils import timezone
 
 from businesses.models import Business
 from purchases.models import PurchaseLine
-from sales.models import Sale
+from sales.models import Sale, SaleSource
 from sales.usage import units_sold
 from stock.base_expansion import quantity_per_portion_by_sell_item
-from stock.models import RecipeStatus
+from stock.models import RecipeStatus, SellItem, StockItem
+from stock.on_hand_batch import Series, recipes_by_stock_item
 from stock.units import display_quantities
 from wastage.models import WastageEntry
 
@@ -41,6 +44,24 @@ def unit_cost_for(stock_item) -> Decimal | None:
     if last_line is not None:
         return last_line.unit_price
     return stock_item.usual_price
+
+
+def unit_costs_for(stock_items) -> dict[int, Decimal | None]:
+    """unit_cost_for for many items in one query: each item's last purchase price, else its usual
+    price, else None."""
+    items = list(stock_items)
+    latest = PurchaseLine.objects.filter(
+        stock_item=OuterRef("pk"), purchase__is_deleted=False
+    ).order_by("-purchase__purchase_date_time", "-id")
+    last_price = dict(
+        StockItem.objects.filter(id__in=[i.id for i in items])
+        .annotate(last_price=Subquery(latest.values("unit_price")[:1]))
+        .values_list("id", "last_price")
+    )
+    return {
+        item.id: (last_price[item.id] if last_price.get(item.id) is not None else item.usual_price)
+        for item in items
+    }
 
 
 def _local_date(business: Business, at):
@@ -81,8 +102,11 @@ def gap_for_line(
     prev_count: StockCount | None,
     count: StockCount,
     gap_alert_pct: Decimal,
+    data: "GapBatch | None" = None,
 ) -> dict:
-    """Step 14: expected_used/gap_qty/gap_value/gap_status/gap_reason for one count line. Owner and
+    """Step 14: expected_used/gap_qty/gap_value/gap_status/gap_reason for one count line. `data`, when
+    given (lines_with_gap does), supplies the recipe, sales and price lookups from queries already run
+    for every line at once; without it each lookup queries the database itself, as before. Owner and
     Manager only — gated upstream by CountDetailView's own counts.review check, since Head chef and
     Helper have no permission to reach this endpoint at all."""
     empty = {
@@ -102,7 +126,10 @@ def gap_for_line(
     # portion uses — already folding in both a dish's own direct ingredient line and, one level
     # down, every base it uses that contains this stock item. The rest of this function (sales
     # lookup, confirmed/unconfirmed split, expected_used sum) doesn't care which path it came from.
-    quantity_by_sell_item = quantity_per_portion_by_sell_item(business, stock_item)
+    if data is not None:
+        quantity_by_sell_item = data.recipe(stock_item)
+    else:
+        quantity_by_sell_item = quantity_per_portion_by_sell_item(business, stock_item)
     if not quantity_by_sell_item:
         return {**empty, "gap_reason": {"code": "not_sold"}}
 
@@ -131,14 +158,17 @@ def gap_for_line(
         ]
 
     if window_dates:
-        sale_dates = set(
-            Sale.objects.filter(
-                business=business,
-                is_deleted=False,
-                business_date__gte=window_start,
-                business_date__lte=window_end,
-            ).values_list("business_date", flat=True)
-        )
+        if data is not None:
+            sale_dates = data.sale_dates
+        else:
+            sale_dates = set(
+                Sale.objects.filter(
+                    business=business,
+                    is_deleted=False,
+                    business_date__gte=window_start,
+                    business_date__lte=window_end,
+                ).values_list("business_date", flat=True)
+            )
         missing_dates = [d for d in window_dates if d not in sale_dates]
         if missing_dates:
             return {
@@ -152,14 +182,19 @@ def gap_for_line(
     def _expected(items: dict) -> Decimal:
         total = ZERO
         for sell_item, qty_per_portion in items.items():
-            sold = units_sold(
-                business,
-                sell_item,
-                window_start,
-                window_end,
-                prev_count.submitted_at,
-                count.submitted_at,
-            )
+            if data is not None:
+                sold = data.units_sold(
+                    sell_item, window_start, window_end, prev_count.submitted_at, count.submitted_at
+                )
+            else:
+                sold = units_sold(
+                    business,
+                    sell_item,
+                    window_start,
+                    window_end,
+                    prev_count.submitted_at,
+                    count.submitted_at,
+                )
             total += sold * qty_per_portion
         return total
 
@@ -181,7 +216,7 @@ def gap_for_line(
     # recipes only ever widen the coverage denominator, never the expected-usage target itself.
     expected_used = confirmed_expected
     gap_qty = used_since_last_count - expected_used
-    unit_cost = unit_cost_for(stock_item)
+    unit_cost = data.unit_cost(stock_item) if data is not None else unit_cost_for(stock_item)
     gap_value = gap_qty * unit_cost if unit_cost is not None else None
 
     if coverage_pct >= COVERAGE_REAL_GAP_PCT:
@@ -210,53 +245,193 @@ def gap_for_line(
     }
 
 
-def lines_with_gap(business: Business, count: StockCount) -> list[dict]:
-    """Every line of `count` with its used-since-last-count and (Step 14) stock-gap fields — shared
-    by CountDetailView/CountListCreateView (the full lines) and (Step 15) the alerts app's
-    gap_flagged alert, so none of them ever compute this differently."""
-    lines = count.lines.select_related("stock_item").all()
-    gap_alert_pct = business.settings.gap_alert_pct
+class GapBatch:
+    """Everything lines_with_gap needs for every line of one count, fetched together: each item's
+    previous counted line, the purchases and wastage in between, its recipe lines, the sales of those
+    dishes and the unit prices. The queries are fixed in number, however many lines the count has.
+    The gap maths itself is still gap_for_line's, unchanged; this only answers its lookups."""
 
-    result_lines = []
-    for line in lines:
-        prev_line = (
+    def __init__(self, business: Business, count: StockCount, lines: list):
+        self.business = business
+        self.count = count
+        ids = [line.stock_item_id for line in lines]
+        self.stock_items = [line.stock_item for line in lines]
+
+        # Each item's latest earlier counted line (the same ordering lines_with_gap always used).
+        prev = (
             CountLine.objects.filter(
-                stock_item=line.stock_item,
+                stock_item=OuterRef("pk"),
                 count__business=business,
                 state=CountLineState.COUNTED,
                 count__submitted_at__lt=count.submitted_at,
             )
             .exclude(count=count)
-            .select_related("count")
             .order_by("-count__submitted_at")
-            .first()
         )
+        self.prev: dict[int, tuple] = {}
+        for row in (
+            StockItem.objects.filter(id__in=ids)
+            .annotate(
+                p_qty=Subquery(prev.values("counted_qty")[:1]),
+                p_at=Subquery(prev.values("count__submitted_at")[:1]),
+                p_type=Subquery(prev.values("count__count_type")[:1]),
+            )
+            .values("id", "p_qty", "p_at", "p_type")
+        ):
+            if row["p_at"] is not None:
+                self.prev[row["id"]] = (row["p_qty"], row["p_at"], row["p_type"])
+
+        # Purchases and wastage between each item's previous count and this one.
+        self.bought: dict[int, list] = defaultdict(list)
+        self.wasted: dict[int, list] = defaultdict(list)
+        if self.prev:
+            earliest = min(at for _, at, _ in self.prev.values())
+            for stock_id, quantity, at in PurchaseLine.objects.filter(
+                stock_item_id__in=list(self.prev),
+                purchase__business=business,
+                purchase__is_deleted=False,
+                purchase__purchase_date_time__gt=earliest,
+                purchase__purchase_date_time__lte=count.submitted_at,
+            ).values_list("stock_item_id", "quantity", "purchase__purchase_date_time"):
+                self.bought[stock_id].append((at, quantity))
+            for stock_id, quantity, at in WastageEntry.objects.filter(
+                stock_item_id__in=list(self.prev),
+                business=business,
+                is_deleted=False,
+                recorded_at__gt=earliest,
+                recorded_at__lte=count.submitted_at,
+            ).values_list("stock_item_id", "quantity", "recorded_at"):
+                self.wasted[stock_id].append((at, quantity))
+
+        # Recipes, the dishes themselves, and their sales over the whole span of the count.
+        self._recipes = recipes_by_stock_item(business, ids)
+        dish_ids = {d for per_item in self._recipes.values() for d in per_item}
+        self._dishes = {d.id: d for d in SellItem.objects.filter(id__in=dish_ids)}
+        self._bills: dict[int, Series] = defaultdict(Series)
+        self._manual: dict[int, Series] = defaultdict(Series)
+        self.sale_dates: set = set()
+        if self.prev:
+            start = _local_date(business, min(at for _, at, _ in self.prev.values()))
+            end = _local_date(business, count.submitted_at)
+            sales = Sale.objects.filter(business=business, is_deleted=False)
+            self.sale_dates = set(
+                sales.filter(business_date__gte=start, business_date__lte=end)
+                .values_list("business_date", flat=True)
+                .distinct()
+            )
+            if dish_ids:
+                earliest = min(at for _, at, _ in self.prev.values())
+                dish_sales = sales.filter(sell_item_id__in=dish_ids)
+                for dish_id, at, quantity in (
+                    dish_sales.exclude(source=SaleSource.MANUAL)
+                    .filter(created_at__gt=earliest, created_at__lte=count.submitted_at)
+                    .values_list("sell_item_id", "created_at", "quantity")
+                ):
+                    self._bills[dish_id].add(at, quantity)
+                for dish_id, day, total in (
+                    dish_sales.filter(
+                        source=SaleSource.MANUAL, business_date__gte=start, business_date__lte=end
+                    )
+                    .values_list("sell_item_id", "business_date")
+                    .annotate(total=Sum("quantity"))
+                ):
+                    self._manual[dish_id].add(day, total)
+                for series in (*self._bills.values(), *self._manual.values()):
+                    series.finish()
+        self._costs = unit_costs_for(self.stock_items)
+
+    def between(self, rows: list, low, high) -> Decimal:
+        return sum((q for at, q in rows if low < at <= high), ZERO)
+
+    def recipe(self, stock_item) -> dict:
+        """The same {dish: quantity per portion} quantity_per_portion_by_sell_item gives."""
+        return {
+            self._dishes[dish_id]: entry[1]
+            for dish_id, entry in self._recipes.get(stock_item.id, {}).items()
+            if dish_id in self._dishes
+        }
+
+    def units_sold(self, sell_item, window_start, window_end, since, until) -> Decimal:
+        total = ZERO
+        manual = self._manual.get(sell_item.id)
+        if manual is not None:
+            total += manual.between(window_start, window_end, low_open=False)
+        bills = self._bills.get(sell_item.id)
+        if bills is not None:
+            total += bills.between(since, until, low_open=True)
+        return total
+
+    def unit_cost(self, stock_item):
+        return self._costs.get(stock_item.id)
+
+
+def lines_with_gap(business: Business, count: StockCount, *, batched: bool = True) -> list[dict]:
+    """Every line of `count` with its used-since-last-count and (Step 14) stock-gap fields — shared
+    by CountDetailView/CountListCreateView (the full lines) and (Step 15) the alerts app's
+    gap_flagged alert, so none of them ever compute this differently. `batched=False` is the
+    original one-line-at-a-time lookup, kept as the reference the batched numbers are tested
+    against."""
+    lines = list(count.lines.select_related("stock_item").all())
+    gap_alert_pct = business.settings.gap_alert_pct
+    data = GapBatch(business, count, lines) if batched else None
+
+    result_lines = []
+    for line in lines:
+        if data is not None:
+            prev = data.prev.get(line.stock_item_id)
+            prev_line = None
+            if prev is not None:
+                prev_line = SimpleNamespace(
+                    counted_qty=prev[0],
+                    count=SimpleNamespace(submitted_at=prev[1], count_type=prev[2]),
+                )
+        else:
+            prev_line = (
+                CountLine.objects.filter(
+                    stock_item=line.stock_item,
+                    count__business=business,
+                    state=CountLineState.COUNTED,
+                    count__submitted_at__lt=count.submitted_at,
+                )
+                .exclude(count=count)
+                .select_related("count")
+                .order_by("-count__submitted_at")
+                .first()
+            )
         previous_qty = prev_line.counted_qty if prev_line else None
         bought = wasted = None
         used_since_last_count = None
         if prev_line is not None and line.counted_qty is not None:
             window_start = prev_line.count.submitted_at
             window_end = count.submitted_at
-            bought = (
-                PurchaseLine.objects.filter(
-                    stock_item=line.stock_item,
-                    purchase__business=business,
-                    purchase__is_deleted=False,
-                    purchase__purchase_date_time__gt=window_start,
-                    purchase__purchase_date_time__lte=window_end,
-                ).aggregate(total=Sum("quantity"))["total"]
-                or ZERO
-            )
-            wasted = (
-                WastageEntry.objects.filter(
-                    stock_item=line.stock_item,
-                    business=business,
-                    is_deleted=False,
-                    recorded_at__gt=window_start,
-                    recorded_at__lte=window_end,
-                ).aggregate(total=Sum("quantity"))["total"]
-                or ZERO
-            )
+            if data is not None:
+                bought = data.between(
+                    data.bought.get(line.stock_item_id, []), window_start, window_end
+                )
+                wasted = data.between(
+                    data.wasted.get(line.stock_item_id, []), window_start, window_end
+                )
+            else:
+                bought = (
+                    PurchaseLine.objects.filter(
+                        stock_item=line.stock_item,
+                        purchase__business=business,
+                        purchase__is_deleted=False,
+                        purchase__purchase_date_time__gt=window_start,
+                        purchase__purchase_date_time__lte=window_end,
+                    ).aggregate(total=Sum("quantity"))["total"]
+                    or ZERO
+                )
+                wasted = (
+                    WastageEntry.objects.filter(
+                        stock_item=line.stock_item,
+                        business=business,
+                        is_deleted=False,
+                        recorded_at__gt=window_start,
+                        recorded_at__lte=window_end,
+                    ).aggregate(total=Sum("quantity"))["total"]
+                    or ZERO
+                )
             used_since_last_count = previous_qty + bought - wasted - line.counted_qty
 
         gap = gap_for_line(
@@ -266,6 +441,7 @@ def lines_with_gap(business: Business, count: StockCount) -> list[dict]:
             prev_line.count if prev_line else None,
             count,
             gap_alert_pct,
+            data,
         )
 
         # U1b-3b-3: every quantity on this line rolled up onto one shared display unit (the

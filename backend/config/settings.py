@@ -65,6 +65,9 @@ MIDDLEWARE = [
     "config.admin_security.AdminLoginRateLimitMiddleware",
     # Read-only businesses (unpaid, past grace) can read but not write — businesses/billing.py.
     "businesses.middleware.ReadOnlyBusinessMiddleware",
+    # Cached stock figures are refreshed after any API write; slow API calls are logged as JSON.
+    "config.request_logging.StockVersionMiddleware",
+    "config.request_logging.SlowRequestMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -103,6 +106,15 @@ if DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3":
     DATABASES["default"].setdefault("OPTIONS", {}).update(
         {"transaction_mode": "IMMEDIATE", "timeout": 20}
     )
+
+# Keep a database connection open for a minute instead of reconnecting on every request (Postgres only:
+# SQLite has no connection cost), and check it is still alive before reuse.
+if DATABASES["default"]["ENGINE"] != "django.db.backends.sqlite3":
+    DATABASES["default"]["CONN_MAX_AGE"] = env.int("DB_CONN_MAX_AGE", default=60)
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+
+# API requests slower than this are logged as JSON (config/request_logging.py).
+SLOW_REQUEST_MS = env.int("SLOW_REQUEST_MS", default=800)
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -185,6 +197,8 @@ LOGGING = {
     },
     "loggers": {
         "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+        # Slow API requests, one JSON line each (config/request_logging.py).
+        "easykharcha.slow": {"handlers": ["console"], "level": "WARNING", "propagate": False},
         "django.server": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }

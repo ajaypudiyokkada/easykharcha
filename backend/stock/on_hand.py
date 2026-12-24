@@ -6,14 +6,11 @@ of truth: it resets the number.
 `on_hand_basis` says what the number rests on: "counted" (a count exists, purchases added on top),
 "bought_only" (never counted, only purchases) or "none" (neither: nothing to show)."""
 
-from datetime import timedelta
 from decimal import Decimal
-
-from django.utils import timezone
 
 from purchases.models import PurchaseLine
 
-from .low_stock import estimated_stock_bought_only, estimated_stock_now
+from .on_hand_batch import MODE_LATER, figures
 
 ZERO = Decimal("0")
 
@@ -26,7 +23,8 @@ def attach_on_hand(items, business=None) -> list:
     items = list(items)
     if not items:
         return items
-    later = timezone.now() + timedelta(days=1)
+    # With a business, one batched calculation covers every item (a few queries, however many).
+    batch = figures(business, items, mode=MODE_LATER) if business is not None else {}
     lines = PurchaseLine.objects.filter(
         stock_item_id__in=[item.id for item in items], purchase__is_deleted=False
     ).values_list("stock_item_id", "quantity", "purchase__purchase_date_time")
@@ -44,7 +42,7 @@ def attach_on_hand(items, business=None) -> list:
             item.stock_on_hand = counted_qty + bought
             if business is not None:
                 # Everything bought since the count counts, even a purchase timed a little ahead.
-                estimate = estimated_stock_now(business, item, as_of=later)
+                estimate = batch[item.id].estimate
                 if estimate is not None:
                     item.stock_on_hand = max(ZERO, estimate["estimate"])
             item.on_hand_basis = "counted"
@@ -52,7 +50,7 @@ def attach_on_hand(items, business=None) -> list:
             item.stock_on_hand = bought
             if business is not None:
                 # Never counted: what was bought, less what the recipes used and what was wasted since.
-                estimate = estimated_stock_bought_only(business, item, as_of=later)
+                estimate = batch[item.id].bought_only
                 if estimate is not None:
                     item.stock_on_hand = estimate
             item.on_hand_basis = "bought_only"

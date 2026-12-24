@@ -253,6 +253,8 @@ async function main() {
       { name: 'add-to-tab-sheet', path: `/orders/new?orderId=${orderId}&settle=1`, clicks: ['Add to tab'] },
       { name: 'tab-pay-part-sheet', path: `/tabs/${tabId}`, clicks: ['Pay part'] },
       { name: 'tab-settle-sheet', path: `/tabs/${tabId}`, clicks: ['Settle full'] },
+      // UPI: only the payment proof photo (marked required) is asked for, no reference number.
+      { name: 'tab-settle-upi-sheet', path: `/tabs/${tabId}`, clicks: ['Settle full', 'UPI'] },
       { name: 'order-cancel-sheet', path: `/orders/${orderId}`, clicks: ['Cancel or reduce'] },
       // The order screen with items (a leading "?" skips a click when the control isn't there).
       { name: 'order-table-1item', path: '/orders/new', clicks: ['Add Butter naan'] },
