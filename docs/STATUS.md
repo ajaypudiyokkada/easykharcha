@@ -1293,3 +1293,5 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
   (Home card, Reports list), Settings > Counting. Recipe grid columns are now the top-3-by-cost items only (max 12). Spot counts never feed the next opening/closing.
 - Gap after midnight + shared cache: the closing-count gap's "sales missing" check now walks business days (a 00:30 count belongs to the day before; bills use the business day of their time). Backend and worker share the stock cache through the `ek_cache` volume at /var/cache/easykharcha.
   AP step after deploy: set `CACHE_LOCATION=/var/cache/easykharcha` in deploy/.env.production. Tests run at six fake clock times.
+- Spot checks no longer depend on the time of day: a closing time before the business day starts (1 am) is now on the next calendar day, and a bill rung up before the day began no longer starts today's spot-check clock.
+  The count tests run on a frozen clock (21:00 IST) with new cases at 22:59, 23:30, 00:30, 04:50 and 05:10; the full suite passes at 21:00, 23:30 and 00:30.
