@@ -164,7 +164,10 @@ class DailyWeeklyTests(CountBase):
             StockItem.objects.filter(count_frequency="daily").values_list("name", flat=True)
         )
         self.assertEqual(daily, {"Rice", "Flour"})
+        # The owner chose these two: EK leaves the list alone until it is asked to pick again.
         assign_daily_items(self.business)
+        self.assertEqual(StockItem.objects.filter(count_frequency="daily").count(), 2)
+        assign_daily_items(self.business, force=True)
         # Six items and little history: every item is a daily item (nothing to rank).
         self.assertEqual(StockItem.objects.filter(count_frequency="daily").count(), 6)
 

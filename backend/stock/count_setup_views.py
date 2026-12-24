@@ -11,7 +11,7 @@ from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
 
-from .count_lists import assign_daily_items
+from .count_lists import assign_daily_items, mark_daily_list_edited
 from .models import CountFrequency, StockItem, StorageArea
 from .storage_areas import OTHER, assign_missing_areas
 
@@ -38,7 +38,7 @@ class DailyCountItemsView(APIView):
     def post(self, request, business_id):
         business = _gate(request, business_id)
         if request.data.get("auto") is True:
-            count = assign_daily_items(business)
+            count = assign_daily_items(business, force=True)
         else:
             ids = request.data.get("daily_ids")
             if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
@@ -49,6 +49,7 @@ class DailyCountItemsView(APIView):
                     count_frequency=CountFrequency.WEEKLY
                 )
                 StockItem.objects.filter(id__in=owned).update(count_frequency=CountFrequency.DAILY)
+                mark_daily_list_edited(business)
             count = len(owned)
         log_action(user=request.user, action="count_list.update", business=business, daily=count)
         return Response({"daily": count})
@@ -133,5 +134,7 @@ class StockItemsStorageAreaView(APIView):
         if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
             raise ValidationError({"ids": "Choose the items."})
         area = get_object_or_404(business.storage_areas, id=request.data.get("area"))
-        moved = business.stock_items.filter(id__in=ids).update(storage_area=area)
+        moved = business.stock_items.filter(id__in=ids).update(
+            storage_area=area, storage_area_by_owner=True
+        )
         return Response({"moved": moved, "areas": _area_rows(business)})
