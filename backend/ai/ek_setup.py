@@ -28,12 +28,17 @@ def _slugify(text: str, used: set[str]) -> str:
     return slug
 
 
-def build_dish_input(business) -> tuple[list[dict], dict[str, int]]:
+def build_dish_input(business, scan=None) -> tuple[list[dict], dict[str, int]]:
     """The owner's confirmed dish list: every active SellItem on this business right now — a
     deleted dish was never created or is deactivated, so it's already absent; an edited dish shows
     its current (edited) name. Items sold as bought have no recipe to suggest, so they are left
     out. Returns (dishes for suggest_setup, dish_id by normalised name)."""
     rows = business.sell_items.filter(active=True).exclude(item_kind="bought")
+    # A "Suggest recipes with AI" run started later from What you sell covers only the dishes the
+    # owner picked (kept on its scan row); a run after a menu scan covers every dish, as before.
+    picked = ((scan.result or {}).get("ek_dish_ids") if scan is not None else None) or None
+    if picked:
+        rows = rows.filter(id__in=picked)
     rows = rows.values_list("id", "name")
     dish_id_by_norm = {normalise(name): dish_id for dish_id, name in rows}
     dishes = [{"name": name} for _dish_id, name in rows]
@@ -45,8 +50,27 @@ def _display(qty, unit: str) -> dict:
     return {"display_qty": str(display_qty), "display_unit": display_unit}
 
 
+_INTERNAL_SUFFIX = re.compile(r"\s*\([a-z0-9_]+\)\s*$")
+
+
+def owner_family_name(name: str) -> str:
+    """ "Chicken Roll family (rice_bread)" -> "Chicken Roll family": a family's internal key (the dish
+    type that told two same-named families apart) is never shown to an owner."""
+    return _INTERNAL_SUFFIX.sub("", name).strip() or name
+
+
 def _dish_ref(name: str, dish_id_by_norm: dict[str, int]) -> dict:
     return {"dish_id": dish_id_by_norm.get(normalise(name)), "name": name}
+
+
+def _unique_family_name(name: str, shown: set[str]) -> str:
+    """Two families can lose their internal suffix and end up with the same name: number the later."""
+    candidate, number = name, 2
+    while candidate in shown:
+        candidate = f"{name} {number}"
+        number += 1
+    shown.add(candidate)
+    return candidate
 
 
 def build_owner_result(raw: dict, dish_id_by_norm: dict[str, int], business=None) -> dict:
@@ -121,6 +145,7 @@ def build_owner_result(raw: dict, dish_id_by_norm: dict[str, int], business=None
         )
 
     families = []
+    shown_names: set[str] = set()
     dishes_without_suggestion = []
     for family in raw["families"]:
         if family.get("ai_failed"):
@@ -141,16 +166,21 @@ def build_owner_result(raw: dict, dish_id_by_norm: dict[str, int], business=None
                     "main_note": main_line.get("note", ""),
                     "main_written_as": main_line.get("written_as", ""),
                     "qty_display": qty_display,
+                    "check_amount": bool(member.get("check_amount")),
                 }
             )
         other_ingredients = [
-            {**_resolve_line(ing["name"]), **_display(ing["amount"], ing["unit"])}
+            {
+                **_resolve_line(ing["name"]),
+                **_display(ing["amount"], ing["unit"]),
+                "check_amount": bool(ing.get("check_amount")),
+            }
             for ing in (family["ingredients"] + family["minor_ingredients"])
         ]
         families.append(
             {
                 "key": _slugify(family["name"], used_keys),
-                "name": family["name"],
+                "name": _unique_family_name(owner_family_name(family["name"]), shown_names),
                 "members": members,
                 "bases_used": [
                     {

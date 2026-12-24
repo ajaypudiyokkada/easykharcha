@@ -19,7 +19,22 @@ NOTE_MAX_LENGTH = 120
 # (display name, [every spelling that means the same item]). The display name is what a new item is
 # called; every spelling (and the display name itself) matches an existing item of any of them.
 ALIAS_GROUPS: list[tuple[str, list[str]]] = [
-    ("Maida", ["maida", "refined flour", "all purpose flour", "all-purpose flour", "plain flour"]),
+    (
+        "Maida",
+        [
+            "maida",
+            "flour",
+            "refined flour",
+            "all purpose flour",
+            "all-purpose flour",
+            "plain flour",
+        ],
+    ),
+    ("Corn flour", ["corn flour", "cornflour", "corn starch", "cornstarch"]),
+    ("Ice", ["ice", "ice cube", "ice cubes"]),
+    ("Black pepper", ["black pepper", "black pepper powder", "pepper powder"]),
+    ("Chilli powder", ["chilli powder", "red chilli powder", "chili powder", "red chili powder"]),
+    ("Bread crumbs", ["bread crumbs", "breadcrumbs", "bread crumb"]),
     ("Curd", ["curd", "yogurt", "yoghurt", "dahi"]),
     ("Coriander", ["coriander", "cilantro", "dhania", "coriander leaves", "fresh coriander"]),
     ("Capsicum", ["capsicum", "bell pepper", "green capsicum", "green bell pepper"]),

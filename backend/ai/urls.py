@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     EkSetupApplyView,
+    EkSetupForDishesView,
     EkSetupView,
     MenuScanCreateView,
     MenuScanDetailView,
@@ -18,6 +19,11 @@ urlpatterns = [
         "businesses/<int:business_id>/ai/menu-scans/<int:scan_id>/",
         MenuScanDetailView.as_view(),
         name="ai-menu-scan-detail",
+    ),
+    path(
+        "businesses/<int:business_id>/ai/ek-setup/for-dishes/",
+        EkSetupForDishesView.as_view(),
+        name="ai-ek-setup-for-dishes",
     ),
     path(
         "businesses/<int:business_id>/ai/menu-scans/<int:scan_id>/ek-setup/",

@@ -243,6 +243,8 @@ async function main() {
       { name: 'stock-add-sheet', path: '/settings/stock', clicks: ['Add stock item'] },
       { name: 'purchase-sheet', path: '/stock', clicks: ['Record purchase'] },
       { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
+      // "Suggest recipes with AI" later, from What you sell: the picker of dishes that need a recipe.
+      { name: 'suggest-recipes-sheet', path: '/settings/sell', clicks: ['Suggest recipes with AI'] },
       // Bought-in items: the Edit item switch, the "Remove its recipe?" ask, and Select mode.
       { name: 'bought-edit-sheet', path: '/settings/sell', clicks: ['Desserts', 'Gulab jamun'] },
       { name: 'bought-edit-switch', path: '/settings/sell', clicks: ['Desserts', 'Gulab jamun', 'Sold as bought'] },

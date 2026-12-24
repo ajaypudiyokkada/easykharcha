@@ -27,6 +27,9 @@ class MenuScan(models.Model):
     # or fails, then deleted (ai/files.py) — never a durable path, never served to a browser.
     temp_dir = models.CharField(max_length=64)
     result = models.JSONField(null=True, blank=True)
+    # The owner's choice on the review screen: "Let EK suggest recipes (AI)" (off unless they turn it
+    # on). Kept for reporting; with it off no recipe call is ever made for this scan.
+    ai_recipes = models.BooleanField(default=False)
     error_code = models.CharField(max_length=40, blank=True, default="")
     model_used = models.CharField(max_length=60, blank=True, default="")
     input_tokens = models.PositiveIntegerField(default=0)

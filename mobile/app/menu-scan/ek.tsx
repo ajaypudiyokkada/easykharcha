@@ -1118,10 +1118,7 @@ function FamilyCard({
                         ?.unit_family ?? 'g',
                     )}
                   />
-                  <LineHint
-                    line={member.main}
-                    merged={(draft.mergedNames ?? []).includes(member.main.name)}
-                  />
+                  <LineHint line={member.main} />
                   <Small style={styles.estimateLabel}>{sek.recipes.estimateLabel}</Small>
                 </View>
               )}
@@ -1427,14 +1424,21 @@ function ApplyStep({
 }
 
 /** Under a recipe line (the title is the stock item's name): the prep note, or — only when there is
- * no note — what EK called it if that differs. A repeated ingredient says it was combined. */
-function LineHint({ line, merged }: { line: EkRecipeIngredientDraft; merged?: boolean }) {
+ * no note — what EK called it if that differs; "Check this amount" when the amount was corrected or
+ * looks large. A repeated ingredient is combined without a word. */
+function LineHint({ line }: { line: EkRecipeIngredientDraft }) {
   const parts: string[] = [];
   if (line.note) parts.push(line.note);
   else if (line.writtenAs) parts.push(sek.recipes.suggested(line.writtenAs));
-  if (merged) parts.push(sek.recipes.listedTwice(line.name));
-  if (parts.length === 0) return null;
-  return <Small style={styles.muted}>{parts.join(' · ')}</Small>;
+  if (parts.length === 0 && !line.checkAmount) return null;
+  return (
+    <>
+      {parts.length > 0 ? <Small style={styles.muted}>{parts.join(' · ')}</Small> : null}
+      {line.checkAmount ? (
+        <Small style={styles.checkAmount}>{sek.recipes.checkAmount}</Small>
+      ) : null}
+    </>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -1462,6 +1466,10 @@ const styles = StyleSheet.create({
   },
   title: {
     textAlign: 'center',
+  },
+  checkAmount: {
+    color: colours.warning,
+    fontFamily: fonts.bodyExtraBold,
   },
   muted: {
     color: colours.muted,

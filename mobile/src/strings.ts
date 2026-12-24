@@ -2623,6 +2623,9 @@ export const strings = {
         'We may have missed some items. Please check the list or add another photo.',
       addAnotherPhoto: 'Add another photo',
       checkThisChip: 'Check this',
+      /** Off unless the owner turns it on: EK suggests recipes (an AI call) only when asked. */
+      aiRecipesTitle: 'Let EK suggest recipes (AI)',
+      aiRecipesHelp: 'EK guesses what each dish uses. You check it before saving.',
       /** Per item: made in the kitchen, or bought ready-made and resold (no recipe needed). */
       madeHere: 'Made here',
       bought: 'Bought',
@@ -2743,7 +2746,7 @@ export const strings = {
           'EK grouped similar dishes together — check what goes into each before you rely on it.',
         mainItemLabel: (dishName: string) => `Main item — ${dishName}`,
         suggested: (written: string) => `EK suggested ${written}`,
-        listedTwice: (name: string) => `${name} was listed twice — combined`,
+        checkAmount: 'Check this amount',
         mainItemNotSet: 'Main item: not set',
         addMainItem: '+ Add main item',
         mainItemName: 'Main item name',
@@ -2929,6 +2932,13 @@ export const strings = {
       checkRecipesFilter: 'Recipes to check',
       allFilter: 'All',
       clearFilter: 'Clear',
+      /** Recipes are AI-suggested only when asked: this runs EK for the dishes the owner picks. */
+      suggestRecipes: (n: number) => `Suggest recipes with AI (${n})`,
+      suggestTitle: 'Suggest recipes with AI',
+      suggestHelp:
+        'EK guesses what each dish uses. You check it before saving. Pick the dishes you want it to look at.',
+      suggestGo: (n: number) => `Suggest recipes for ${n} ${n === 1 ? 'dish' : 'dishes'}`,
+      suggestFailed: "Couldn't start that. Try again.",
       boughtBadge: 'Sold as bought',
       /** Select mode: pick several items and switch them to "sold as bought" in one go. */
       select: 'Select',

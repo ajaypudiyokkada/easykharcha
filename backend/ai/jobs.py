@@ -106,7 +106,7 @@ def process_ek_setup_run(run_id: int) -> None:
         EkSetupRun.objects.filter(id=run.id).update(**changes)
 
     try:
-        dishes, dish_id_by_norm = build_dish_input(run.business)
+        dishes, dish_id_by_norm = build_dish_input(run.business, run.menu_scan)
         raw = suggest_setup(
             dishes, run.business.business_type, run.business, on_progress=_touch_heartbeat
         )

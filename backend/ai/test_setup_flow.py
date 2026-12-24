@@ -215,7 +215,7 @@ class EkApplyMixedIngredientsTests(EkApplyDuplicateNameTests):
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(res.data["created_items"], 2)
         self.assertEqual(self.dish.ingredients.count(), 3)
-        self.assertTrue(StockItem.objects.filter(name="Ice cubes").exists())
+        self.assertTrue(StockItem.objects.filter(name="Ice").exists())
         self.assertTrue(StockItem.objects.filter(name="Vanilla ice cream").exists())
 
     def test_dish_with_no_main_item_keeps_its_other_lines(self):
