@@ -99,6 +99,13 @@ for i, name in enumerate(
 # One dish with a recipe, so switching it to "sold as bought" shows the "Remove its recipe?" ask.
 SellItemIngredient.objects.create(sell_item=butter, stock_item=stock[0], quantity=Decimal("2"))
 SellItem.objects.filter(id=butter.id).update(recipe_status=RecipeStatus.CONFIRMED)
+# A long recipe (nine lines, one a consumable) so the card and editor show 3 main items + "Other items".
+_salt = StockItem.objects.create(
+    business=business, name="Table salt long", unit="g", unit_family="weight", created_by=owner
+)
+for _n, _item in enumerate([*stock[1:9], _salt]):
+    SellItemIngredient.objects.create(sell_item=garlic, stock_item=_item, quantity=Decimal(10 + _n * 15))
+SellItem.objects.filter(id=garlic.id).update(recipe_status=RecipeStatus.CONFIRMED)
 # A "Don't track per dish" item: it must still show in the recipe pickers, tagged "shared".
 StockItem.objects.create(
     business=business, name="Table salt", unit="g", unit_family="weight", created_by=owner,

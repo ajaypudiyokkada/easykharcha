@@ -20,11 +20,12 @@ import { colours, fonts, radii, spacing } from '../theme/tokens';
 import { scrollToFirstError } from '../ui/scrollToError';
 import { displayQuantity, parseDecimalInput, unitFamily } from '../units';
 import { formatRupees } from '../format';
-import { plateCost } from './plateCost';
+import { splitMainItems } from '../recipes/mainItems';
+import { plateCost, rowCost } from './plateCost';
 import { groupItems } from './groupItems';
 import { FoodMark } from '../orders/FoodMark';
 import type { FoodType } from '../api/stock';
-import { defaultEntryUnit, QuantityInput } from './QuantityInput';
+import { defaultEntryUnit, lacksPackSize, QuantityInput } from './QuantityInput';
 import { emptyStockItemDraft, StockItemForm, type StockItemDraft } from './StockItemForm';
 import { PackSizeField } from './PackSizeField';
 import { LOOSE_PACK } from './packs';
@@ -322,10 +323,25 @@ export function DishRecipeForm({
   const [showOther, setShowOther] = useState(false);
   const isConsumableRow = (row: DishIngredientDraft) =>
     row.stockItemId !== null && !!stockItemsById.get(row.stockItemId)?.is_consumable;
-  const mainRows = value.ingredients.filter((row) => !isConsumableRow(row));
-  const otherRows = value.ingredients.filter(isConsumableRow);
-  const cost = plateCost(mainRows, stockItemsById, value.sellingPrice);
-  const hasAmounts = mainRows.some((row) => row.amount.trim() !== '');
+  // The three costliest lines are the main items; every other line (and any consumable) sits under
+  // "Other items" and is kept until the owner removes it.
+  const { main: mainRows, other: otherRows } = splitMainItems(
+    value.ingredients.map((row) => ({
+      row,
+      consumable: isConsumableRow(row),
+      cost: rowCost(
+        row,
+        row.stockItemId !== null ? stockItemsById.get(row.stockItemId) : undefined,
+      ),
+      fresh: row.amount.trim() === '',
+    })),
+  );
+  const cost = plateCost(value.ingredients, stockItemsById, value.sellingPrice);
+  const hasAmounts = value.ingredients.some((row) => row.amount.trim() !== '');
+  const showPackHint = mainRows.some((row) => {
+    const item = row.stockItemId !== null ? stockItemsById.get(row.stockItemId) : undefined;
+    return item ? lacksPackSize(item) : false;
+  });
 
   const pickedIds = new Set(value.ingredients.map((row) => row.stockItemId));
   const pickable = (stockItems ?? []).filter(
@@ -499,7 +515,6 @@ export function DishRecipeForm({
             onEntryUnitChange={(unit) => updateRow(row.key, { entryUnit: unit })}
             stockItem={stockItem}
             error={rowError?.amount}
-            missingPackSizeHint={sd.missingPackSizeHint}
             showUnitInLabel
             showConversion
             approximateConversion
@@ -634,6 +649,8 @@ export function DishRecipeForm({
 
             {mainRows.map(renderRow)}
 
+            {showPackHint ? <Small style={styles.introText}>{sd.missingPackSizeHint}</Small> : null}
+
             {mainRows.length > 0 && hasAmounts ? (
               <View style={styles.costBox}>
                 <Small style={styles.sectionLabel}>{sMain.costTitle}</Small>
@@ -658,9 +675,8 @@ export function DishRecipeForm({
                     onPress={() => setShowOther((open) => !open)}
                     style={styles.otherToggle}
                   >
-                    <Small style={styles.sectionLabel}>
-                      {sMain.otherFromBefore(otherRows.length)}
-                    </Small>
+                    <Small style={styles.sectionLabel}>{sMain.otherItems(otherRows.length)}</Small>
+                    <Small style={styles.linkText}>{showOther ? sMain.hide : sMain.show}</Small>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
@@ -959,7 +975,14 @@ const styles = StyleSheet.create({
     borderColor: colours.mint,
     borderRadius: radii.md,
   },
-  otherToggle: { flex: 1, minHeight: 44, justifyContent: 'center' },
+  otherToggle: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  linkText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   removeAllText: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
   field: {
     gap: spacing.sm,

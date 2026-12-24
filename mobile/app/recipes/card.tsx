@@ -8,6 +8,7 @@ import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
 import { guessUnit } from '../../src/forms/unitGuess';
 import { formatRupees } from '../../src/format';
+import { splitMainItems } from '../../src/recipes/mainItems';
 import { packFraction, shownAmount, startAmount, stepFor } from '../../src/recipes/cardMath';
 import { strings } from '../../src/strings';
 import { colours, fonts, radii, spacing } from '../../src/theme/tokens';
@@ -39,6 +40,8 @@ type Line = {
   /** Amount in the item's base unit (g, ml or pieces). */
   amount: number;
   ek: boolean;
+  /** A kitchen consumable already on the recipe: kept, never a main item. */
+  consumable: boolean;
 };
 
 let lineSeq = 0;
@@ -73,6 +76,7 @@ export default function RecipeCards() {
   const [error, setError] = useState<string | null>(null);
   const [suggesting, setSuggesting] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [showOther, setShowOther] = useState(false);
   const [search, setSearch] = useState('');
   const touchStart = useRef<number | null>(null);
 
@@ -98,16 +102,16 @@ export default function RecipeCards() {
   useEffect(() => {
     if (!dish) return;
     setLines(
-      dish.ingredients
-        .filter((line) => !stockById.get(line.stock_item)?.is_consumable)
-        .map((line) => ({
-          key: nextKey(),
-          stockItemId: line.stock_item,
-          name: line.stock_item_name,
-          amount: Number(line.quantity),
-          ek: false,
-        })),
+      dish.ingredients.map((line) => ({
+        key: nextKey(),
+        stockItemId: line.stock_item,
+        name: line.stock_item_name,
+        amount: Number(line.quantity),
+        ek: false,
+        consumable: !!stockById.get(line.stock_item)?.is_consumable,
+      })),
     );
+    setShowOther(false);
     setExtras([]);
     setError(null);
   }, [dish, stockById]);
@@ -157,6 +161,7 @@ export default function RecipeCards() {
               name: item.name,
               amount: startAmount(item),
               ek: false,
+              consumable: false,
             },
           ],
     );
@@ -199,6 +204,7 @@ export default function RecipeCards() {
               name: item?.name ?? suggested.name,
               amount: Math.max(1, Math.round(suggested.amount)),
               ek: true,
+              consumable: false,
             },
           ],
     );
@@ -232,7 +238,7 @@ export default function RecipeCards() {
 
   async function saveAndNext() {
     if (!business || !dish) return;
-    if (lines.length === 0) {
+    if (!lines.some((line) => !line.consumable)) {
       setError(s.needOne);
       return;
     }
@@ -257,17 +263,10 @@ export default function RecipeCards() {
           resolved.push({ stock_item: stockId, quantity: String(line.amount), entry_unit: null });
         }
       }
-      // Salt, spices and the like already on the recipe are kept as they are.
-      const hidden = dish.ingredients
-        .filter((line) => stockById.get(line.stock_item)?.is_consumable)
-        .map((line) => ({
-          stock_item: line.stock_item,
-          quantity: line.quantity,
-          entry_unit: null,
-        }));
+      // Every line is saved, the "Other items" too: nothing is dropped unless the owner removed it.
       await authedFetch(`/businesses/${business.id}/sell-items/${dish.id}/`, {
         method: 'PATCH',
-        body: { ingredients: [...resolved, ...hidden] },
+        body: { ingredients: resolved },
       });
       setSaved((n) => n + 1);
       advance();
@@ -294,6 +293,18 @@ export default function RecipeCards() {
       (!key || item.name.toLowerCase().includes(key)),
   );
   const exact = stock.some((item) => item.name.trim().toLowerCase() === key);
+  // The three costliest lines are the main items; the rest are kept under "Other items".
+  const { main, other } = splitMainItems(
+    lines.map((line) => {
+      const item = line.stockItemId !== null ? stockById.get(line.stockItemId) : undefined;
+      const price = Number(item?.last_unit_price ?? item?.usual_price);
+      return {
+        row: line,
+        consumable: line.consumable,
+        cost: item && Number.isFinite(price) ? price * line.amount : null,
+      };
+    }),
+  );
 
   return (
     <AppShell active="settings">
@@ -365,8 +376,8 @@ export default function RecipeCards() {
             <Heading level={2}>{dish.name}</Heading>
             <Body style={styles.question}>{s.question}</Body>
 
-            {lines.length === 0 ? <Small style={styles.muted}>{s.noItems}</Small> : null}
-            {lines.map((line) => {
+            {main.length === 0 ? <Small style={styles.muted}>{s.noItems}</Small> : null}
+            {main.map((line) => {
               const item = line.stockItemId !== null ? stockById.get(line.stockItemId) : undefined;
               const unit = item?.unit ?? line.newItem?.unit ?? 'g';
               const fraction = item ? packFraction(line.amount, item) : null;
@@ -413,6 +424,48 @@ export default function RecipeCards() {
                 </View>
               );
             })}
+
+            {other.length > 0 ? (
+              <View style={styles.otherBox}>
+                <View style={styles.blockHead}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: showOther }}
+                    onPress={() => setShowOther((open) => !open)}
+                    style={styles.otherToggle}
+                  >
+                    <Small style={styles.otherTitle}>
+                      {strings.mainItems.otherItems(other.length)}
+                    </Small>
+                    <Small style={styles.linkText}>
+                      {showOther ? strings.mainItems.hide : strings.mainItems.show}
+                    </Small>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() =>
+                      setLines((current) =>
+                        current.filter((l) => !other.some((o) => o.key === l.key)),
+                      )
+                    }
+                    style={styles.removeButton}
+                  >
+                    <Small style={styles.removeAllText}>{strings.mainItems.removeAll}</Small>
+                  </Pressable>
+                </View>
+                {showOther
+                  ? other.map((line) => {
+                      const item =
+                        line.stockItemId !== null ? stockById.get(line.stockItemId) : undefined;
+                      return (
+                        <Small key={line.key} style={styles.muted}>
+                          {`${line.name} · ${shownAmount(line.amount, item?.unit ?? line.newItem?.unit ?? 'g')}`}
+                        </Small>
+                      );
+                    })
+                  : null}
+              </View>
+            ) : null}
 
             {extras.length > 0 ? (
               <View style={styles.extraRow}>
@@ -525,6 +578,22 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: colours.mint,
   },
+  otherBox: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.md,
+  },
+  otherToggle: {
+    flex: 1,
+    minHeight: MIN_TOUCH_TARGET,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  otherTitle: { fontFamily: fonts.bodyExtraBold },
+  removeAllText: { color: colours.danger, fontFamily: fonts.bodyExtraBold },
   removeButton: {
     width: MIN_TOUCH_TARGET,
     height: MIN_TOUCH_TARGET,

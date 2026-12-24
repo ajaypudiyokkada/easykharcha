@@ -159,6 +159,46 @@ class MigrationTests(Base):
             dish.refresh_from_db()
             self.assertEqual(dish.recipe_status, RecipeStatus.CONFIRMED)
 
+    def test_water_is_always_marked_and_oil_only_protected_when_it_is_the_only_line(self):
+        water, oil, chicken = (
+            self.stock("Water", "ml"),
+            self.stock("Cooking oil", "ml"),
+            self.stock("Chicken"),
+        )
+        sunflower = self.stock("Sunflower oil", "ml")
+        StockItem.objects.update(is_consumable=False)
+        # Water is the biggest line of this dish and oil the biggest of the next: both still marked.
+        soup = self.dish("Soup", recipe_status=RecipeStatus.CONFIRMED)
+        self.give(soup, (water, "300"), (chicken, "100"))
+        fry = self.dish("Fry", recipe_status=RecipeStatus.CONFIRMED)
+        self.give(fry, (oil, "150"), (chicken, "100"))
+        # Oil that is a dish's only line stays a main item.
+        plain = self.dish("Plain oil dish", recipe_status=RecipeStatus.CONFIRMED)
+        self.give(plain, (sunflower, "20"))
+        self.run_migration()
+        flags = {i.name: i.is_consumable for i in StockItem.objects.filter(business=self.business)}
+        self.assertEqual(
+            flags,
+            {"Water": True, "Cooking oil": True, "Chicken": False, "Sunflower oil": False},
+        )
+
+    def test_the_second_marking_step_fixes_a_database_that_ran_the_first_version(self):
+        import importlib
+
+        from django.apps import apps
+
+        water = self.stock("Water", "ml")
+        StockItem.objects.update(is_consumable=False)
+        dish = self.dish("Tea", recipe_status=RecipeStatus.CONFIRMED)
+        self.give(dish, (water, "100"))
+        importlib.import_module("stock.migrations.0022_mark_consumables_again").mark_consumables(
+            apps, None
+        )
+        water.refresh_from_db()
+        dish.refresh_from_db()
+        self.assertTrue(water.is_consumable)
+        self.assertEqual(dish.recipe_status, RecipeStatus.NONE)  # only water: Recipe needed
+
     def test_a_dish_with_only_consumable_lines_goes_back_to_recipe_needed_and_the_report_says_so(
         self,
     ):
@@ -400,6 +440,28 @@ class SizeDetectionTests(Base):
         self.assertEqual(latte["Latte Small"], ("0.75", False))
         self.assertEqual(latte["Latte Regular"], ("1", True))
         self.assertEqual(latte["Latte Large"], ("1.25", False))
+
+    def test_a_plain_name_next_to_a_size_word_is_the_regular_size(self):
+        self.dish("Cafe Latte")
+        self.dish("Cafe Latte Large")
+        self.dish("Cold Coffee Mini")  # no plain dish next to it: not a group
+        found = size_groups.detect(self.business)
+        self.assertEqual(len(found), 1)
+        members = {m["name"]: (m["factor"], m["is_base"]) for m in found[0]["members"]}
+        self.assertEqual(members, {"Cafe Latte": ("1", True), "Cafe Latte Large": ("1.25", False)})
+        self.assertEqual(found[0]["name"], "Cafe Latte")
+
+    def test_mini_and_half_work_with_a_plain_name_too(self):
+        self.dish("Biryani")
+        self.dish("Biryani Half")
+        self.dish("Brownie")
+        self.dish("Brownie Mini")
+        names = {
+            g["name"]: {m["name"]: m["factor"] for m in g["members"]}
+            for g in size_groups.detect(self.business)
+        }
+        self.assertEqual(names["Biryani"], {"Biryani": "1", "Biryani Half": "0.5"})
+        self.assertEqual(names["Brownie"], {"Brownie": "1", "Brownie Mini": "0.5"})
 
     def test_already_linked_bought_and_other_business_dishes_are_left_out(self):
         a, b = self.dish("Nuggets 6 pcs"), self.dish("Nuggets 10 pcs")

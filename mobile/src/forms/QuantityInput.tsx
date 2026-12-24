@@ -58,6 +58,13 @@ type Props = {
  * size is set). Sends whichever unit is picked as `entry_unit`; the API converts it down to the
  * item's stored base unit.
  */
+/** True for an item counted by weight or volume that has no pack size yet. */
+export function lacksPackSize(stockItem: UnitStockItem): boolean {
+  return (
+    MAJOR_UNIT_FOR_FAMILY[stockItem.unit_family] !== undefined && !stockItem.pack_size_base_qty
+  );
+}
+
 export function QuantityInput({
   label,
   quantity,

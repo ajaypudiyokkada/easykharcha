@@ -75,6 +75,12 @@ _PHRASES = (
     "curry leaf",
     "kasuri methi",
     "ginger garlic paste",
+    "garlic powder",
+    "ginger powder",
+    "onion powder",
+    "cumin powder",
+    "coriander powder",
+    "dhania powder",
 )
 _TAP_WATER = {
     "water",
@@ -101,3 +107,50 @@ def guess_consumable(name: str) -> bool:
         return True
     padded = f" {text} "
     return any(f" {phrase} " in padded for phrase in _PHRASES)
+
+
+def is_water(name: str) -> bool:
+    return " ".join(_WORDS.findall(str(name or "").lower())) in _TAP_WATER
+
+
+def is_oil(name: str) -> bool:
+    words = _WORDS.findall(str(name or "").lower())
+    return bool(words) and words[-1] == "oil"
+
+
+def mark_existing_consumables(StockItem, SellItemIngredient, SellItem) -> None:
+    """Mark the items that are plainly kitchen staples (run by the data migrations; safe to run again,
+    it only ever marks). The recipe lines are never touched. An item a dish is built on keeps its
+    place as a main item: the dish's only line, or its biggest line. Two exceptions: water is always
+    a consumable, and oil is protected only when it is a dish's ONLY line. A dish left with nothing
+    but consumable lines goes back to "Recipe needed"."""
+    lines: dict[int, list[tuple]] = {}
+    for dish_id, item_id, quantity, name in SellItemIngredient.objects.values_list(
+        "sell_item_id", "stock_item_id", "quantity", "stock_item__name"
+    ):
+        lines.setdefault(dish_id, []).append((quantity, item_id, name))
+    protected: set[int] = set()
+    for dish_lines in lines.values():
+        quantity, item_id, name = max(dish_lines, key=lambda row: row[0])
+        if is_water(name):
+            continue
+        if len(dish_lines) == 1 or not is_oil(name):
+            protected.add(item_id)
+    ids = [
+        item_id
+        for item_id, name in StockItem.objects.values_list("id", "name")
+        if item_id not in protected and guess_consumable(name)
+    ]
+    if ids:
+        StockItem.objects.filter(id__in=ids).update(is_consumable=True)
+
+    only_consumables = (
+        SellItem.objects.filter(item_kind="made", recipe_status="confirmed")
+        .filter(ingredients__isnull=False)
+        .exclude(ingredients__stock_item__is_consumable=False)
+        .exclude(bases__isnull=False)
+        .distinct()
+    )
+    SellItem.objects.filter(id__in=list(only_consumables.values_list("id", flat=True))).update(
+        recipe_status="none"
+    )

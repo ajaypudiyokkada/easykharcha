@@ -2182,7 +2182,7 @@ export const strings = {
     },
     kitchenConsumables: {
       title: 'Kitchen consumables',
-      help: 'Salt, spices, oil and sauces bought in this period. They are not counted in dish costs.',
+      help: 'Salt, spices, oil and other kitchen staples bought in this period. They are not counted in dish costs.',
       share: (pct: string) => `${pct}% of sales`,
       noSales: 'No sales in this period',
     },
@@ -2530,7 +2530,9 @@ export const strings = {
     help: 'Only add what costs you money in this dish. 1–3 items is enough.',
     infoCard:
       'Salt, spices, oil, sauces are not needed here. EK tracks them as kitchen consumables from your purchases each month.',
-    otherFromBefore: (n: number) => `Other items from before (${n})`,
+    otherItems: (n: number) => `Other items (${n})`,
+    show: 'Show',
+    hide: 'Hide',
     removeAll: 'Remove all',
     costPerPlate: (cost: string, percent: number) => `${cost} · ${percent}% of price`,
     costTitle: 'Cost per plate',

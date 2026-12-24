@@ -52,8 +52,9 @@ _WORD_FACTORS = {
     "regular": Decimal("1"),
     "medium": Decimal("1"),
     "large": Decimal("1.25"),
+    "mini": Decimal("0.5"),
 }
-_WORD = re.compile(r"\b(half|full|small|regular|medium|large)\b", re.IGNORECASE)
+_WORD = re.compile(r"\b(half|full|small|regular|medium|large|mini)\b", re.IGNORECASE)
 
 
 def _clean_key(text: str) -> str:
@@ -140,6 +141,17 @@ def detect(business) -> list[dict]:
         key = _clean_key(display)
         if key:
             worded[key].append((dish, display, _WORD_FACTORS[match.group(1).lower()]))
+    # A name that is another dish's name plus a size word ("Cafe Latte" next to "Cafe Latte Large") is
+    # that dish's regular size.
+    plain = {
+        _clean_key(dish.name): dish
+        for dish in dishes
+        if dish.id not in used and not _WORD.search(dish.name) and _clean_key(dish.name)
+    }
+    for key, rows in worded.items():
+        has_regular = any(factor == ONE for _d, _n, factor in rows)
+        if not has_regular and key in plain:
+            rows.append((plain[key], plain[key].name, ONE))
     for _key, rows in worded.items():
         if len({factor for _dish, _display, factor in rows}) < 2:
             continue
