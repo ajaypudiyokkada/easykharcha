@@ -353,12 +353,12 @@ class SuggestionCleanUpTests(TestCase):
                     "main_item_qty": 4,
                 }
             ],
-            [_line("Water", 150, "ml"), _line("Hot water", 100, "ml"), _line("Sugar", 8)],
+            [_line("Water", 150, "ml"), _line("Hot water", 100, "ml"), _line("Lemon", 20)],
             [_line("Bottled water", 1, "pieces")],
         )
         fam = _compose(["Lemon Tea"], reply)
         names = [i["name"] for i in fam["ingredients"] + fam["minor_ingredients"]]
-        self.assertEqual(names, ["Sugar"])
+        self.assertEqual(names, ["Lemon"])
 
         reply = _reply(
             [
@@ -387,7 +387,7 @@ class SuggestionCleanUpTests(TestCase):
             ],
             [
                 _line("Cooking oil", 300, "ml"),
-                _line("Soy sauce", 10, "ml"),
+                _line("Ginger garlic paste", 10),
                 _line("Salt", 3),
                 _line("Panko crumbs", 30),
             ],

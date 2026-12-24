@@ -7,10 +7,20 @@ def mark_consumables(apps, schema_editor):
     from stock.consumables import guess_consumable
 
     StockItem = apps.get_model("stock", "StockItem")
+    SellItemIngredient = apps.get_model("stock", "SellItemIngredient")
+    # An item that is a dish's only line, or its biggest line (the main item), is never marked: that
+    # dish keeps its recipe whatever the word list says.
+    best: dict[int, tuple] = {}
+    for sell_item_id, stock_item_id, quantity in SellItemIngredient.objects.values_list(
+        "sell_item_id", "stock_item_id", "quantity"
+    ):
+        if sell_item_id not in best or quantity > best[sell_item_id][0]:
+            best[sell_item_id] = (quantity, stock_item_id)
+    protected = {stock_item_id for _quantity, stock_item_id in best.values()}
     ids = [
         item_id
         for item_id, name in StockItem.objects.values_list("id", "name")
-        if guess_consumable(name)
+        if item_id not in protected and guess_consumable(name)
     ]
     if ids:
         StockItem.objects.filter(id__in=ids).update(is_consumable=True)

@@ -77,20 +77,42 @@ class Base(TestCase):
 
 
 class ConsumableWordTests(SimpleTestCase):
-    def test_the_word_list(self):
+    def test_cheap_kitchen_staples_are_guessed(self):
         for name in (
             "Salt",
-            "Garam masala",
+            "Garam Masala",
             "Cooking oil",
-            "Soy sauce",
             "Black pepper",
+            "Chilli powder",
+            "Turmeric powder",
+            "Ghee",
             "Water",
+            "Sugar",
+            "Coriander",
+            "Mint leaves",
             "Curry leaves",
+            "Ginger garlic paste",
             "Oregano",
-            "Tomato Ketchup",
         ):
             self.assertTrue(guess_consumable(name), name)
+
+    def test_real_per_dish_costs_are_never_guessed(self):
         for name in (
+            "Nacho Cheese Sauce",
+            "Mayonnaise",
+            "Honey Gochujang Sauce",
+            "Creative Batter",
+            "Tomato Ketchup",
+            "Soy sauce",
+            "Garlic dip",
+            "Tandoori marinade",
+            "Cheese slice",
+            "Peri peri seasoning",
+            "Creative Predust",
+            "Bread breading",
+            "Chocolate syrup",
+            "Fresh cream",
+            "Salted butter cream",
             "Chicken",
             "Paneer",
             "Maida",
@@ -98,10 +120,69 @@ class ConsumableWordTests(SimpleTestCase):
             "Water bottle",
             "Mineral water",
             "Coffee powder",
-            "Sugar",
-            "Cheese slice",
         ):
             self.assertFalse(guess_consumable(name), name)
+
+
+class MigrationTests(Base):
+    """The data migration marks only the narrow list, and never an item a dish is built on."""
+
+    def run_migration(self):
+        import importlib
+
+        from django.apps import apps
+
+        module = importlib.import_module("stock.migrations.0020_mark_existing_consumables")
+        module.mark_consumables(apps, None)
+
+    def test_an_item_that_is_a_dishs_only_or_main_line_is_never_marked(self):
+        oil, salt, chicken = (
+            self.stock("Cooking oil", "ml"),
+            self.stock("Salt"),
+            self.stock("Chicken"),
+        )
+        sauce = self.stock("Nacho Cheese Sauce")
+        StockItem.objects.update(is_consumable=False)
+        fry = self.dish("Plain fry", recipe_status=RecipeStatus.CONFIRMED)
+        self.give(fry, (oil, "30"))  # oil is its only line
+        wings = self.dish("Wings", recipe_status=RecipeStatus.CONFIRMED)
+        self.give(wings, (chicken, "200"), (salt, "3"))  # chicken is the main line
+        dip = self.dish("Nachos", recipe_status=RecipeStatus.CONFIRMED)
+        self.give(dip, (sauce, "40"))
+        self.run_migration()
+        flags = {i.name: i.is_consumable for i in StockItem.objects.filter(business=self.business)}
+        self.assertEqual(
+            flags,
+            {"Cooking oil": False, "Salt": True, "Chicken": False, "Nacho Cheese Sauce": False},
+        )
+        for dish in (fry, wings, dip):
+            dish.refresh_from_db()
+            self.assertEqual(dish.recipe_status, RecipeStatus.CONFIRMED)
+
+    def test_a_dish_with_only_consumable_lines_goes_back_to_recipe_needed_and_the_report_says_so(
+        self,
+    ):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        salt, turmeric, chicken = self.stock("Salt"), self.stock("Turmeric"), self.stock("Chicken")
+        StockItem.objects.update(is_consumable=False)
+        spice_mix = self.dish("Spice mix", recipe_status=RecipeStatus.CONFIRMED)
+        self.give(spice_mix, (salt, "5"), (turmeric, "20"))  # turmeric is the biggest: protected
+        other = self.dish("Salty", recipe_status=RecipeStatus.CONFIRMED)
+        self.give(other, (salt, "9"), (chicken, "5"))  # salt is this dish's main line: protected
+        self.run_migration()
+        # Turmeric is protected by the spice mix and salt by the other dish, so nothing moves.
+        self.assertEqual(StockItem.objects.filter(is_consumable=True).count(), 0)
+        # Mark them by hand, then the report shows the dish that has no main item.
+        StockItem.objects.filter(name__in=["Salt", "Turmeric"]).update(is_consumable=True)
+        SellItem.objects.filter(id=spice_mix.id).update(recipe_status=RecipeStatus.NONE)
+        out = StringIO()
+        call_command("consumables_report", stdout=out)
+        text = out.getvalue()
+        self.assertIn("Wings Co", text)
+        self.assertIn("moved back: Spice mix", text)
 
 
 class ConsumableTests(Base):
