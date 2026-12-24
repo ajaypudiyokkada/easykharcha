@@ -373,7 +373,7 @@ CSRF_COOKIE_SECURE = not DEBUG
 CACHE_BACKEND = env.str("CACHE_BACKEND", default="django.core.cache.backends.locmem.LocMemCache")
 CACHES = {"default": {"BACKEND": CACHE_BACKEND}}
 if "filebased" in CACHE_BACKEND:
-    CACHES["default"]["LOCATION"] = env.str("CACHE_LOCATION", default="/tmp/easykharcha_cache")
+    CACHES["default"]["LOCATION"] = env.str("CACHE_LOCATION", default="/var/cache/easykharcha")
 
 if not DEBUG:
     # Caddy terminates TLS and forwards plain HTTP internally — this is how Django knows the original

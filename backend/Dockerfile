@@ -21,7 +21,8 @@ RUN chmod +x entrypoint.sh \
     && addgroup --system app \
     && adduser --system --ingroup app --no-create-home app \
     && mkdir -p /app/staticfiles /app/media /app/private_media /app/ai_tmp \
-    && chown -R app:app /app
+    && mkdir -p /var/cache/easykharcha \
+    && chown -R app:app /app /var/cache/easykharcha
 
 USER app
 
