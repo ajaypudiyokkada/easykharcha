@@ -18,18 +18,28 @@ import {
   ReadError,
   Screen,
   Small,
+  TextField,
 } from '../../src/ui';
 import { HOME_CONTENT_WIDTH } from '../../src/ui/constants';
 
 const s = strings.countingSetup;
 
-/** Settings › Counting › Daily count items: tick what is counted every day; the rest is weekly. */
+type Area = { id: number; name: string; order: number };
+type Suggestion = { suggested_ids: number[]; saved_by_owner: boolean };
+
+/** Settings › Counting › Pick daily items. Every item has a tick: ticked items are counted every day,
+ * the rest weekly. The first time the owner opens it EK pre-ticks its suggestion; nothing is saved
+ * until the owner taps Save. "Let EK suggest again" only re-ticks. */
 export default function DailyItems() {
   const router = useRouter();
   const { status, user, businesses, authedFetch } = useAuth();
   const business = businesses[0];
   const [items, setItems] = useState<StockItem[] | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [areas, setAreas] = useState<Area[]>([]);
+  const [suggested, setSuggested] = useState<number[]>([]);
+  const [fromEk, setFromEk] = useState(false);
+  const [query, setQuery] = useState('');
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
@@ -37,10 +47,25 @@ export default function DailyItems() {
   const load = useCallback(() => {
     if (!business) return;
     setFailed(false);
-    authedFetch<StockItem[]>(`/businesses/${business.id}/stock-items/`)
-      .then((list) => {
-        setItems(list.filter((i) => !i.is_consumable));
-        setPicked(new Set(list.filter((i) => i.count_frequency === 'daily').map((i) => i.id)));
+    const base = `/businesses/${business.id}`;
+    Promise.all([
+      authedFetch<StockItem[]>(`${base}/stock-items/`),
+      authedFetch<Suggestion>(`${base}/stock-items/count-frequency/`),
+      authedFetch<{ areas: Area[] }>(`${base}/storage-areas/`),
+    ])
+      .then(([list, suggestion, shelf]) => {
+        setItems(list);
+        setAreas(shelf.areas);
+        setSuggested(suggestion.suggested_ids);
+        // First time here: EK's suggestion is pre-ticked. Once the owner has saved a list, show theirs.
+        setFromEk(!suggestion.saved_by_owner);
+        setPicked(
+          new Set(
+            suggestion.saved_by_owner
+              ? list.filter((i) => i.count_frequency === 'daily').map((i) => i.id)
+              : suggestion.suggested_ids,
+          ),
+        );
       })
       .catch(() => setFailed(true));
   }, [business, authedFetch]);
@@ -75,13 +100,31 @@ export default function DailyItems() {
         body,
       });
       setNote(strings.countingSetup.saved);
-      load();
+      setFromEk(false);
     } catch {
       setNote(s.failed);
     } finally {
       setBusy(false);
     }
   }
+
+  const needle = query.trim().toLowerCase();
+  const shown = (items ?? []).filter((i) => !needle || i.name.toLowerCase().includes(needle));
+  const shelves = [...areas]
+    .sort((x, y) => x.order - y.order)
+    .map((area) => ({
+      key: String(area.id),
+      name: area.name,
+      rows: shown.filter((i) => i.storage_area === area.id),
+    }))
+    .concat([
+      {
+        key: 'none',
+        name: s.noShelf,
+        rows: shown.filter((i) => !areas.some((a) => a.id === i.storage_area)),
+      },
+    ])
+    .filter((group) => group.rows.length > 0);
 
   return (
     <AppShell active="settings">
@@ -98,35 +141,47 @@ export default function DailyItems() {
         <Heading level={1}>{s.dailyTitle}</Heading>
         <Body style={styles.muted}>{s.dailyHelp}</Body>
         <View style={styles.top}>
-          <Small style={styles.count}>{s.dailyCount(picked.size)}</Small>
+          <Small style={styles.count}>
+            {s.dailyCount(picked.size, Math.max(0, (items?.length ?? 0) - picked.size))}
+          </Small>
           <Button
             label={s.letEkPick}
             variant="secondary"
             compact
-            onPress={() => void post({ auto: true })}
+            onPress={() => {
+              setPicked(new Set(suggested));
+              setFromEk(true);
+              setNote(s.suggestedAgain);
+            }}
           />
         </View>
+        {fromEk && !note ? <Small style={styles.muted}>{s.suggestionNote}</Small> : null}
+        <TextField label={s.dailySearch} value={query} onChangeText={setQuery} />
         {note ? <Banner kind={note === s.saved ? 'success' : 'error'}>{note}</Banner> : null}
         {failed ? (
           <ReadError onRetry={load} loading={false} />
         ) : !items ? (
           <ActivityIndicator color={colours.primary} />
         ) : (
-          items.map((item) => (
-            <Checkbox
-              key={item.id}
-              checked={picked.has(item.id)}
-              onChange={(on) =>
-                setPicked((current) => {
-                  const next = new Set(current);
-                  if (on) next.add(item.id);
-                  else next.delete(item.id);
-                  return next;
-                })
-              }
-              title={item.name}
-              helpText={item.group || undefined}
-            />
+          shelves.map((group) => (
+            <View key={group.key} style={styles.group}>
+              <Small style={styles.count}>{group.name}</Small>
+              {group.rows.map((item) => (
+                <Checkbox
+                  key={item.id}
+                  checked={picked.has(item.id)}
+                  onChange={(on) =>
+                    setPicked((current) => {
+                      const next = new Set(current);
+                      if (on) next.add(item.id);
+                      else next.delete(item.id);
+                      return next;
+                    })
+                  }
+                  title={item.name}
+                />
+              ))}
+            </View>
           ))
         )}
         <Button label={strings.recipes.card.back} variant="link" onPress={() => router.back()} />
@@ -145,4 +200,5 @@ const styles = StyleSheet.create({
   muted: { color: colours.muted },
   top: { gap: spacing.sm },
   count: { fontFamily: fonts.bodyExtraBold },
+  group: { gap: spacing.xs },
 });

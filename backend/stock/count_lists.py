@@ -1,21 +1,22 @@
 """C1 daily vs weekly: which items an ordinary day's opening and closing list.
 
-`assign_daily_items(business)` picks the top 12 "daily" items (never fewer than 8, never more than 15):
+`suggest_daily_items(business)` suggests the top 12 "daily" items (never fewer than 8, never more than 15):
 
     score = what is on the shelf (qty x price) + what recipes used in 14 days (in money when the
             item has a price, else dishes using it x units those dishes sold) + a boost for proteins,
             frozen ready items, canned/bottled drinks and bread.
 
 Kitchen consumables are never picked. An item that is a main item of a best seller is always picked.
-Everything else is "weekly". Once the owner changes the list by hand (`daily_list_edited_at`), EK never
-re-picks it unless they ask."""
+Everything else is "weekly". Nothing is saved by EK: the suggestion only pre-ticks the owner's picker,
+and the list changes when the owner taps Save. `BusinessSettings.count_mode` ("full" or "short") is the
+owner's choice too; in "full" mode this list is ignored."""
 
 import re
 from decimal import Decimal
 
 from django.utils import timezone
 
-from .models import CountFrequency, StockItem
+from .models import StockItem
 
 ZERO = Decimal("0")
 TARGET_DAILY = 12
@@ -165,25 +166,10 @@ def pick_daily_items(business, items) -> set[int]:
     return set(chosen)
 
 
-def assign_daily_items(business, *, force: bool = False) -> int:
-    """Set count_frequency for every active item of the business. Returns how many are daily.
-    A list the owner has edited is left alone unless `force` (the owner asked EK to pick again)."""
+def suggest_daily_items(business) -> list[int]:
+    """The ids EK would pre-tick as the daily list. Saves nothing."""
     items = list(StockItem.objects.filter(business=business, active=True))
-    if not items:
-        return 0
-    settings = business.settings
-    settings.refresh_from_db()  # an edit made in another request must be seen
-    if settings.daily_list_edited_at and not force:
-        return sum(1 for item in items if item.count_frequency == CountFrequency.DAILY)
-    chosen = pick_daily_items(business, items)
-    StockItem.objects.filter(business=business, active=True).update(
-        count_frequency=CountFrequency.WEEKLY
-    )
-    StockItem.objects.filter(id__in=chosen).update(count_frequency=CountFrequency.DAILY)
-    if force and settings.daily_list_edited_at:
-        settings.daily_list_edited_at = None
-        settings.save(update_fields=["daily_list_edited_at"])
-    return len(chosen)
+    return pick_daily_items(business, items) if items else []
 
 
 def mark_daily_list_edited(business) -> None:

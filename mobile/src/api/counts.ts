@@ -47,6 +47,8 @@ export type CountFormArea = { id: number; name: string; order: number };
 
 /** C1: which list the form opens on and how big each is. */
 export type CountListInfo = {
+  /** The owner's choice: every item in every count, or a short daily list. */
+  mode: 'full' | 'short';
   weekly_day: boolean;
   default: 'daily' | 'full';
   daily_count: number;

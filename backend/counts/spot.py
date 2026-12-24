@@ -100,7 +100,11 @@ def pick_items(
         .first()
     )
     avoid = set(previous.item_ids) if previous else set()
-    daily = [i for i in items if i.count_frequency == CountFrequency.DAILY]
+    # Full mode ignores the daily list: every item can be picked.
+    if business.settings.count_mode == "short":
+        daily = [i for i in items if i.count_frequency == CountFrequency.DAILY]
+    else:
+        daily = list(items)
     weights = weights if weights is not None else weights_for(business, items, now)
 
     def pool(candidates):

@@ -239,12 +239,10 @@ class OnboardingCompleteView(APIView):
         if steps_1_2_done and steps_3_6_ok and not business.onboarding_completed_at:
             business.onboarding_completed_at = timezone.now()
             business.save(update_fields=["onboarding_completed_at"])
-            # Counts: the shelves and the daily list start from what setup produced.
-            from stock.count_lists import assign_daily_items
+            # Counts: the shelves start from what setup produced. The daily list is the owner's to pick.
             from stock.storage_areas import assign_missing_areas
 
             assign_missing_areas(business)
-            assign_daily_items(business)
             log_action(user=request.user, action="onboarding.complete", business=business)
 
         return Response(BusinessSerializer(business, context={"request": request}).data)

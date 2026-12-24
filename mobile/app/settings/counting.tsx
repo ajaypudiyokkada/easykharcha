@@ -115,22 +115,49 @@ export default function CountingSettings() {
         ) : (
           <>
             <View style={styles.box}>
-              <Body style={styles.bold}>{s.weeklyDay}</Body>
-              <Small style={styles.muted}>{s.weeklyDayHelp}</Small>
-              {chips(
-                [0, 1, 2, 3, 4, 5, 6] as const,
-                settings.weekly_count_day,
-                (d) => s.days[d],
-                (d) => void change({ weekly_count_day: d }),
-              )}
+              <Body style={styles.bold}>{s.modeTitle}</Body>
+              {(
+                [
+                  ['full', s.modeFull, s.modeFullSub],
+                  ['short', s.modeShort, s.modeShortSub],
+                ] as const
+              ).map(([mode, label, sub]) => (
+                <Pressable
+                  key={mode}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: settings.count_mode === mode }}
+                  onPress={() => void change({ count_mode: mode })}
+                  style={[styles.modeRow, settings.count_mode === mode && styles.chipOn]}
+                >
+                  <Body style={styles.bold}>{label}</Body>
+                  <Small style={styles.muted}>{sub}</Small>
+                </Pressable>
+              ))}
             </View>
 
+            {settings.count_mode === 'short' ? (
+              <View style={styles.box}>
+                <Body style={styles.bold}>{s.weeklyDay}</Body>
+                <Small style={styles.muted}>{s.weeklyDayHelp}</Small>
+                {chips(
+                  [0, 1, 2, 3, 4, 5, 6] as const,
+                  settings.weekly_count_day,
+                  (d) => s.days[d],
+                  (d) => void change({ weekly_count_day: d }),
+                )}
+              </View>
+            ) : null}
+
             {[
-              {
-                label: s.dailyItems,
-                sub: daily === null ? '' : s.dailyItemsSub(daily),
-                href: '/settings/daily-items',
-              },
+              ...(settings.count_mode === 'short'
+                ? [
+                    {
+                      label: s.dailyItems,
+                      sub: daily === null ? '' : s.dailyItemsSub(daily),
+                      href: '/settings/daily-items',
+                    },
+                  ]
+                : []),
               { label: s.areas, sub: s.areasSub, href: '/settings/storage-areas' },
             ].map((row) => (
               <Pressable
@@ -198,6 +225,14 @@ const styles = StyleSheet.create({
     backgroundColor: colours.card,
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  modeRow: {
+    minHeight: MIN_TOUCH_TARGET,
+    gap: 2,
+    padding: spacing.md,
+    borderWidth: 2,
+    borderColor: colours.mint,
+    borderRadius: radii.lg,
+  },
   chip: {
     minWidth: MIN_TOUCH_TARGET,
     minHeight: MIN_TOUCH_TARGET,

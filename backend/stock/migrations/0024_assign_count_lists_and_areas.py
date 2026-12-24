@@ -2,15 +2,13 @@ from django.db import migrations
 
 
 def assign(apps, schema_editor):
-    """Existing businesses get the five default storage areas, each item a guessed area, and a daily
-    list of about 12 items (everything else weekly). Owners change any of it afterwards."""
+    """Existing businesses get the five default storage areas and each item a guessed area. (It used
+    to pick a daily list too; the owner now picks that themselves, so it no longer does.)"""
     from businesses.models import Business
-    from stock.count_lists import assign_daily_items
     from stock.storage_areas import assign_missing_areas
 
     for business in Business.objects.all():
         assign_missing_areas(business)
-        assign_daily_items(business)
 
 
 class Migration(migrations.Migration):

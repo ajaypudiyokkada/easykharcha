@@ -256,6 +256,8 @@ async function main() {
       { name: 'sell-add-sheet', path: '/settings/sell', clicks: ['Add item'] },
       // Counts made easy (run with DISPLAY_COUNT_STATE=opening): the full weekly list, the folded
       // "Same as before" group opened, another shelf, and the Next button.
+      // The owner chose the short daily list: the weekly day and the picker row appear.
+      { name: 'counting-short', path: '/settings/counting', clicks: ['A short daily list'] },
       { name: 'count-weekly', path: '/count', clicks: ['Weekly'] },
       { name: 'count-same-shown', path: '/count', clicks: ['Same as before'] },
       { name: 'count-other-shelf', path: '/count', clicks: ['Dry store'] },
