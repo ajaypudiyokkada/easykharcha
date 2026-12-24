@@ -2,8 +2,10 @@
 Run with: python manage.py test counts.test_counts_made_easy"""
 
 import random
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
+from unittest import mock
+from zoneinfo import ZoneInfo
 
 from django.core.cache import cache
 from django.test import TestCase
@@ -15,6 +17,7 @@ from businesses.creation import create_business
 from counts import spot
 from counts.models import CountLine, CountLineState, CountType, SpotCheck, StockCount
 from counts.spot_report import spot_rows
+from counts.test_opening_prefill import EVENING_IST
 from purchases.models import Purchase, PurchaseLine
 from sales.models import Sale, SaleSource
 from stock.count_lists import assign_daily_items
@@ -28,11 +31,20 @@ from stock.models import (
 from stock.storage_areas import assign_missing_areas, guess_area_name
 from wastage.models import WastageEntry
 
+IST = ZoneInfo("Asia/Kolkata")
 NAMES = ["Chicken", "Milk", "Coke can", "Flour", "Paneer", "Rice"]
 
 
 class CountBase(TestCase):
+    # The clock is frozen (21:00 IST on 15 Dec 2026 unless a class sets NOW), so these tests give the
+    # same answer at any time of day and across midnight, where the business day and the calendar
+    # date differ.
+    NOW = EVENING_IST
+
     def setUp(self):
+        clock = mock.patch("django.utils.timezone.now", return_value=self.NOW)
+        self.now = clock.start()
+        self.addCleanup(clock.stop)
         cache.clear()
         self.owner = User.objects.create_user(mobile="9100009700", name="O", password="x-Pass-1")
         self.business = create_business(user=self.owner, name="Cafe", business_type="cafe")
@@ -399,6 +411,8 @@ class MovedTests(CountBase):
 
 
 class SpotCheckTests(CountBase):
+    """The cases near closing time and after midnight are in SpotCheckClockTests."""
+
     def open_day(self):
         """Today's opening done and a bill rung up, so a spot check can come due."""
         self.set_weekly_day(today=False)
@@ -594,3 +608,115 @@ class SpotCheckTests(CountBase):
         self.assertEqual(chicken["by"], "O")
         summary = self.api.get(f"{self.base}reports/summary/?period=7d").json()
         self.assertEqual(len(summary["spot_checks"]), 2)
+
+
+class SpotCheckClockTests(CountBase):
+    """When a spot check is due, expired or missing, around closing time and across midnight.
+    Closing is at 23:00 and the business day starts at 05:00 (so 00:30 on the 16th is still the 15th)."""
+
+    NOW = datetime(2026, 12, 15, 9, 0, tzinfo=IST)
+
+    def setUp(self):
+        delay = mock.patch.object(spot, "delay_minutes", return_value=10)
+        delay.start()
+        self.addCleanup(delay.stop)
+        super().setUp()
+        self.assertEqual(self.business.timezone, "Asia/Kolkata")
+        self.settings.closing_count_hour = 23
+        self.settings.save(update_fields=["closing_count_hour"])
+        self.dish = SellItem.objects.create(
+            business=self.business, name="Roll", selling_price=Decimal("100"), created_by=self.owner
+        )
+
+    def at(self, day, hour, minute=0):
+        self.now.return_value = datetime(2026, 12, day, hour, minute, tzinfo=IST)
+
+    def open_the_day(self, day, hour, minute=0):
+        self.at(day, hour, minute)
+        self.set_weekly_day(today=False)
+        self.assertEqual(
+            self.post_count(["Chicken", "Milk", "Coke can"], list_kind="daily").status_code, 201
+        )
+
+    def bill(self, day, hour, minute):
+        """A bill rung up at that time (the sale's own date is the calendar date it was made on)."""
+        made = datetime(2026, 12, day, hour, minute, tzinfo=IST)
+        sale = Sale.objects.create(
+            business=self.business,
+            sell_item=self.dish,
+            business_date=date(2026, 12, day),
+            quantity=Decimal("1"),
+            amount=Decimal("100"),
+            source=SaleSource.INVOICE,
+            recorded_by=self.owner,
+        )
+        Sale.objects.filter(id=sale.id).update(created_at=made)
+
+    def check(self):
+        return self.api.get(f"{self.base}counts/spot/").json()["check"]
+
+    def test_due_just_before_closing_and_it_expires_at_closing_time(self):
+        self.open_the_day(15, 9)
+        self.bill(15, 22, 40)
+        self.at(15, 22, 59)
+        due = self.check()
+        self.assertIsNotNone(due)
+        self.assertEqual(
+            datetime.fromisoformat(due["expires_at"]), datetime(2026, 12, 15, 23, 0, tzinfo=IST)
+        )
+
+    def test_after_closing_time_nothing_is_due_and_an_old_check_is_gone(self):
+        self.open_the_day(15, 9)
+        self.bill(15, 22, 40)
+        self.at(15, 22, 59)
+        self.assertIsNotNone(self.check())
+        self.at(15, 23, 30)
+        self.assertIsNone(self.check())
+
+    def test_a_sale_ten_minutes_before_closing_does_not_make_one_due_after_closing(self):
+        self.open_the_day(15, 9)
+        self.bill(15, 22, 50)
+        self.at(15, 23, 30)
+        self.assertIsNone(self.check())
+
+    def test_after_midnight_it_is_still_the_same_business_day_so_still_expired(self):
+        self.open_the_day(15, 9)
+        self.bill(15, 22, 40)
+        for hour, minute in ((0, 30), (4, 50)):
+            self.at(16, hour, minute)
+            self.assertIsNone(self.check(), (hour, minute))
+
+    def test_a_check_is_still_due_after_midnight_for_a_closing_time_after_midnight(self):
+        self.settings.closing_count_hour = 1  # closes at 01:00 on the next calendar day
+        self.settings.save(update_fields=["closing_count_hour"])
+        self.open_the_day(15, 9)
+        self.bill(15, 22, 50)
+        self.at(15, 23, 30)
+        self.assertIsNotNone(
+            self.check()
+        )  # was wrongly "expired" all day: 01:00 on the 15th is past
+        self.at(16, 0, 30)
+        self.assertIsNotNone(self.check())
+        self.at(16, 1, 30)
+        self.assertIsNone(self.check())
+
+    def test_the_next_business_day_starts_clean_at_five(self):
+        self.open_the_day(15, 9)
+        self.bill(15, 22, 40)
+        # 05:10 on the 16th: a new business day. Its opening is not done yet, so nothing is due.
+        self.at(16, 5, 10)
+        self.assertIsNone(self.check())
+        self.open_the_day(16, 5, 20)
+        self.at(16, 5, 40)
+        self.assertIsNone(self.check())  # nothing sold yet today: yesterday's bill does not count
+        self.bill(16, 5, 25)
+        due = self.check()
+        self.assertIsNotNone(due)
+        self.assertEqual(SpotCheck.objects.get(id=due["id"]).business_date, date(2026, 12, 16))
+
+    def test_a_bill_before_the_day_began_does_not_start_todays_clock(self):
+        # 02:00 on the 16th belongs to the 15th's business day.
+        self.open_the_day(16, 5, 20)
+        self.bill(16, 2, 0)
+        self.at(16, 5, 40)
+        self.assertIsNone(self.check())

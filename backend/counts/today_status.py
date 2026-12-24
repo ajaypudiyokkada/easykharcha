@@ -21,7 +21,12 @@ def deadline_at_for(business: Business, business_date, count_type: str):
         if count_type == CountType.OPENING
         else business.settings.closing_count_hour
     )
-    return datetime.combine(business_date, time(hour=hour), tzinfo=tz)
+    at = datetime.combine(business_date, time(hour=hour), tzinfo=tz)
+    # A time before the business day starts (a 1 am closing on a day that begins at 5 am) is on the
+    # next calendar day: it is the end of this business day, not a time that already passed.
+    if hour < business.settings.day_starts_hour:
+        at += timedelta(days=1)
+    return at
 
 
 def opening_skipped(business: Business, business_date) -> bool:
