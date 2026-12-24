@@ -166,6 +166,26 @@ def match_bill_lines(lines: list[dict], items: list[dict]) -> AiCallResult:
     )
 
 
+def parse_recipe_speech(text: str, dish_names: list[str], stock_names: list[str]) -> AiCallResult:
+    from ai import speech
+
+    messages = speech.speech_messages(text, dish_names, stock_names)
+    tool = speech.speech_tool()
+    return run_with_fallback(
+        primary_model=settings.AI_MODEL_INVOICE_MATCH,
+        fallback_model=settings.AI_MODEL_FALLBACK,
+        get_raw=lambda _attempt, model: _get_raw(
+            model=model,
+            system=speech.SPEECH_SYSTEM_PROMPT,
+            messages=messages,
+            tool=tool,
+            max_tokens=_MAX_TOKENS_MATCH,
+        ),
+        parse=lambda raw: speech.SpokenRecipe.model_validate(raw).sanitized(),
+        stage="recipe_speech",
+    )
+
+
 def extract_menu_groups(files: list[dict], business_type: str) -> AiCallResult:
     messages = prompts.menu_messages(files, business_type)
     tool = prompts.group_tool()

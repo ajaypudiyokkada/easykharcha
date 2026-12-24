@@ -33,6 +33,28 @@ _NEVER = {
     "syrup",
     "cream",
 }
+# A finished food is never a staple, whatever else the name says ("Cinnamon roll", "Masala Chai",
+# "Pepper Chicken"): the guess is skipped when the name also holds one of these (plurals included).
+_FOOD_WORDS = {
+    "roll",
+    "bun",
+    "cake",
+    "cookie",
+    "muffin",
+    "pastry",
+    "bread",
+    "toast",
+    "latte",
+    "tea",
+    "chai",
+    "coffee",
+    "shake",
+    "cheesecake",
+    "brownie",
+    "donut",
+    "doughnut",
+    "bomboloni",
+}
 # Any one of these words makes the item a consumable ("Garam masala", "Cooking oil", "Turmeric powder").
 _TOKENS = {
     "salt",
@@ -102,6 +124,9 @@ def guess_consumable(name: str) -> bool:
     if text in _TAP_WATER:
         return True  # bottled water ("Water bottle", "Mineral water") is a real stock item
     if _NEVER & set(words):
+        return False
+    singular = {word[:-1] if word.endswith("s") and len(word) > 3 else word for word in words}
+    if _FOOD_WORDS & (set(words) | singular) or "ice cream" in text:
         return False
     if any(word in _TOKENS for word in words):
         return True

@@ -14,11 +14,11 @@ from rest_framework.views import APIView
 
 from businesses.models import Business
 from businesses.permissions import require_permission
-from businesses.plans import consume_ai_photos
+from businesses.plans import consume_ai_photos, refund_ai_photos
 from stock.consumables import guess_consumable
 
 from . import files as ai_files
-from . import limits, prompts
+from . import limits, prompts, speech
 from .base_discovery import expand_dish_options
 from .bought_hint import suggested_kind
 from .ek_apply import apply_ek_setup
@@ -46,7 +46,7 @@ from .models import (
     MenuScan,
     MenuScanStatus,
 )
-from .provider import suggest_recipes
+from .provider import parse_recipe_speech, suggest_recipes
 from .provider.errors import AiProviderCallError, AiSchemaError
 from .serializers import RecipeSuggestionRequestSerializer
 
@@ -316,6 +316,52 @@ class EkSetupApplyView(APIView):
                 "have. Nothing was changed. Please try again."
             ) from None
         return Response(result, status=200)
+
+
+class RecipeFromSpeechView(APIView):
+    """R6 "Say it": the owner says (or types) a recipe; EK answers with the dish and the lines it
+    understood, matched to this business's own dishes and stock items. Nothing is saved or created:
+    the app shows "EK understood" and the owner confirms. One reading counts as one AI use, the same
+    counter as photo readings; at the limit the usual plan message comes back."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, business_id):
+        business = get_object_or_404(Business, id=business_id)
+        require_permission(business, request.user, "sellitems.manage")
+        text = str(request.data.get("text") or "").strip()
+        if not text or len(text) > 1000:
+            raise ValidationError({"text": "Say or type the recipe (up to 1000 characters)."})
+        sell_item_id = request.data.get("sell_item_id")
+        if sell_item_id is not None:
+            if (
+                not isinstance(sell_item_id, int)
+                or not business.sell_items.filter(id=sell_item_id).exists()
+            ):
+                raise ValidationError({"sell_item_id": "Choose a dish from this business."})
+
+        if limits.monthly_cost_cap_exceeded():
+            raise AiUnavailable()
+        consume_ai_photos(business)  # PlanLimitReached with the plan's own wording at the limit
+        dish_names = list(
+            business.sell_items.filter(active=True)
+            .exclude(item_kind="bought")
+            .values_list("name", flat=True)
+        )
+        stock_names = list(business.stock_items.filter(active=True).values_list("name", flat=True))
+        try:
+            result = parse_recipe_speech(text, dish_names, stock_names)
+        except (AiProviderCallError, AiSchemaError) as exc:
+            refund_ai_photos(business)
+            raise AiProviderUnavailable() from exc
+        limits.record_usage(
+            business=business,
+            kind=AiUsageKind.RECIPE_SPEECH,
+            model=result.model,
+            input_tokens=result.input_tokens,
+            output_tokens=result.output_tokens,
+        )
+        return Response(speech.understand(business, result.data, sell_item_id))
 
 
 class RecipeSuggestionView(APIView):

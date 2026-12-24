@@ -342,6 +342,13 @@ def extract_invoice(files: list[dict], fixture: str = "") -> AiCallResult:
 _FAKE_MATCH_THRESHOLD = 0.5
 
 
+def parse_recipe_speech(text: str, dish_names: list[str], stock_names: list[str]) -> AiCallResult:
+    """The fake reads the text with the plain rules in ai/speech.py (Hindi number words included)."""
+    from ai.speech import fake_parse
+
+    return AiCallResult(data=fake_parse(text), model="fake", input_tokens=0, output_tokens=0)
+
+
 def match_bill_lines(lines: list[dict], items: list[dict]) -> AiCallResult:
     """The fake picks, deterministically, the owner's item most similar to each line when that is
     above 0.5, else null. A line named with FORCE_AI_MATCH_ERROR makes the whole call fail on every

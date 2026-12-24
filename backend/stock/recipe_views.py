@@ -206,3 +206,97 @@ class SizeGroupRecipeView(APIView):
             else RecipeStatus.NONE
         )
         item.save(update_fields=["recipe_status"])
+
+
+class RecipesBulkView(APIView):
+    """The recipe grid's "Save N recipes": several dishes' recipes in one call, all or nothing.
+
+    Body: a list (or {"recipes": [...]}) of {"sell_item": id, "lines": [{"stock_item": id,
+    "quantity": "120"}]}. `quantity` is in the stock item's own unit (g, ml, pieces), or typed in an
+    `entry_unit` like the single editor. Each dish's lines replace its main items; the kitchen
+    consumable lines it already has (salt, spices, oil...) are kept unless the lines name them.
+    Validated like the single editor (stock items from this business, each used once, positive
+    amounts). Sizes of one dish: a size typed by hand becomes manual, then a changed base size
+    updates the automatic sizes."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, business_id):
+        business = _gate(request, business_id)
+        recipes = request.data.get("recipes") if isinstance(request.data, dict) else request.data
+        if not isinstance(recipes, list) or not recipes:
+            raise ValidationError({"recipes": "Send at least one recipe."})
+        if len(recipes) > 200:
+            raise ValidationError({"recipes": "Send up to 200 recipes at a time."})
+        linkable = _linkable_stock_items(business)
+        dishes = {
+            d.id: d for d in business.sell_items.filter(active=True).exclude(item_kind="bought")
+        }
+
+        resolved = []  # (dish, rows)
+        seen = set()
+        for number, entry in enumerate(recipes, start=1):
+            try:
+                dish = dishes[int(entry["sell_item"])]
+            except (KeyError, TypeError, ValueError):
+                raise ValidationError(
+                    {"recipes": f"Recipe {number}: choose a dish made here."}
+                ) from None
+            if dish.id in seen:
+                raise ValidationError({"recipes": f"{dish.name} is in the list twice."})
+            seen.add(dish.id)
+            serializer = IngredientRowSerializer(data=entry.get("lines") or [], many=True)
+            if not serializer.is_valid():
+                raise ValidationError({"recipes": f"{dish.name}: check the amounts."})
+            rows = _validate_ingredient_rows(serializer.validated_data, required=False)
+            try:
+                resolved.append((dish, _resolve_ingredient_rows(rows, linkable)))
+            except ValidationError as exc:
+                raise ValidationError({"recipes": f"{dish.name}: {_first_message(exc)}"}) from None
+
+        with transaction.atomic():
+            for dish, rows in resolved:
+                named = {stock_item.id for stock_item, _ in rows}
+                kept = [
+                    (line.stock_item, line.quantity)
+                    for line in dish.ingredients.select_related("stock_item")
+                    if line.stock_item.is_consumable and line.stock_item_id not in named
+                ]
+                dish.ingredients.all().delete()
+                SellItemIngredient.objects.bulk_create(
+                    SellItemIngredient(sell_item=dish, stock_item=stock_item, quantity=quantity)
+                    for stock_item, quantity in [*rows, *kept]
+                )
+                has_main = any(not s.is_consumable for s, _ in rows) or dish.bases.exists()
+                dish.recipe_status = RecipeStatus.CONFIRMED if has_main else RecipeStatus.NONE
+                dish.save(update_fields=["recipe_status"])
+            # A size typed by hand stops following its base; then each base updates what still follows.
+            members = {
+                m.sell_item_id: m
+                for m in SizeGroupMember.objects.filter(sell_item__in=[d for d, _ in resolved])
+            }
+            for dish, _rows in resolved:
+                member = members.get(dish.id)
+                if member is not None and not member.is_base and not member.is_manual:
+                    member.is_manual = True
+                    member.save(update_fields=["is_manual"])
+            for dish, _rows in resolved:
+                member = members.get(dish.id)
+                if member is not None and member.is_base:
+                    size_groups.apply_to_members(member.group)
+        log_action(
+            user=request.user,
+            action="sell_item.recipes_bulk",
+            business=business,
+            count=len(resolved),
+        )
+        return Response({"saved": len(resolved)})
+
+
+def _first_message(exc: ValidationError) -> str:
+    detail = exc.detail
+    if isinstance(detail, dict):
+        detail = next(iter(detail.values()), "")
+    while isinstance(detail, list) and detail:
+        detail = detail[0]
+    return str(detail) or "check the amounts."
