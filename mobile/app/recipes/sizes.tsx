@@ -1,5 +1,5 @@
 import { Redirect, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import type {
@@ -55,6 +55,20 @@ export default function SizesScreen() {
   const [failed, setFailed] = useState(false);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // Each group editor hands over its save, so one sticky button saves every group on the screen.
+  const savers = useRef(new Map<number, () => Promise<boolean>>());
+
+  async function saveEverything() {
+    setSaving(true);
+    let ok = true;
+    for (const save of savers.current.values()) ok = (await save()) && ok;
+    setSaving(false);
+    if (ok) {
+      setToast(s.saved);
+      load();
+    }
+  }
 
   const load = useCallback(() => {
     if (!business) return;
@@ -120,13 +134,15 @@ export default function SizesScreen() {
       <Screen
         maxWidth={HOME_CONTENT_WIDTH}
         bottomBar={
-          <View>
-            <Button
-              label={s.backToDishes}
-              variant="secondary"
-              onPress={() => router.replace('/settings/sell')}
-            />
-          </View>
+          data && data.groups.length > 0 ? (
+            <View>
+              <Button
+                label={s.saveAll(data.groups.reduce((n, g) => n + g.members.length, 0))}
+                onPress={() => void saveEverything()}
+                loading={saving}
+              />
+            </View>
+          ) : undefined
         }
       >
         <Heading level={1}>{s.title}</Heading>
@@ -163,9 +179,9 @@ export default function SizesScreen() {
                 key={group.id}
                 group={group}
                 stock={stock}
-                onSaved={() => {
-                  setToast(s.saved);
-                  load();
+                register={(save) => {
+                  if (save) savers.current.set(group.id, save);
+                  else savers.current.delete(group.id);
                 }}
                 onUnlinked={load}
               />
@@ -173,6 +189,13 @@ export default function SizesScreen() {
             {data.groups.length === 0 && suggestions.length === 0 ? (
               <Body style={styles.muted}>{s.none}</Body>
             ) : null}
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => router.replace('/settings/sell')}
+              style={styles.backLink}
+            >
+              <Small style={styles.linkText}>{s.backToDishes}</Small>
+            </Pressable>
           </>
         )}
       </Screen>
@@ -183,12 +206,12 @@ export default function SizesScreen() {
 function GroupEditor({
   group,
   stock,
-  onSaved,
+  register,
   onUnlinked,
 }: {
   group: SizeGroup;
   stock: StockItem[];
-  onSaved: () => void;
+  register: (save: (() => Promise<boolean>) | null) => void;
   onUnlinked: () => void;
 }) {
   const { businesses, authedFetch } = useAuth();
@@ -203,7 +226,6 @@ function GroupEditor({
   const [editing, setEditing] = useState<number | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
   const [search, setSearch] = useState('');
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -251,13 +273,13 @@ function GroupEditor({
     setSearch('');
   }
 
-  async function saveAll() {
-    if (!business) return;
+  /** Saves this group's sizes; false when it could not (the reason shows in the group). */
+  async function saveAll(): Promise<boolean> {
+    if (!business) return false;
     if (visibleBase.length === 0) {
       setError(strings.recipes.card.needOne);
-      return;
+      return false;
     }
-    setSaving(true);
     setError(null);
     const toLines = (rows: Row[]) =>
       rows.map((r) => ({ stock_item: r.stock_item, quantity: String(r.amount), entry_unit: null }));
@@ -272,13 +294,20 @@ function GroupEditor({
           })),
         },
       });
-      onSaved();
+      return true;
     } catch {
       setError(strings.recipes.card.saveFailed);
-    } finally {
-      setSaving(false);
+      return false;
     }
   }
+
+  const saveRef = useRef(saveAll);
+  saveRef.current = saveAll;
+  useEffect(() => {
+    register(() => saveRef.current());
+    return () => register(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [group.id]);
 
   async function unlink() {
     if (!business) return;
@@ -411,11 +440,6 @@ function GroupEditor({
       })}
 
       {error ? <Banner kind="error">{error}</Banner> : null}
-      <Button
-        label={s.saveAll(group.members.length)}
-        onPress={() => void saveAll()}
-        loading={saving}
-      />
       <Pressable accessibilityRole="button" onPress={() => void unlink()} style={styles.link}>
         <Small style={styles.dangerText}>{s.unlink}</Small>
       </Pressable>
@@ -516,6 +540,7 @@ const styles = StyleSheet.create({
     borderColor: colours.primary,
     backgroundColor: colours.card,
   },
+  backLink: { minHeight: MIN_TOUCH_TARGET, alignItems: 'center', justifyContent: 'center' },
   perUnit: { color: colours.primary, fontFamily: fonts.bodyExtraBold },
   link: { minHeight: MIN_TOUCH_TARGET, justifyContent: 'center' },
   linkText: { color: colours.primary, fontFamily: fonts.bodyExtraBold },

@@ -1287,3 +1287,5 @@ FREE / GROWTH / PRO in `businesses/plans.py` (one place); Business plan fields +
   and EK suggestions drop tap water, cap frying oil, flag big proteins and merge near-duplicate ingredient names. Later: What you sell > Suggest recipes with AI.
 - Recipes made easy: recipes list main items only (salt, spices, oil, sauces, water are kitchen consumables, tracked from purchases and shown on Reports); best sellers screen (top 10 by 30-day
   sales), one dish per card, and sizes from one dish (set one size, EK works the rest). AI suggestions are main items only, max 3.
+- Recipes part 2: laptop recipe grid (What you sell > Grid view, one save for the changed dishes), "Say the recipe" (browser speech or typing, EK parses it,
+  owner confirms; counts as 1 AI use), finished foods never auto-marked as staples, sizes screen has a sticky Save all.

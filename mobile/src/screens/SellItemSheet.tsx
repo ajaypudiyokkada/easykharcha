@@ -19,6 +19,7 @@ import { guessUnit } from '../forms/unitGuess';
 import { validateBoughtDraft, validateDishDraft } from '../forms/validateDish';
 import { strings } from '../strings';
 import { spacing } from '../theme/tokens';
+import { SayRecipeSheet, type Understood } from '../recipes/SayRecipeSheet';
 import { Body, ConfirmDialog, Sheet, Small } from '../ui';
 import { scrollToFirstError } from '../ui/scrollToError';
 import { colours, fonts, radii } from '../theme/tokens';
@@ -76,6 +77,7 @@ export function SellItemSheet({
   const [kind, setKind] = useState<'made' | 'bought' | null>(null);
   // "Remove its recipe?" — asked when a dish that has a recipe is switched to sold as bought.
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [saying, setSaying] = useState(false);
   // The unit is guessed from the name until the owner picks one themselves.
   const unitTouched = useRef(false);
 
@@ -171,6 +173,43 @@ export function SellItemSheet({
     const created = results[0];
     onStockItemAdded(created);
     return created;
+  }
+
+  /** "Edit" from Say it: the understood lines become rows of this recipe, for the owner to adjust. A
+   * new item is created now (the owner chose Edit, and the row needs an item to point at). */
+  async function applySpoken(result: Understood) {
+    if (!business) return;
+    const rows: DishDraft['ingredients'] = [];
+    for (const [index, line] of result.lines.entries()) {
+      const amount = Number(line.base_quantity);
+      if (!(amount > 0)) continue;
+      let stockId = line.matched_stock_item_id;
+      if (stockId === null) {
+        try {
+          const [created] = await authedFetch<StockItem[]>(
+            `/businesses/${business.id}/stock-items/bulk/`,
+            { method: 'POST', body: { items: [{ name: line.name, unit: line.base_unit }] } },
+          );
+          onStockItemAdded(created);
+          stockId = created.id;
+        } catch {
+          continue;
+        }
+      }
+      rows.push({
+        key: `say-${Date.now()}-${index}`,
+        stockItemId: stockId,
+        entryUnit: null,
+        amount: String(amount),
+      });
+    }
+    setDraft((current) => ({
+      ...current,
+      ingredients: [
+        ...current.ingredients.filter((r) => !rows.some((n) => n.stockItemId === r.stockItemId)),
+        ...rows,
+      ],
+    }));
   }
 
   async function handleSave(removeConfirmed = false) {
@@ -379,6 +418,7 @@ export function SellItemSheet({
             bases={bases}
             onAddStockItem={handleAddStockItem}
             onUseTurnedOffItem={handleUseTurnedOffItem}
+            onSay={kind === 'made' ? () => setSaying(true) : undefined}
             existingGroups={existingGroups}
             showActive={Boolean(editingItem)}
             formError={formError}
@@ -387,6 +427,16 @@ export function SellItemSheet({
             saveLabel={sd.save}
           />
         ) : null}
+        <SayRecipeSheet
+          visible={saying}
+          onClose={() => setSaying(false)}
+          sellItemId={editingItem?.id ?? null}
+          onEdit={(result) => void applySpoken(result)}
+          onSaved={() => {
+            setSaying(false);
+            onSaved(sd.savedToast);
+          }}
+        />
         <ConfirmDialog
           visible={confirmRemove}
           title={ai.switchKind.removeRecipeTitle}
