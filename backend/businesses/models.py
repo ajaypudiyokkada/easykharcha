@@ -299,7 +299,12 @@ class BusinessSettings(models.Model):
     wait_red_minutes = models.PositiveSmallIntegerField(default=20)
     # C1: the day (0 Monday ... 6 Sunday) when opening and closing list every item, not just the daily ones.
     weekly_count_day = models.PositiveSmallIntegerField(default=6)
-    # Set when the owner changes the daily list by hand: EK never re-picks it after that.
+    # Counts: "full" lists every item in every count; "short" lists the daily items on ordinary days
+    # and everything on the weekly day. Only the owner changes it; EK never does.
+    count_mode = models.CharField(
+        max_length=5, choices=[("full", "Full"), ("short", "Short")], default="full"
+    )
+    # Set when the owner saves the daily list by hand.
     daily_list_edited_at = models.DateTimeField(null=True, blank=True)
     # C4: spot checks on/off, items per check (3-5) and how many a day.
     spot_checks_enabled = models.BooleanField(default=True)

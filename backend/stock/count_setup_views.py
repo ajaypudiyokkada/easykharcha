@@ -11,7 +11,7 @@ from audit.log import log_action
 from businesses.models import Business
 from businesses.permissions import require_permission
 
-from .count_lists import assign_daily_items, mark_daily_list_edited
+from .count_lists import mark_daily_list_edited, suggest_daily_items
 from .models import CountFrequency, StockItem, StorageArea
 from .storage_areas import OTHER, assign_missing_areas
 
@@ -30,29 +30,35 @@ def _area_rows(business):
 
 
 class DailyCountItemsView(APIView):
-    """POST {"daily_ids": [...]} marks exactly those items daily and every other active item weekly.
-    POST {"auto": true} lets EK pick again (about 12 items)."""
+    """GET returns every active item with whether it is on the daily list now, plus EK's suggestion
+    (`suggested_ids`) for the picker to pre-tick; nothing is saved.
+    POST {"daily_ids": [...]} saves exactly those items as daily and every other active item as weekly."""
 
     permission_classes = [IsAuthenticated]
 
+    def get(self, request, business_id):
+        business = _gate(request, business_id)
+        return Response(
+            {
+                "suggested_ids": suggest_daily_items(business),
+                "saved_by_owner": bool(business.settings.daily_list_edited_at),
+            }
+        )
+
     def post(self, request, business_id):
         business = _gate(request, business_id)
-        if request.data.get("auto") is True:
-            count = assign_daily_items(business, force=True)
-        else:
-            ids = request.data.get("daily_ids")
-            if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
-                raise ValidationError({"daily_ids": "Send the items to count every day."})
-            owned = set(business.stock_items.filter(id__in=ids).values_list("id", flat=True))
-            with transaction.atomic():
-                business.stock_items.filter(active=True).update(
-                    count_frequency=CountFrequency.WEEKLY
-                )
-                StockItem.objects.filter(id__in=owned).update(count_frequency=CountFrequency.DAILY)
-                mark_daily_list_edited(business)
-            count = len(owned)
-        log_action(user=request.user, action="count_list.update", business=business, daily=count)
-        return Response({"daily": count})
+        ids = request.data.get("daily_ids")
+        if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
+            raise ValidationError({"daily_ids": "Send the items to count every day."})
+        owned = set(business.stock_items.filter(id__in=ids).values_list("id", flat=True))
+        with transaction.atomic():
+            business.stock_items.filter(active=True).update(count_frequency=CountFrequency.WEEKLY)
+            StockItem.objects.filter(id__in=owned).update(count_frequency=CountFrequency.DAILY)
+            mark_daily_list_edited(business)
+        log_action(
+            user=request.user, action="count_list.update", business=business, daily=len(owned)
+        )
+        return Response({"daily": len(owned)})
 
 
 class StorageAreaListView(APIView):

@@ -20,7 +20,7 @@ from counts.spot_report import spot_rows
 from counts.test_opening_prefill import EVENING_IST
 from purchases.models import Purchase, PurchaseLine
 from sales.models import Sale, SaleSource
-from stock.count_lists import assign_daily_items
+from stock.count_lists import suggest_daily_items
 from stock.models import (
     CountFrequency,
     RecipeStatus,
@@ -69,6 +69,9 @@ class CountBase(TestCase):
                 count_frequency=CountFrequency.DAILY
             )
         self.settings = self.business.settings
+        # These tests are about the short daily list; "full" (the default) has its own tests.
+        self.settings.count_mode = "short"
+        self.settings.save(update_fields=["count_mode"])
 
     def set_weekly_day(self, today: bool):
         weekday = timezone.localdate().weekday()
@@ -165,7 +168,7 @@ class DailyWeeklyTests(CountBase):
         self.assertEqual(Decimal(rows["Flour"]["stock_on_hand"]), Decimal("500"))
         self.assertEqual(rows["Flour"]["on_hand_basis"], "counted")
 
-    def test_the_picker_marks_exactly_the_items_chosen_and_auto_picks_a_small_list(self):
+    def test_the_picker_marks_exactly_the_items_chosen_and_ek_only_suggests(self):
         res = self.api.post(
             f"{self.base}stock-items/count-frequency/",
             {"daily_ids": [self.items["Rice"].id, self.items["Flour"].id]},
@@ -176,12 +179,10 @@ class DailyWeeklyTests(CountBase):
             StockItem.objects.filter(count_frequency="daily").values_list("name", flat=True)
         )
         self.assertEqual(daily, {"Rice", "Flour"})
-        # The owner chose these two: EK leaves the list alone until it is asked to pick again.
-        assign_daily_items(self.business)
+        # EK's suggestion saves nothing: six items and little history, so it suggests all six.
+        res = self.api.get(f"{self.base}stock-items/count-frequency/")
+        self.assertEqual(len(res.json()["suggested_ids"]), 6)
         self.assertEqual(StockItem.objects.filter(count_frequency="daily").count(), 2)
-        assign_daily_items(self.business, force=True)
-        # Six items and little history: every item is a daily item (nothing to rank).
-        self.assertEqual(StockItem.objects.filter(count_frequency="daily").count(), 6)
 
     def test_a_big_business_gets_about_twelve_daily_items_with_the_valuable_ones_first(self):
         for n in range(40):
@@ -194,8 +195,8 @@ class DailyWeeklyTests(CountBase):
                 usual_price=Decimal(n),
             )
             self.physical_for(f"Extra {n}", 100)
-        assign_daily_items(self.business)
-        daily = StockItem.objects.filter(business=self.business, count_frequency="daily")
+        picked = suggest_daily_items(self.business)
+        daily = StockItem.objects.filter(id__in=picked)
         self.assertTrue(10 <= daily.count() <= 15, daily.count())
         names = set(daily.values_list("name", flat=True))
         self.assertIn("Extra 39", names)

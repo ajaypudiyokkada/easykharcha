@@ -34,6 +34,7 @@ FIELDS = (
     "wait_amber_minutes",
     "wait_red_minutes",
     "weekly_count_day",
+    "count_mode",
     "spot_checks_enabled",
     "spot_check_items",
     "spot_checks_per_day",
@@ -93,6 +94,7 @@ class BusinessSettingsSerializer(serializers.ModelSerializer):
     wait_amber_minutes = serializers.IntegerField(min_value=1, max_value=240)
     wait_red_minutes = serializers.IntegerField(min_value=1, max_value=240)
     weekly_count_day = serializers.IntegerField(min_value=0, max_value=6)
+    count_mode = serializers.ChoiceField(choices=["full", "short"])
     spot_check_items = serializers.IntegerField(min_value=3, max_value=5)
     spot_checks_per_day = serializers.IntegerField(min_value=1, max_value=3)
 

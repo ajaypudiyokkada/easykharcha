@@ -299,7 +299,9 @@ export default function Count() {
       : s.openingTitle;
   // The items on today's list. An item that is not on it gets no line at all.
   const visibleItems =
-    listKind === 'daily' ? items.filter((item) => item.count_frequency === 'daily') : items;
+    listKind === 'daily' && listInfo?.mode === 'short'
+      ? items.filter((item) => item.count_frequency === 'daily')
+      : items;
   const shelves = groupByArea(visibleItems, areas, s.noShelf);
   const useShelves = areas.length > 0 && !isFirstCount;
   const lastShelf = !useShelves || areaIndex >= shelves.length - 1;
@@ -563,29 +565,31 @@ export default function Count() {
 
             {listInfo && !isFirstCount ? (
               <View style={styles.listToggle}>
-                <View style={styles.listChips}>
-                  {(
-                    [
-                      ['daily', s.listDaily(listInfo.daily_count)],
-                      ['full', s.listFull(listInfo.weekly_day_label, listInfo.full_count)],
-                    ] as const
-                  ).map(([kind, label]) => (
-                    <Pressable
-                      key={kind}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: listKind === kind }}
-                      onPress={() => {
-                        setListKind(kind);
-                        setAreaIndex(0);
-                      }}
-                      style={[styles.listChip, listKind === kind ? styles.listChipOn : null]}
-                    >
-                      <Small style={styles.listChipText}>{label}</Small>
-                    </Pressable>
-                  ))}
-                </View>
+                {listInfo.mode === 'short' ? (
+                  <View style={styles.listChips}>
+                    {(
+                      [
+                        ['daily', s.listDaily(listInfo.daily_count)],
+                        ['full', s.listFull(listInfo.weekly_day_label, listInfo.full_count)],
+                      ] as const
+                    ).map(([kind, label]) => (
+                      <Pressable
+                        key={kind}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: listKind === kind }}
+                        onPress={() => {
+                          setListKind(kind);
+                          setAreaIndex(0);
+                        }}
+                        style={[styles.listChip, listKind === kind ? styles.listChipOn : null]}
+                      >
+                        <Small style={styles.listChipText}>{label}</Small>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
                 <Small style={styles.subtitle}>
-                  {listKind === 'daily'
+                  {listKind === 'daily' && listInfo.mode === 'short'
                     ? s.listSubtitleDaily(listInfo.daily_minutes, countType === 'closing')
                     : s.listSubtitleFull(listInfo.full_minutes)}
                 </Small>

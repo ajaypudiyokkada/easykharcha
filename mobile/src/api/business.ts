@@ -108,6 +108,8 @@ export type BusinessSettings = {
   wait_red_minutes: number;
   /** 0 Monday ... 6 Sunday: the day opening and closing list every item. */
   weekly_count_day: number;
+  /** What a count lists: every item (default) or the owner's short daily list. */
+  count_mode: 'full' | 'short';
   spot_checks_enabled: boolean;
   /** 3-5 items in one spot check. */
   spot_check_items: number;

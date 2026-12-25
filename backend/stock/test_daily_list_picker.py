@@ -15,9 +15,19 @@ from accounts.models import User
 from businesses.creation import create_business
 from counts.models import CountLine, CountLineState, CountType, StockCount
 from sales.models import Sale, SaleSource
-from stock.count_lists import assign_daily_items, pick_daily_items
+from stock.count_lists import pick_daily_items, suggest_daily_items
 from stock.models import CountFrequency, SellItem, SellItemIngredient, StockItem
 from stock.storage_areas import assign_missing_areas, guess_area_name, reguess_areas
+
+
+def assign_daily_items(business):
+    """What an owner does in the picker: take EK's suggestion and save it."""
+    ids = suggest_daily_items(business)
+    StockItem.objects.filter(business=business, active=True).update(
+        count_frequency=CountFrequency.WEEKLY
+    )
+    StockItem.objects.filter(id__in=ids).update(count_frequency=CountFrequency.DAILY)
+    return len(ids)
 
 
 class DailyListPickerTests(TestCase):
@@ -151,19 +161,23 @@ class DailyListPickerTests(TestCase):
         assign_daily_items(self.business)
         self.assertIn("Special sauce", self.daily_names())
 
-    def test_a_list_the_owner_edited_is_never_overwritten(self):
+    def test_ek_never_changes_a_list_the_owner_saved_and_the_suggestion_saves_nothing(self):
         self.seed_cafe()
         ids = [self.items["Filler 0"].id, self.items["Filler 1"].id]
         self.api.post(f"{self.base}stock-items/count-frequency/", {"daily_ids": ids}, format="json")
         self.business.settings.refresh_from_db()
         self.assertIsNotNone(self.business.settings.daily_list_edited_at)
-        assign_daily_items(self.business)
+        res = self.api.get(f"{self.base}stock-items/count-frequency/")  # "Let EK suggest again"
+        self.assertIn(self.items["Chicken"].id, res.json()["suggested_ids"])
+        self.assertTrue(res.json()["saved_by_owner"])
+        self.assertEqual(self.daily_names(), {"Filler 0", "Filler 1"})  # still not saved
+        self.assertEqual(
+            self.api.post(
+                f"{self.base}stock-items/count-frequency/", {"auto": True}, format="json"
+            ).status_code,
+            400,
+        )
         self.assertEqual(self.daily_names(), {"Filler 0", "Filler 1"})
-        # ...until the owner asks EK to pick again, which also lets later runs pick again.
-        self.api.post(f"{self.base}stock-items/count-frequency/", {"auto": True}, format="json")
-        self.assertIn("Chicken", self.daily_names())
-        self.business.settings.refresh_from_db()
-        self.assertIsNone(self.business.settings.daily_list_edited_at)
 
     def test_changing_one_item_by_hand_also_stops_the_re_picking(self):
         self.seed_cafe()

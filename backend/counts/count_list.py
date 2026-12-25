@@ -15,14 +15,22 @@ def is_weekly_day(business, business_date) -> bool:
     return business_date.weekday() == business.settings.weekly_count_day
 
 
+def is_short_mode(business) -> bool:
+    """True only when the owner chose the short daily list. Otherwise every item is counted."""
+    return business.settings.count_mode == "short"
+
+
 def default_list(business, business_date) -> str:
-    return LIST_FULL if is_weekly_day(business, business_date) else LIST_DAILY
+    if not is_short_mode(business) or is_weekly_day(business, business_date):
+        return LIST_FULL
+    return LIST_DAILY
 
 
 def required_items(business, kind: str) -> dict:
     """The active items a count of this list kind must cover, by id."""
     items = business.stock_items.filter(active=True)
-    if kind == LIST_DAILY:
+    # In full mode count_frequency is ignored: every item is on every count.
+    if kind == LIST_DAILY and is_short_mode(business):
         items = items.filter(count_frequency=CountFrequency.DAILY)
     return {item.id: item for item in items}
 
@@ -33,12 +41,14 @@ def minutes_for(item_count: int) -> int:
 
 
 def list_info(business, business_date, daily_count: int, full_count: int) -> dict:
+    short = is_short_mode(business)
     return {
+        "mode": "short" if short else "full",
         "weekly_day": is_weekly_day(business, business_date),
         "default": default_list(business, business_date),
-        "daily_count": daily_count,
+        "daily_count": daily_count if short else full_count,
         "full_count": full_count,
         "weekly_day_label": WEEKDAYS[business.settings.weekly_count_day],
-        "daily_minutes": minutes_for(daily_count),
+        "daily_minutes": minutes_for(daily_count if short else full_count),
         "full_minutes": minutes_for(full_count),
     }

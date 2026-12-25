@@ -39,7 +39,6 @@ def _old_guess(name, group):
 
 def repick(apps, schema_editor):
     from businesses.models import Business
-    from stock.count_lists import assign_daily_items
     from stock.models import StockItem
     from stock.storage_areas import reguess_areas
 
@@ -62,7 +61,6 @@ def repick(apps, schema_editor):
             if item.storage_area.name.strip().lower() != _old_guess(item.name, item.group):
                 StockItem.objects.filter(id=item.id).update(storage_area_by_owner=True)
         reguess_areas(business)
-        assign_daily_items(business)
 
 
 class Migration(migrations.Migration):

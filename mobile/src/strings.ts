@@ -2482,11 +2482,16 @@ export const strings = {
   /** Settings: how counting works (daily list, shelves, spot checks). */
   countingSetup: {
     title: 'Counting',
+    modeTitle: 'What do you count every day?',
+    modeFull: 'Everything',
+    modeFullSub: 'Recommended for small stock lists. Every count lists every item.',
+    modeShort: 'A short daily list',
+    modeShortSub: 'Count the rest once a week.',
     weeklyDay: 'Count every item on',
     weeklyDayHelp:
       'On this day opening and closing list all items. On other days, only your daily items.',
     days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
-    dailyItems: 'Daily count items',
+    dailyItems: 'Pick daily items',
     dailyItemsSub: (n: number) => `${n} items are counted every day`,
     areas: 'Storage areas',
     areasSub: 'Shelves in the order staff walk them',
@@ -2500,8 +2505,11 @@ export const strings = {
     dailyTitle: 'Daily count items',
     dailyHelp:
       'These are listed in every opening and closing count. Everything else is counted once a week. 10 to 15 works well.',
-    dailyCount: (n: number) => `${n} daily`,
-    letEkPick: 'Let EK pick',
+    dailyCount: (daily: number, weekly: number) => `${daily} daily · ${weekly} weekly`,
+    dailySearch: 'Search items',
+    letEkPick: 'Let EK suggest again',
+    suggestionNote: 'EK ticked a starting list. Change it, then tap Save.',
+    suggestedAgain: 'EK ticked its suggestion again. Tap Save to keep it.',
     saveDaily: 'Save daily items',
     areasTitle: 'Storage areas',
     areasHelp: 'The count walks these shelves in this order. Tap an item to move it.',
