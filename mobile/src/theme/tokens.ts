@@ -15,6 +15,11 @@ export const colours = {
   success: '#2F7D5A',
   warning: '#A96008',
   danger: '#B34242',
+  // Recipe grid (R5): a filled amount cell, an empty one, and a changed-but-unsaved one.
+  gridFilled: '#E6F1EE',
+  gridFilledBorder: '#9CC5BC',
+  gridEmptyBorder: '#E3DCD3',
+  gridChanged: '#C26A2E',
 } as const;
 
 export const spacing = {

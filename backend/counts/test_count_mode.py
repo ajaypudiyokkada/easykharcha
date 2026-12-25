@@ -58,7 +58,7 @@ class FullModeTests(CountBase):
             (info["mode"], info["default"], info["daily_count"]), ("short", "daily", 3)
         )
 
-    def test_saving_the_picker_sets_the_list_and_not_the_mode(self):
+    def test_saving_the_picker_sets_the_list_and_the_short_mode_together(self):
         ids = [self.items["Rice"].id, self.items["Flour"].id]
         res = self.api.post(
             f"{self.base}stock-items/count-frequency/", {"daily_ids": ids}, format="json"
@@ -70,6 +70,17 @@ class FullModeTests(CountBase):
             )
         )
         self.assertEqual(daily, {"Rice", "Flour"})
+        self.business.settings.refresh_from_db()
+        self.assertEqual(self.business.settings.count_mode, "short")
+
+    def test_choosing_everything_sets_full_at_once(self):
+        self.api.post(
+            f"{self.base}stock-items/count-frequency/",
+            {"daily_ids": [self.items["Rice"].id]},
+            format="json",
+        )
+        res = self.api.patch(self.settings_url(), {"count_mode": "full"}, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
         self.business.settings.refresh_from_db()
         self.assertEqual(self.business.settings.count_mode, "full")
 

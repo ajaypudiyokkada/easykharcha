@@ -52,6 +52,13 @@ const SIZES = [
         { name: '800x1280', width: 800, height: 1280 },
       ]
     : []),
+  // DISPLAY_LAPTOPS=1 adds the two laptop windows the recipe grid is checked at.
+  ...(process.env.DISPLAY_LAPTOPS
+    ? [
+        { name: '1366x800', width: 1366, height: 800 },
+        { name: '1280x720', width: 1280, height: 720 },
+      ]
+    : []),
   ...(process.env.DISPLAY_320 ? [{ name: '320', width: 320, height: 700 }] : []),
 ];
 
@@ -257,6 +264,8 @@ async function main() {
       // Counts made easy (run with DISPLAY_COUNT_STATE=opening): the full weekly list, the folded
       // "Same as before" group opened, another shelf, and the Next button.
       // The owner chose the short daily list: the weekly day and the picker row appear.
+      { name: 'grid-category', path: '/recipes/grid', clicks: ['Category'] },
+      { name: 'grid-add-column', path: '/recipes/grid', clicks: ['+ Add column'] },
       { name: 'counting-short', path: '/settings/counting', clicks: ['A short daily list'] },
       { name: 'count-weekly', path: '/count', clicks: ['Weekly'] },
       { name: 'count-same-shown', path: '/count', clicks: ['Same as before'] },

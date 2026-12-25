@@ -32,7 +32,9 @@ def _area_rows(business):
 class DailyCountItemsView(APIView):
     """GET returns every active item with whether it is on the daily list now, plus EK's suggestion
     (`suggested_ids`) for the picker to pre-tick; nothing is saved.
-    POST {"daily_ids": [...]} saves exactly those items as daily and every other active item as weekly."""
+    POST {"daily_ids": [...]} saves exactly those items as daily and every other active item as weekly,
+    and switches the business to the short daily list (count_mode "short") in the same save. Choosing
+    "A short daily list" in settings changes nothing until this is saved."""
 
     permission_classes = [IsAuthenticated]
 
@@ -55,6 +57,9 @@ class DailyCountItemsView(APIView):
             business.stock_items.filter(active=True).update(count_frequency=CountFrequency.WEEKLY)
             StockItem.objects.filter(id__in=owned).update(count_frequency=CountFrequency.DAILY)
             mark_daily_list_edited(business)
+            settings = business.settings
+            settings.count_mode = "short"
+            settings.save(update_fields=["count_mode"])
         log_action(
             user=request.user, action="count_list.update", business=business, daily=len(owned)
         )

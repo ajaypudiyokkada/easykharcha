@@ -12,11 +12,19 @@ from rest_framework.views import APIView
 
 from audit.log import log_action
 from businesses.models import Business
-from businesses.permissions import require_permission
+from businesses.permissions import access_or_403, permissions_for, require_permission
 
 from . import size_groups
 from .best_sellers import best_sellers_for
-from .models import RecipeStatus, SellItemIngredient, SizeGroup, SizeGroupMember
+from .models import (
+    ItemKind,
+    RecipeStatus,
+    SellItem,
+    SellItemIngredient,
+    SizeGroup,
+    SizeGroupMember,
+    StockItem,
+)
 from .serializers import IngredientRowSerializer, _validate_ingredient_rows
 from .views import _linkable_stock_items, _resolve_ingredient_rows
 
@@ -300,3 +308,91 @@ def _first_message(exc: ValidationError) -> str:
     while isinstance(detail, list) and detail:
         detail = detail[0]
     return str(detail) or "check the amounts."
+
+
+class RecipeGridView(APIView):
+    """R5: everything the recipe grid needs in one call — the made-here dishes with their lines and
+    saved cost, every stock item they could use (with prices), the size groups, and which items have
+    no price. A fixed number of queries, whatever the size of the menu."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, business_id):
+        business = _gate(request, business_id)
+        from .views import _with_last_purchase_info
+
+        dishes = list(
+            SellItem.objects.filter(business=business, active=True)
+            .exclude(item_kind=ItemKind.BOUGHT)
+            .prefetch_related("ingredients")
+            .order_by("group", "name")
+        )
+        stock = list(
+            _with_last_purchase_info(StockItem.objects.filter(business=business, active=True))
+        )
+        by_id = {item.id: item for item in stock}
+
+        def unit_price(item):
+            price = item.last_unit_price if item.last_unit_price is not None else item.usual_price
+            return price
+
+        out, missing = [], set()
+        for dish in dishes:
+            lines, total, unknown = [], Decimal("0"), []
+            for line in dish.ingredients.all():
+                item = by_id.get(line.stock_item_id)
+                lines.append({"stock_item": line.stock_item_id, "quantity": str(line.quantity)})
+                if item is None or item.is_consumable:
+                    continue
+                price = unit_price(item)
+                if price is None:
+                    unknown.append(item.name)
+                    missing.add(item.id)
+                else:
+                    total += line.quantity * price
+            selling = dish.selling_price or Decimal("0")
+            out.append(
+                {
+                    "id": dish.id,
+                    "name": dish.name,
+                    "group": dish.group,
+                    "selling_price": str(dish.selling_price),
+                    "recipe_status": dish.recipe_status,
+                    "lines": lines,
+                    "cost": None if unknown else str(total.quantize(Decimal("0.01"))),
+                    "cost_pct": round(total / selling * 100)
+                    if selling > 0 and not unknown
+                    else None,
+                    "missing_prices": unknown,
+                }
+            )
+        groups = business.size_groups.prefetch_related("members__sell_item")
+        permissions = permissions_for(access_or_403(business, request.user))
+        return Response(
+            {
+                "dishes": out,
+                "stock": [
+                    {
+                        "id": item.id,
+                        "name": item.name,
+                        "unit": item.unit,
+                        "unit_family": item.unit_family,
+                        "is_consumable": item.is_consumable,
+                        "usual_price": None if item.usual_price is None else str(item.usual_price),
+                        "last_unit_price": (
+                            None if item.last_unit_price is None else str(item.last_unit_price)
+                        ),
+                        "pack_size_base_qty": (
+                            None
+                            if item.pack_size_base_qty is None
+                            else str(item.pack_size_base_qty)
+                        ),
+                        "pack_name": item.pack_name,
+                    }
+                    for item in stock
+                ],
+                "size_groups": [size_groups.serialize_group(g) for g in groups],
+                "missing_price_items": sorted(missing),
+                "can_edit_prices": "stockitems.manage" in permissions,
+            }
+        )
