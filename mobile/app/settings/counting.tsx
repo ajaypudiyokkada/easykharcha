@@ -1,5 +1,5 @@
-import { Redirect, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import { Redirect, useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import type { BusinessSettings } from '../../src/api/business';
@@ -34,6 +34,8 @@ export default function CountingSettings() {
   const [daily, setDaily] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  // "A short daily list" is only chosen here; the mode switches when the picker is saved.
+  const [wantsShort, setWantsShort] = useState(false);
 
   const load = useCallback(() => {
     if (!business) return;
@@ -46,7 +48,8 @@ export default function CountingSettings() {
       .catch(() => {});
   }, [business, authedFetch]);
 
-  useEffect(load, [load]);
+  // Back from the daily-items picker the mode may have switched: load again.
+  useFocusEffect(load);
 
   if (status === 'bootstrapping') {
     return (
@@ -103,6 +106,8 @@ export default function CountingSettings() {
     );
   }
 
+  const chosen = wantsShort ? 'short' : (settings?.count_mode ?? 'full');
+
   return (
     <AppShell active="settings">
       <Screen maxWidth={HOME_CONTENT_WIDTH}>
@@ -125,9 +130,16 @@ export default function CountingSettings() {
                 <Pressable
                   key={mode}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: settings.count_mode === mode }}
-                  onPress={() => void change({ count_mode: mode })}
-                  style={[styles.modeRow, settings.count_mode === mode && styles.chipOn]}
+                  accessibilityState={{ selected: chosen === mode }}
+                  onPress={() => {
+                    if (mode === 'short') {
+                      setWantsShort(true);
+                      return;
+                    }
+                    setWantsShort(false);
+                    if (settings.count_mode !== 'full') void change({ count_mode: 'full' });
+                  }}
+                  style={[styles.modeRow, chosen === mode && styles.chipOn]}
                 >
                   <Body style={styles.bold}>{label}</Body>
                   <Small style={styles.muted}>{sub}</Small>
@@ -135,8 +147,11 @@ export default function CountingSettings() {
               ))}
             </View>
 
-            {settings.count_mode === 'short' ? (
+            {chosen === 'short' ? (
               <View style={styles.box}>
+                {settings.count_mode !== 'short' ? (
+                  <Small style={styles.muted}>{s.pickToSwitch}</Small>
+                ) : null}
                 <Body style={styles.bold}>{s.weeklyDay}</Body>
                 <Small style={styles.muted}>{s.weeklyDayHelp}</Small>
                 {chips(
@@ -149,7 +164,7 @@ export default function CountingSettings() {
             ) : null}
 
             {[
-              ...(settings.count_mode === 'short'
+              ...(chosen === 'short'
                 ? [
                     {
                       label: s.dailyItems,

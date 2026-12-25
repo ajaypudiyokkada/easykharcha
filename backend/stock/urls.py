@@ -9,6 +9,7 @@ from .count_setup_views import (
 )
 from .recipe_views import (
     BestSellersView,
+    RecipeGridView,
     RecipesBulkView,
     SizeGroupDetailView,
     SizeGroupListView,
@@ -61,6 +62,11 @@ urlpatterns = [
         "businesses/<int:business_id>/sell-items/recipes/bulk/",
         RecipesBulkView.as_view(),
         name="recipes-bulk",
+    ),
+    path(
+        "businesses/<int:business_id>/recipes/grid/",
+        RecipeGridView.as_view(),
+        name="recipes-grid",
     ),
     path(
         "businesses/<int:business_id>/recipes/best-sellers/",
