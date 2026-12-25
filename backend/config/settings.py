@@ -65,6 +65,8 @@ MIDDLEWARE = [
     "config.admin_security.AdminLoginRateLimitMiddleware",
     # Read-only businesses (unpaid, past grace) can read but not write — businesses/billing.py.
     "businesses.middleware.ReadOnlyBusinessMiddleware",
+    # A Manager's menu/recipe/stock edits under the owner's switch are written to the audit log.
+    "businesses.menu_audit.ManagerMenuAuditMiddleware",
     # Cached stock figures are refreshed after any API write; slow API calls are logged as JSON.
     "config.request_logging.StockVersionMiddleware",
     "config.request_logging.SlowRequestMiddleware",

@@ -13,6 +13,8 @@ have real jobs (blind stock counts, recording wastage) instead of an empty place
 docs/STATUS.md for the full table and the reasoning behind each role's set.
 """
 
+from contextvars import ContextVar
+
 from rest_framework.exceptions import PermissionDenied
 
 from .models import Access, AccessRole, Business
@@ -122,11 +124,32 @@ PERMISSIONS: dict[str, frozenset[str]] = {
 }
 
 
+# Granted to a Manager only while the owner's "Managers can edit menu, recipes and stock items" switch
+# is on. Computed on every check from the business setting, so switching it off removes access at once.
+MENU_EDIT_PERMISSIONS = frozenset({"sellitems.manage", "stockitems.manage"})
+
+# (user, business) when this request used a menu-edit permission it only had through that switch;
+# businesses/menu_audit.py logs the request once it succeeds.
+menu_edit_used: ContextVar[tuple | None] = ContextVar("menu_edit_used", default=None)
+
+
+def manager_menu_switch_on(access: Access) -> bool:
+    return access.role == AccessRole.MANAGER and bool(access.business.settings.managers_edit_menu)
+
+
+def note_menu_edit_use(access: Access, permission: str) -> None:
+    """Remember that this request relied on the owner's switch (a Manager using a menu permission)."""
+    if permission in MENU_EDIT_PERMISSIONS and manager_menu_switch_on(access):
+        menu_edit_used.set((access.user_id, access.business_id))
+
+
 def permissions_for(access: Access | None) -> frozenset[str]:
     """Takes the access row (not just the role) because one permission, kitchen.use, is per person."""
     if access is None:
         return frozenset()
     perms = PERMISSIONS.get(access.role, frozenset())
+    if manager_menu_switch_on(access):
+        perms = perms | MENU_EDIT_PERMISSIONS
     if "sales.create" in perms:
         # Anyone who can bill can also see the Floor and mark orders delivered.
         perms = perms | {"floor.view", "orders.deliver"}
@@ -152,4 +175,5 @@ def require_permission(business: Business, user, permission: str) -> Access:
     access = access_or_403(business, user)
     if permission not in permissions_for(access):
         raise PermissionDenied()
+    note_menu_edit_use(access, permission)
     return access

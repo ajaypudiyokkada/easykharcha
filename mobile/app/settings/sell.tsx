@@ -121,7 +121,7 @@ export default function SellItemsSettings() {
   if (status === 'signedOut' || !user) {
     return <Redirect href="/login" />;
   }
-  if (!can(permissions, 'settings.manage')) {
+  if (!can(permissions, 'sellitems.manage')) {
     return (
       <AppShell active="settings">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>

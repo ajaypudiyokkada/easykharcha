@@ -13,7 +13,12 @@ from rest_framework.views import APIView
 from audit.log import jsonable, log_action
 from businesses.access import owner_access_or_403
 from businesses.models import Business
-from businesses.permissions import access_or_403, permissions_for, require_permission
+from businesses.permissions import (
+    access_or_403,
+    note_menu_edit_use,
+    permissions_for,
+    require_permission,
+)
 from businesses.plans import check_recipe_room
 from counts.gap import unit_costs_for
 from counts.models import CountLine, CountLineState
@@ -234,8 +239,10 @@ class StockItemDetailView(APIView):
             and "stockitems.thresholds_manage" not in perms
         ):
             raise PermissionDenied()
-        if requested_fields - LOW_STOCK_THRESHOLD_FIELDS and "stockitems.manage" not in perms:
-            raise PermissionDenied()
+        if requested_fields - LOW_STOCK_THRESHOLD_FIELDS:
+            if "stockitems.manage" not in perms:
+                raise PermissionDenied()
+            note_menu_edit_use(access, "stockitems.manage")
 
         if "name" in data:
             clash = business.stock_items.exclude(id=item.id).filter(name__iexact=data["name"])

@@ -22,6 +22,14 @@ def _gate(request, business_id) -> Business:
     return business
 
 
+def _gate_settings(request, business_id) -> Business:
+    """The daily-items picker also switches the counting mode, so it stays with the owner even when
+    Managers may edit the menu."""
+    business = get_object_or_404(Business, id=business_id)
+    require_permission(business, request.user, "settings.manage")
+    return business
+
+
 def _area_rows(business):
     return [
         {"id": a.id, "name": a.name, "order": a.order, "items": a.items.filter(active=True).count()}
@@ -39,7 +47,7 @@ class DailyCountItemsView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, business_id):
-        business = _gate(request, business_id)
+        business = _gate_settings(request, business_id)
         return Response(
             {
                 "suggested_ids": suggest_daily_items(business),
@@ -48,7 +56,7 @@ class DailyCountItemsView(APIView):
         )
 
     def post(self, request, business_id):
-        business = _gate(request, business_id)
+        business = _gate_settings(request, business_id)
         ids = request.data.get("daily_ids")
         if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
             raise ValidationError({"daily_ids": "Send the items to count every day."})

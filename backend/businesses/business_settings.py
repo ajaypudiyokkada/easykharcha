@@ -35,6 +35,7 @@ FIELDS = (
     "wait_red_minutes",
     "weekly_count_day",
     "count_mode",
+    "managers_edit_menu",
     "spot_checks_enabled",
     "spot_check_items",
     "spot_checks_per_day",

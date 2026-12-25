@@ -299,6 +299,9 @@ class BusinessSettings(models.Model):
     wait_red_minutes = models.PositiveSmallIntegerField(default=20)
     # C1: the day (0 Monday ... 6 Sunday) when opening and closing list every item, not just the daily ones.
     weekly_count_day = models.PositiveSmallIntegerField(default=6)
+    # Owner's switch: Managers get sellitems.manage and stockitems.manage (businesses/permissions.py,
+    # computed at check time, never copied onto a user).
+    managers_edit_menu = models.BooleanField(default=False)
     # Counts: "full" lists every item in every count; "short" lists the daily items on ordinary days
     # and everything on the weekly day. Only the owner changes it; EK never does.
     count_mode = models.CharField(
