@@ -110,6 +110,8 @@ export type BusinessSettings = {
   weekly_count_day: number;
   /** What a count lists: every item (default) or the owner's short daily list. */
   count_mode: 'full' | 'short';
+  /** Owner's switch: Managers may edit the menu, recipes and stock items. */
+  managers_edit_menu: boolean;
   spot_checks_enabled: boolean;
   /** 3-5 items in one spot check. */
   spot_check_items: number;

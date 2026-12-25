@@ -151,7 +151,7 @@ export default function StockItemsSettings() {
   if (status === 'signedOut' || !user) {
     return <Redirect href="/login" />;
   }
-  if (!can(permissions, 'settings.manage')) {
+  if (!can(permissions, 'stockitems.manage')) {
     return (
       <AppShell active="settings">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>

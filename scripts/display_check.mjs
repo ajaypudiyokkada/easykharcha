@@ -212,6 +212,7 @@ async function main() {
     ...(reviewScan ? [['menu-review', `/menu-scan/review?businessId=${bid}&scanId=${reviewScan}&returnTo=settings`]] : []),
     ...(ekScan ? [['ek-progress', `/menu-scan/ek?businessId=${bid}&scanId=${ekScan}&returnTo=settings`]] : []),
     ['settings', '/settings'],
+    ['team', '/team'],
     ['settings-floor', '/settings/floor'],
     ['orders-kitchen', '/settings/orders-kitchen'],
     ['plan', '/settings/plan'],

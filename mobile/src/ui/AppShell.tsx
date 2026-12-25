@@ -130,7 +130,8 @@ function navItems(
         label: s.settings,
         icon: 'settings',
         href: '/settings',
-        permission: 'settings.manage',
+        // Managers with the owner's menu switch on reach the menu and stock settings only.
+        permission: ['settings.manage', 'sellitems.manage', 'stockitems.manage'],
       },
     ],
   };

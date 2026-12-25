@@ -3343,6 +3343,10 @@ export const strings = {
     you: 'You',
     neverLoggedIn: 'Never logged in',
     managerNote: 'Only the owner can add or change team members.',
+    managersEditTitle: 'Managers can edit menu, recipes and stock items',
+    managersEditHelp:
+      "Lets managers set up recipes, sizes, prices and pack sizes. They still can't change team, plan, bill or count settings.",
+    managersEditFailed: "Couldn't save that. Try again.",
     empty: {
       message: 'No team members yet.',
       ownerButton: 'Add team member',

@@ -2,6 +2,7 @@ import { Redirect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
+import type { BusinessSettings } from '../../src/api/business';
 import type { TeamMember } from '../../src/api/team';
 import { useAuth } from '../../src/auth/AuthContext';
 import { can } from '../../src/auth/permissions';
@@ -20,6 +21,7 @@ import {
   SkeletonList,
   Small,
   Toast,
+  Toggle,
 } from '../../src/ui';
 import { HOME_CONTENT_WIDTH } from '../../src/ui/constants';
 
@@ -36,6 +38,29 @@ export default function Team() {
   const [failed, setFailed] = useState(false);
   const [addVisible, setAddVisible] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  // The owner's switch: managers may edit the menu, recipes and stock items.
+  const [managersEdit, setManagersEdit] = useState<boolean | null>(null);
+  const isOwner = can(permissions, 'settings.manage');
+  useEffect(() => {
+    if (!business || !isOwner) return;
+    authedFetch<BusinessSettings>(`/businesses/${business.id}/settings/`)
+      .then((data) => setManagersEdit(data.managers_edit_menu))
+      .catch(() => {});
+  }, [business, isOwner, authedFetch]);
+  async function flipManagersEdit(value: boolean) {
+    if (!business) return;
+    const before = managersEdit;
+    setManagersEdit(value);
+    try {
+      await authedFetch(`/businesses/${business.id}/settings/`, {
+        method: 'PATCH',
+        body: { managers_edit_menu: value },
+      });
+    } catch {
+      setManagersEdit(before);
+      setToast(s.managersEditFailed);
+    }
+  }
 
   const load = useCallback(() => {
     if (!business) return;
@@ -85,6 +110,15 @@ export default function Team() {
         </View>
 
         {!canManage ? <Small style={styles.managerNote}>{s.managerNote}</Small> : null}
+
+        {isOwner && managersEdit !== null ? (
+          <Toggle
+            value={managersEdit}
+            onChange={(value) => void flipManagersEdit(value)}
+            title={s.managersEditTitle}
+            helpText={s.managersEditHelp}
+          />
+        ) : null}
 
         {failed ? (
           <ReadError onRetry={load} loading={loading} />

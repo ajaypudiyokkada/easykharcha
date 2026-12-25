@@ -31,6 +31,8 @@ type Row = {
   sub?: string;
   href?: string;
   comingSoon?: boolean;
+  /** Needed to see this row when the person has no `settings.manage` (a Manager with the menu switch). */
+  perm?: string;
 };
 
 const BUSINESS_ROWS: Row[] = [
@@ -68,9 +70,35 @@ const BUSINESS_ROWS: Row[] = [
 ];
 
 const STOCK_ROWS: Row[] = [
-  { key: 'stock', label: s.whatYouBuy, icon: 'stock', href: '/settings/stock' },
-  { key: 'sell', label: s.whatYouSell, icon: 'sales', href: '/settings/sell' },
-  { key: 'bases', label: s.thingsYouMakeInBatches, icon: 'stock', href: '/settings/bases' },
+  {
+    key: 'stock',
+    label: s.whatYouBuy,
+    icon: 'stock',
+    href: '/settings/stock',
+    perm: 'stockitems.manage',
+  },
+  {
+    key: 'sell',
+    label: s.whatYouSell,
+    icon: 'sales',
+    href: '/settings/sell',
+    perm: 'sellitems.manage',
+  },
+  {
+    key: 'bases',
+    label: s.thingsYouMakeInBatches,
+    icon: 'stock',
+    href: '/settings/bases',
+    perm: 'sellitems.manage',
+  },
+  {
+    key: 'areas',
+    label: strings.countingSetup.areas,
+    sub: strings.countingSetup.areasSub,
+    icon: 'stock',
+    href: '/settings/storage-areas',
+    perm: 'stockitems.manage',
+  },
   {
     key: 'counting',
     label: s.counting,
@@ -99,7 +127,11 @@ export default function SettingsHub() {
   if (status === 'signedOut' || !user) {
     return <Redirect href="/login" />;
   }
-  if (!can(permissions, 'settings.manage')) {
+  const isOwner = can(permissions, 'settings.manage');
+  const stockRows = isOwner
+    ? STOCK_ROWS.filter((row) => row.key !== 'areas')
+    : STOCK_ROWS.filter((row) => row.perm && can(permissions, row.perm));
+  if (!isOwner && stockRows.length === 0) {
     return (
       <AppShell active="settings">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>
@@ -114,23 +146,25 @@ export default function SettingsHub() {
       <Screen maxWidth={HOME_CONTENT_WIDTH}>
         <Heading level={1}>{s.title}</Heading>
 
-        <View style={styles.group}>
-          <Small style={styles.groupLabel}>{s.businessGroup}</Small>
-          <View style={styles.list}>
-            {BUSINESS_ROWS.map((row) => (
-              <SettingsRow
-                key={row.key}
-                row={row}
-                onPress={() => row.href && router.push(row.href)}
-              />
-            ))}
+        {isOwner ? (
+          <View style={styles.group}>
+            <Small style={styles.groupLabel}>{s.businessGroup}</Small>
+            <View style={styles.list}>
+              {BUSINESS_ROWS.map((row) => (
+                <SettingsRow
+                  key={row.key}
+                  row={row}
+                  onPress={() => row.href && router.push(row.href)}
+                />
+              ))}
+            </View>
           </View>
-        </View>
+        ) : null}
 
         <View style={styles.group}>
           <Small style={styles.groupLabel}>{s.stockGroup}</Small>
           <View style={styles.list}>
-            {STOCK_ROWS.map((row) => (
+            {stockRows.map((row) => (
               <SettingsRow
                 key={row.key}
                 row={row}

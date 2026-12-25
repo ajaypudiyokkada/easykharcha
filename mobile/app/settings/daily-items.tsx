@@ -81,7 +81,7 @@ export default function DailyItems() {
   }
   if (status === 'signedOut' || !user) return <Redirect href="/login" />;
   if (!business) return <Redirect href="/home" />;
-  if (!can(business.permissions ?? [], 'stockitems.manage')) {
+  if (!can(business.permissions ?? [], 'settings.manage')) {
     return (
       <AppShell active="settings">
         <Screen maxWidth={HOME_CONTENT_WIDTH}>
